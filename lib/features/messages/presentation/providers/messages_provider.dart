@@ -1,0 +1,682 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/network/api_client.dart';
+import '../../../../core/network/api_exception.dart';
+import '../../../../core/network/paginated_result.dart';
+import '../../../../core/network/realtime_service.dart';
+import '../../../../core/session/session_provider.dart';
+import '../../domain/models/messages_models.dart';
+
+/// Immutable Riverpod state for active conversations, sparks, and 1-on-1 reveal flows.
+@immutable
+class MessagesState {
+  const MessagesState({
+    required this.conversations,
+    required this.activeFilter,
+    required this.hasInitialized,
+    this.sparks = const <SparkItem>[],
+    this.activeUsersNow = 0,
+    this.typingChatIds = const <String>{},
+    this.nextCursor,
+    this.isLoading = false,
+    this.errorMessage,
+  });
+
+  final List<ChatConversation> conversations;
+  final MessagesFilter activeFilter;
+  final bool hasInitialized;
+  final List<SparkItem> sparks;
+  final int activeUsersNow;
+  final Set<String> typingChatIds;
+  final String? nextCursor;
+  final bool isLoading;
+  final String? errorMessage;
+
+  bool get hasMore => nextCursor != null && nextCursor!.isNotEmpty;
+
+  List<ChatConversation> get filteredConversations {
+    return switch (activeFilter) {
+      MessagesFilter.all => conversations,
+      MessagesFilter.mutualReveals => conversations
+          .where((c) => c.revealStatus == MutualRevealStatus.mutuallyRevealed)
+          .toList(growable: false),
+      MessagesFilter.expiring =>
+        conversations.where((c) => c.isExpiring).toList(growable: false),
+    };
+  }
+
+  int get activeCount => conversations.length;
+
+  int get mutualRevealsCount => conversations
+      .where((c) => c.revealStatus == MutualRevealStatus.mutuallyRevealed)
+      .length;
+
+  int get expiringCount => conversations.where((c) => c.isExpiring).length;
+
+  int get totalUnreadCount =>
+      conversations.fold<int>(0, (sum, c) => sum + c.unreadCount);
+
+  bool isPeerTyping(String chatId) => typingChatIds.contains(chatId);
+
+  ChatConversation? conversationById(String id) {
+    for (final conversation in conversations) {
+      if (conversation.id == id) {
+        return conversation;
+      }
+    }
+    return null;
+  }
+
+  static const Object _unset = Object();
+
+  MessagesState copyWith({
+    List<ChatConversation>? conversations,
+    MessagesFilter? activeFilter,
+    bool? hasInitialized,
+    List<SparkItem>? sparks,
+    int? activeUsersNow,
+    Set<String>? typingChatIds,
+    Object? nextCursor = _unset,
+    bool? isLoading,
+    String? errorMessage,
+    bool clearErrorMessage = false,
+  }) {
+    return MessagesState(
+      conversations: conversations ?? this.conversations,
+      activeFilter: activeFilter ?? this.activeFilter,
+      hasInitialized: hasInitialized ?? this.hasInitialized,
+      sparks: sparks ?? this.sparks,
+      activeUsersNow: activeUsersNow ?? this.activeUsersNow,
+      typingChatIds: typingChatIds ?? this.typingChatIds,
+      nextCursor: identical(nextCursor, _unset)
+          ? this.nextCursor
+          : nextCursor as String?,
+      isLoading: isLoading ?? this.isLoading,
+      errorMessage:
+          clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
+    );
+  }
+}
+
+/// Manages active 1-on-1 conversations, WebSocket events, reactions, and double-blind reveals.
+class MessagesNotifier extends Notifier<MessagesState> {
+  StreamSubscription<RealtimeEvent>? _realtimeSub;
+  bool _hasAttemptedLoad = false;
+
+  @override
+  MessagesState build() {
+    _realtimeSub?.cancel();
+    _realtimeSub =
+        ref.read(realtimeServiceProvider).events.listen(_handleRealtimeEvent);
+    ref.onDispose(() => unawaited(_realtimeSub?.cancel()));
+
+    return const MessagesState(
+      conversations: <ChatConversation>[],
+      activeFilter: MessagesFilter.all,
+      hasInitialized: false,
+    );
+  }
+
+  void _handleRealtimeEvent(RealtimeEvent event) {
+    final payload = event.payload;
+    switch (event.type) {
+      case 'chat.message.created':
+        final chatId = payload['chat_id']?.toString();
+        final msgJson = payload['message'] as Map<String, dynamic>?;
+        if (chatId == null || msgJson == null) return;
+        final message = ChatMessage.fromJson(msgJson);
+        final activeChatId = ref.read(sessionProvider).activeChatId;
+        final isViewingChat = activeChatId == chatId;
+
+        final updated = state.conversations.map((c) {
+          if (c.id != chatId) return c;
+          if (c.messages.any((m) => m.id == message.id)) return c;
+          final incrementUnread = !message.isOutbound && !isViewingChat ? 1 : 0;
+          return c.copyWith(
+            unreadCount: c.unreadCount + incrementUnread,
+            timeAgo: 'Just now',
+            messages: <ChatMessage>[...c.messages, message],
+          );
+        }).toList(growable: false);
+        state = state.copyWith(conversations: updated);
+
+        if (!message.isOutbound && !isViewingChat) {
+          ref.read(sessionProvider.notifier).incrementUnreadConnect();
+        }
+      case 'chat.typing':
+        final chatId = payload['chat_id']?.toString();
+        final isTyping = payload['is_typing'] as bool? ?? false;
+        if (chatId == null) return;
+        final nextTyping = Set<String>.from(state.typingChatIds);
+        if (isTyping) {
+          nextTyping.add(chatId);
+        } else {
+          nextTyping.remove(chatId);
+        }
+        state = state.copyWith(typingChatIds: nextTyping);
+      case 'chat.read':
+        final chatId = payload['chat_id']?.toString();
+        if (chatId == null) return;
+        final updated = state.conversations.map((c) {
+          if (c.id != chatId) return c;
+          return c.copyWith(isReadReceiptShown: true);
+        }).toList(growable: false);
+        state = state.copyWith(conversations: updated);
+      case 'chat.reaction.updated':
+        final chatId = payload['chat_id']?.toString();
+        final messageId = payload['message_id']?.toString();
+        final rawReactions = payload['reactions'] as Map<String, dynamic>?;
+        if (chatId == null || messageId == null || rawReactions == null) return;
+        final parsed = <String, int>{};
+        for (final entry in rawReactions.entries) {
+          final count = (entry.value as num?)?.toInt() ?? 0;
+          if (count > 0) parsed[entry.key] = count;
+        }
+        final updated = state.conversations.map((c) {
+          if (c.id != chatId) return c;
+          return c.copyWith(
+            messages: c.messages
+                .map((m) =>
+                    m.id == messageId ? m.copyWith(reactions: parsed) : m)
+                .toList(growable: false),
+          );
+        }).toList(growable: false);
+        state = state.copyWith(conversations: updated);
+      case 'chat.reveal.updated':
+        final chatId = payload['chat_id']?.toString();
+        if (chatId == null) return;
+        final statusStr = payload['reveal_status'] as String?;
+        final nextStatus = MutualRevealStatus.values.firstWhere(
+          (s) => s.name == statusStr,
+          orElse: () => MutualRevealStatus.anonymous,
+        );
+        final revealedJson =
+            payload['revealed_identity'] as Map<String, dynamic>?;
+        final sysMsgJson = payload['system_message'] as Map<String, dynamic>?;
+        final sysMessage =
+            sysMsgJson != null ? ChatMessage.fromJson(sysMsgJson) : null;
+
+        final updated = state.conversations.map((c) {
+          if (c.id != chatId) return c;
+          final nextMessages = sysMessage != null &&
+                  !c.messages.any((m) => m.id == sysMessage.id)
+              ? <ChatMessage>[...c.messages, sysMessage]
+              : c.messages;
+          return c.copyWith(
+            revealStatus: nextStatus,
+            revealedIdentity: nextStatus == MutualRevealStatus.mutuallyRevealed &&
+                    revealedJson != null
+                ? RevealedIdentity.fromJson(revealedJson)
+                : c.revealedIdentity,
+            messages: nextMessages,
+          );
+        }).toList(growable: false);
+        state = state.copyWith(conversations: updated);
+      case 'connect.match.created':
+        final convJson = payload['conversation'] as Map<String, dynamic>?;
+        if (convJson == null) return;
+        upsertMatchConversation(ChatConversation.fromJson(convJson));
+        ref.read(sessionProvider.notifier).incrementUnreadConnect();
+    }
+  }
+
+  Future<void> ensureLoaded() async {
+    if (_hasAttemptedLoad) return;
+    _hasAttemptedLoad = true;
+    await loadInbox(refresh: true);
+  }
+
+  /// Fetches `GET /chats`, `GET /connect/sparks`, and `GET /connect/pulse`.
+  Future<void> loadInbox({bool refresh = true}) async {
+    if (refresh) {
+      state = state.copyWith(isLoading: true, clearErrorMessage: true);
+    } else {
+      if (!state.hasMore || state.isLoading) return;
+      state = state.copyWith(isLoading: true, clearErrorMessage: true);
+    }
+
+    final api = ref.read(apiClientProvider);
+    try {
+      final chatsFuture = api.getJson(
+        '/chats',
+        queryParameters: <String, dynamic>{
+          'filter': state.activeFilter.name,
+          if (!refresh && state.nextCursor != null) 'cursor': state.nextCursor,
+        },
+      );
+
+      if (refresh) {
+        final results =
+            await Future.wait<Map<String, dynamic>>(<Future<Map<String, dynamic>>>[
+          chatsFuture,
+          api.getJson('/connect/sparks'),
+          api.getJson('/connect/pulse'),
+        ]);
+        if (!ref.mounted) return;
+
+        final chatsPage = PaginatedResult<ChatConversation>.fromJson(
+          results[0],
+          ChatConversation.fromJson,
+        );
+        final rawSparks =
+            results[1]['sparks'] as List<dynamic>? ?? const <dynamic>[];
+        final sparks = rawSparks
+            .whereType<Map<String, dynamic>>()
+            .map(SparkItem.fromJson)
+            .toList(growable: false);
+        final activeUsers =
+            (results[2]['active_users_now'] as num?)?.toInt() ?? 0;
+
+        state = state.copyWith(
+          conversations: chatsPage.items,
+          nextCursor: chatsPage.nextCursor,
+          sparks: sparks,
+          activeUsersNow: activeUsers,
+          hasInitialized: true,
+          isLoading: false,
+          clearErrorMessage: true,
+        );
+      } else {
+        final chatsJson = await chatsFuture;
+        if (!ref.mounted) return;
+        final chatsPage = PaginatedResult<ChatConversation>.fromJson(
+          chatsJson,
+          ChatConversation.fromJson,
+        );
+        state = state.copyWith(
+          conversations: <ChatConversation>[
+            ...state.conversations,
+            ...chatsPage.items,
+          ],
+          nextCursor: chatsPage.nextCursor,
+          hasInitialized: true,
+          isLoading: false,
+          clearErrorMessage: true,
+        );
+      }
+
+      ref
+          .read(sessionProvider.notifier)
+          .setUnreadConnectCount(state.totalUnreadCount);
+    } on ApiException catch (error) {
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        hasInitialized: true,
+        isLoading: false,
+        errorMessage: error.message,
+      );
+    } catch (_) {
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        hasInitialized: true,
+        isLoading: false,
+        errorMessage: 'Could not load messages. Pull down to retry.',
+      );
+    }
+  }
+
+  /// Loads `GET /chats/{chatId}` and `GET /chats/{chatId}/messages`.
+  Future<String?> loadConversationDetail(String chatId) async {
+    final api = ref.read(apiClientProvider);
+    try {
+      final results =
+          await Future.wait<Map<String, dynamic>>(<Future<Map<String, dynamic>>>[
+        api.getJson('/chats/$chatId'),
+        api.getJson(
+          '/chats/$chatId/messages',
+          queryParameters: const <String, dynamic>{'limit': 50},
+        ),
+      ]);
+      if (!ref.mounted) return null;
+
+      final detail = ChatConversation.fromJson(results[0]);
+      final msgPage = PaginatedResult<ChatMessage>.fromJson(
+        results[1],
+        ChatMessage.fromJson,
+      );
+
+      final hydrated = detail.copyWith(
+        messages: msgPage.items,
+        nextMessagesCursor: msgPage.nextCursor,
+      );
+
+      final existingIdx =
+          state.conversations.indexWhere((c) => c.id == chatId);
+      final updatedList = List<ChatConversation>.from(state.conversations);
+      if (existingIdx >= 0) {
+        updatedList[existingIdx] = hydrated;
+      } else {
+        updatedList.insert(0, hydrated);
+      }
+      state = state.copyWith(conversations: updatedList, hasInitialized: true);
+      return null;
+    } on ApiException catch (error) {
+      return error.message;
+    } catch (_) {
+      return 'Could not load conversation.';
+    }
+  }
+
+  /// Loads older paginated messages via `GET /chats/{chatId}/messages?cursor=...`.
+  Future<void> loadMoreMessages(String chatId) async {
+    final conv = state.conversationById(chatId);
+    final cursor = conv?.nextMessagesCursor;
+    if (conv == null || cursor == null || cursor.isEmpty) return;
+    try {
+      final json = await ref.read(apiClientProvider).getJson(
+        '/chats/$chatId/messages',
+        queryParameters: <String, dynamic>{'cursor': cursor, 'limit': 50},
+      );
+      final page =
+          PaginatedResult<ChatMessage>.fromJson(json, ChatMessage.fromJson);
+      final updated = state.conversations.map((c) {
+        if (c.id != chatId) return c;
+        return c.copyWith(
+          messages: <ChatMessage>[...page.items, ...c.messages],
+          nextMessagesCursor: page.nextCursor,
+        );
+      }).toList(growable: false);
+      state = state.copyWith(conversations: updated);
+    } catch (_) {}
+  }
+
+  void setFilter(MessagesFilter filter) {
+    if (state.activeFilter == filter) return;
+    _hasAttemptedLoad = true;
+    state = state.copyWith(activeFilter: filter);
+    unawaited(loadInbox(refresh: true));
+  }
+
+  /// Marks conversation read via `POST /chats/{chatId}/read`.
+  Future<void> markConversationRead(String chatId) async {
+    final conv = state.conversationById(chatId);
+    if (conv == null) return;
+    final lastMsgId = conv.messages.isNotEmpty ? conv.messages.last.id : null;
+
+    if (conv.unreadCount != 0) {
+      final updated = state.conversations.map((c) {
+        if (c.id == chatId) return c.copyWith(unreadCount: 0);
+        return c;
+      }).toList(growable: false);
+      state = state.copyWith(conversations: updated);
+      ref
+          .read(sessionProvider.notifier)
+          .setUnreadConnectCount(state.totalUnreadCount);
+    }
+
+    try {
+      await ref.read(apiClientProvider).postJson(
+        '/chats/$chatId/read',
+        data: <String, dynamic>{
+          'last_read_message_id': ?lastMsgId,
+        },
+      );
+    } catch (_) {}
+  }
+
+  /// Sends a text, reply, image, or voice message via `POST /chats/{chatId}/messages`.
+  Future<String?> sendMessage(
+    String chatId,
+    String rawText, {
+    String? replyToMessageId,
+    String? mediaId,
+    String? audioMediaId,
+  }) async {
+    final trimmed = rawText.trim();
+    if (trimmed.isEmpty && mediaId == null && audioMediaId == null) {
+      return null;
+    }
+
+    ref.read(realtimeServiceProvider).stopTyping(chatId);
+
+    try {
+      final response = await ref.read(apiClientProvider).postJson(
+        '/chats/$chatId/messages',
+        data: <String, dynamic>{
+          'text': trimmed,
+          'reply_to_message_id': replyToMessageId,
+          'media_id': mediaId,
+          'audio_media_id': audioMediaId,
+        },
+      );
+      if (!ref.mounted) return null;
+
+      final msgJson = response['message'] as Map<String, dynamic>?;
+      final created = ChatMessage.fromJson(msgJson ?? response);
+      final updated = state.conversations.map((conversation) {
+        if (conversation.id != chatId) return conversation;
+        if (conversation.messages.any((m) => m.id == created.id)) {
+          return conversation;
+        }
+        return conversation.copyWith(
+          unreadCount: 0,
+          timeAgo: 'Just now',
+          isReadReceiptShown: false,
+          messages: <ChatMessage>[...conversation.messages, created],
+        );
+      }).toList(growable: false);
+
+      state = state.copyWith(conversations: updated);
+      return null;
+    } on ApiException catch (error) {
+      return error.message;
+    } catch (_) {
+      return 'Message failed to send. Try again.';
+    }
+  }
+
+  /// Optimistic emoji reaction toggle via `PUT`/`DELETE /chats/{chatId}/messages/{messageId}/reaction`.
+  Future<String?> toggleReaction({
+    required String chatId,
+    required String messageId,
+    required String emoji,
+  }) async {
+    final prevConversations = state.conversations;
+    var removing = false;
+
+    final updated = prevConversations.map((c) {
+      if (c.id != chatId) return c;
+      return c.copyWith(
+        messages: c.messages.map((m) {
+          if (m.id != messageId) return m;
+          removing = m.myReaction == emoji;
+          final nextMap = Map<String, int>.from(m.reactions);
+          if (m.myReaction != null && m.myReaction!.isNotEmpty) {
+            final prevCount = nextMap[m.myReaction!] ?? 1;
+            if (prevCount <= 1) {
+              nextMap.remove(m.myReaction!);
+            } else {
+              nextMap[m.myReaction!] = prevCount - 1;
+            }
+          }
+          if (!removing) {
+            nextMap[emoji] = (nextMap[emoji] ?? 0) + 1;
+          }
+          return m.copyWith(
+            reactions: nextMap,
+            myReaction: removing ? null : emoji,
+            clearMyReaction: removing,
+          );
+        }).toList(growable: false),
+      );
+    }).toList(growable: false);
+
+    state = state.copyWith(conversations: updated);
+
+    try {
+      final api = ref.read(apiClientProvider);
+      if (removing) {
+        await api.deleteJson('/chats/$chatId/messages/$messageId/reaction');
+      } else {
+        await api.putJson(
+          '/chats/$chatId/messages/$messageId/reaction',
+          data: <String, dynamic>{'emoji': emoji},
+        );
+      }
+      return null;
+    } on ApiException catch (error) {
+      state = state.copyWith(conversations: prevConversations);
+      return error.message;
+    } catch (_) {
+      state = state.copyWith(conversations: prevConversations);
+      return 'Could not update reaction.';
+    }
+  }
+
+  /// Forwards a message via `POST /chats/{chatId}/messages/{messageId}/forward`.
+  Future<String?> forwardMessage({
+    required String chatId,
+    required String messageId,
+    required String targetChatId,
+  }) async {
+    try {
+      final response = await ref.read(apiClientProvider).postJson(
+        '/chats/$chatId/messages/$messageId/forward',
+        data: <String, dynamic>{'target_chat_id': targetChatId},
+      );
+      final forwarded = ChatMessage.fromJson(response);
+      final updated = state.conversations.map((c) {
+        if (c.id != targetChatId) return c;
+        return c.copyWith(
+          timeAgo: 'Just now',
+          messages: <ChatMessage>[...c.messages, forwarded],
+        );
+      }).toList(growable: false);
+      state = state.copyWith(conversations: updated);
+      return null;
+    } on ApiException catch (error) {
+      return error.message;
+    } catch (_) {
+      return 'Could not forward message.';
+    }
+  }
+
+  /// Requests/accepts double-blind reveal via `POST /chats/{chatId}/reveal`.
+  Future<String?> requestMutualReveal(String chatId) async {
+    try {
+      final response = await ref.read(apiClientProvider).postJson(
+        '/chats/$chatId/reveal',
+        data: const <String, dynamic>{'accept': true},
+      );
+      final statusStr = response['reveal_status'] as String?;
+      final nextStatus = MutualRevealStatus.values.firstWhere(
+        (s) => s.name == statusStr,
+        orElse: () => MutualRevealStatus.selfRequested,
+      );
+      final revealedJson =
+          response['revealed_identity'] as Map<String, dynamic>?;
+      final sysJson = response['system_message'] as Map<String, dynamic>?;
+      final sysMessage =
+          sysJson != null ? ChatMessage.fromJson(sysJson) : null;
+
+      final updated = state.conversations.map((c) {
+        if (c.id != chatId) return c;
+        final nextMessages = sysMessage != null &&
+                !c.messages.any((m) => m.id == sysMessage.id)
+            ? <ChatMessage>[...c.messages, sysMessage]
+            : c.messages;
+        return c.copyWith(
+          revealStatus: nextStatus,
+          revealedIdentity: nextStatus == MutualRevealStatus.mutuallyRevealed &&
+                  revealedJson != null
+              ? RevealedIdentity.fromJson(revealedJson)
+              : c.revealedIdentity,
+          messages: nextMessages,
+        );
+      }).toList(growable: false);
+      state = state.copyWith(conversations: updated);
+      return null;
+    } on ApiException catch (error) {
+      return error.message;
+    } catch (_) {
+      return 'Could not update reveal request.';
+    }
+  }
+
+  /// Optimistic mute toggle via `PATCH /chats/{chatId}/mute`.
+  Future<String?> toggleMute(String chatId) async {
+    final prev = state.conversations;
+    bool? targetMuted;
+    final updated = prev.map((c) {
+      if (c.id != chatId) return c;
+      targetMuted = !c.isMuted;
+      return c.copyWith(isMuted: targetMuted);
+    }).toList(growable: false);
+
+    if (targetMuted == null) return null;
+    state = state.copyWith(conversations: updated);
+
+    try {
+      await ref.read(apiClientProvider).patchJson(
+        '/chats/$chatId/mute',
+        data: <String, dynamic>{'is_muted': targetMuted},
+      );
+      return null;
+    } on ApiException catch (error) {
+      state = state.copyWith(conversations: prev);
+      return error.message;
+    } catch (_) {
+      state = state.copyWith(conversations: prev);
+      return 'Could not update mute preference.';
+    }
+  }
+
+  /// Leaves & deletes conversation via `DELETE /chats/{chatId}`.
+  Future<String?> leaveConversation(String chatId) async {
+    final prev = state.conversations;
+    final updated =
+        prev.where((c) => c.id != chatId).toList(growable: false);
+    state = state.copyWith(conversations: updated);
+    ref
+        .read(sessionProvider.notifier)
+        .setUnreadConnectCount(state.totalUnreadCount);
+
+    try {
+      await ref.read(apiClientProvider).deleteJson('/chats/$chatId');
+      return null;
+    } on ApiException catch (error) {
+      state = state.copyWith(conversations: prev);
+      return error.message;
+    } catch (_) {
+      state = state.copyWith(conversations: prev);
+      return 'Could not leave conversation.';
+    }
+  }
+
+  /// Reports peer or specific message via `POST /chats/{chatId}/report`.
+  Future<String?> reportChatOrMessage(
+    String chatId, {
+    String? messageId,
+    String reason = 'inappropriate',
+  }) async {
+    try {
+      await ref.read(apiClientProvider).postJson(
+        '/chats/$chatId/report',
+        data: <String, dynamic>{
+          'message_id': messageId,
+          'reason': reason,
+        },
+      );
+      return null;
+    } on ApiException catch (error) {
+      return error.message;
+    } catch (_) {
+      return 'Could not submit report.';
+    }
+  }
+
+  /// Upserts a newly created mutual-match conversation returned by `/connect` or WebSocket.
+  void upsertMatchConversation(ChatConversation conversation) {
+    final exists = state.conversations.any((c) => c.id == conversation.id);
+    if (exists) return;
+    state = state.copyWith(
+      conversations: <ChatConversation>[conversation, ...state.conversations],
+    );
+  }
+}
+
+final messagesProvider =
+    NotifierProvider<MessagesNotifier, MessagesState>(MessagesNotifier.new);

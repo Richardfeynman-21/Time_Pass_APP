@@ -1,0 +1,18 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+
+linter:
+  rules:
+    prefer_const_constructors: true
+    prefer_const_declarations: true
+    prefer_single_quotes: true
+    avoid_print: true
+    use_super_parameters: true
+    avoid_unnecessary_containers: true
+    sized_box_for_whitespace: true
+    directives_ordering: true
+    unawaited_futures: true

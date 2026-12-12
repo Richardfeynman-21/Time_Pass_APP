@@ -1,0 +1,24 @@
+/// Typed route path constants and path builders for Trashly.
+abstract final class AppRoutes {
+  static const String signIn = '/sign-in';
+  static const String onboardingIdentity = '/onboarding/identity';
+  static const String feed = '/feed';
+  static const String feedSearch = '/feed/search';
+  static const String createPost = '/create-post';
+  static const String threadDetail = '/thread/:id';
+  static String threadDetailPath(String id) => '/thread/$id';
+  static const String confessions = '/confessions';
+  static const String confessionNew = '/confessions/new';
+  static const String confessionGuesses = '/confessions/:id/guesses';
+  static String confessionGuessesPath(String id) => '/confessions/$id/guesses';
+  static const String campus = '/campus';
+  static const String connect = '/connect';
+  static const String messages = '/messages';
+  static const String chatReveal = '/chat/:id/reveal';
+  static String chatRevealPath(String id) => '/chat/$id/reveal';
+  static const String profile = '/profile';
+  static const String profileChangeDeck = '/profile/change-deck';
+  static const String profileAccount = '/profile/account';
+  static const String profilePrivacy = '/profile/privacy';
+  static const String profileAbout = '/profile/about';
+}

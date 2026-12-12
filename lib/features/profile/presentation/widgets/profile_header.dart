@@ -1,0 +1,154 @@
+import 'dart:async' show unawaited;
+
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/router/app_routes.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_radius.dart';
+import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/app_typography.dart';
+import '../../../../core/widgets/trashly_shell_scaffold.dart';
+
+/// Fixed-style Stitch contextual top bar for Profile & Settings screens.
+class ProfileHeader extends StatelessWidget {
+  const ProfileHeader({
+    super.key,
+    required this.title,
+    required this.backLabel,
+    this.isBrandBackLabel = false,
+    this.showProfileAction = false,
+    this.fallbackRoute = AppRoutes.profile,
+  });
+
+  final String title;
+  final String backLabel;
+  final bool isBrandBackLabel;
+  final bool showProfileAction;
+  final String fallbackRoute;
+
+  void _handleBack(BuildContext context) {
+    unawaited(HapticFeedback.selectionClick());
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      if (router.canPop()) {
+        router.pop();
+      } else {
+        router.go(fallbackRoute);
+      }
+      return;
+    }
+    unawaited(Navigator.of(context).maybePop());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.trashlyColors;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.canvas.withValues(alpha: 0.95),
+        border: Border(
+          bottom: BorderSide(color: colors.border, width: 1),
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Semantics(
+                      button: true,
+                      label: 'Back to $backLabel',
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: () => _handleBack(context),
+                          borderRadius: AppRadius.fullAll,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minWidth: AppSpacing.minTouchTarget,
+                              minHeight: AppSpacing.minTouchTarget,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.xs,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Icon(
+                                    Icons.chevron_left,
+                                    size: 22,
+                                    color: colors.inkPrimary,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xxs),
+                                  Flexible(
+                                    child: Text(
+                                      backLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: isBrandBackLabel
+                                          ? AppTypography.nunitoWordmark(
+                                              fontSize: 15,
+                                              color: colors.inkPrimary,
+                                            )
+                                          : textTheme.labelLarge?.copyWith(
+                                              color: colors.inkPrimary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: textTheme.titleMedium?.copyWith(
+                      color: colors.inkPrimary,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        const TrashlyThemeToggleButton(),
+                        if (showProfileAction)
+                          StitchProfileHeaderButton(
+                            isActive: true,
+                            onPressed: () {},
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
