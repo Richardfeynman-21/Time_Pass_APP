@@ -19,7 +19,6 @@ enum FeedPostKind {
   standard,
   guessWho,
   whisperAudio,
-  autoPurge,
 }
 
 /// User vote state for a feed post.
@@ -139,7 +138,6 @@ class FeedPost {
     this.voiceMask,
     this.audioDurationLabel,
     this.waveformBars = const <double>[],
-    this.expiresInLabel,
     this.tags = const <String>[],
     this.category = FeedFilter.hot,
     this.poll,
@@ -170,7 +168,6 @@ class FeedPost {
   final String? voiceMask;
   final String? audioDurationLabel;
   final List<double> waveformBars;
-  final String? expiresInLabel;
   final List<String> tags;
   final FeedFilter category;
   final PollSummary? poll;
@@ -232,7 +229,6 @@ class FeedPost {
       voiceMask: json['voice_mask'] as String?,
       audioDurationLabel: json['audio_duration_label'] as String?,
       waveformBars: rawBars,
-      expiresInLabel: json['expires_in_label'] as String?,
       tags: rawTags,
       category: _parseFilter(json['category'] as String?),
       poll: pollJson != null ? PollSummary.fromJson(pollJson) : null,
@@ -243,7 +239,6 @@ class FeedPost {
     return switch (raw) {
       'guessWho' || 'guess_who' => FeedPostKind.guessWho,
       'whisperAudio' || 'whisper_audio' => FeedPostKind.whisperAudio,
-      'autoPurge' || 'auto_purge' => FeedPostKind.autoPurge,
       _ => FeedPostKind.standard,
     };
   }
@@ -289,7 +284,6 @@ class FeedPost {
     String? voiceMask,
     String? audioDurationLabel,
     List<double>? waveformBars,
-    String? expiresInLabel,
     List<String>? tags,
     FeedFilter? category,
     PollSummary? poll,
@@ -320,7 +314,6 @@ class FeedPost {
       voiceMask: voiceMask ?? this.voiceMask,
       audioDurationLabel: audioDurationLabel ?? this.audioDurationLabel,
       waveformBars: waveformBars ?? this.waveformBars,
-      expiresInLabel: expiresInLabel ?? this.expiresInLabel,
       tags: tags ?? this.tags,
       category: category ?? this.category,
       poll: poll ?? this.poll,

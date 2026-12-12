@@ -418,7 +418,6 @@ class FeedNotifier extends Notifier<FeedState> {
     String? voiceMask,
     List<String> pollOptions = const <String>[],
     int pollDurationHours = 24,
-    int? expiresInHours,
   }) async {
     try {
       final response = await ref.read(apiClientProvider).postJson(
@@ -442,7 +441,6 @@ class FeedNotifier extends Notifier<FeedState> {
               'options': pollOptions,
               'duration_hours': pollDurationHours,
             },
-          'expires_in_hours': ?expiresInHours,
         },
       );
 

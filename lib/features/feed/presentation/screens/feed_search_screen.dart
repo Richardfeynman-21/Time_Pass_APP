@@ -19,7 +19,6 @@ import '../../../confessions/presentation/screens/guesses_screen.dart';
 import '../../domain/models/feed_models.dart';
 import '../providers/feed_provider.dart';
 import '../widgets/all_tags_sheet.dart';
-import '../widgets/feed_auto_purge_card.dart';
 import '../widgets/feed_guess_who_card.dart';
 import '../widgets/feed_post_card.dart';
 import '../widgets/feed_whisper_audio_card.dart';
@@ -638,18 +637,6 @@ class _SearchResultsView extends ConsumerWidget {
               isPlaying: activeWhisperPostId == post.id,
               onTap: () => onOpenThread(post.id),
               onTogglePlay: () => unawaited(notifier.toggleWhisperPlayback(post.id)),
-              onUpvote: () =>
-                  unawaited(notifier.toggleVote(post.id, VoteDirection.up)),
-              onDownvote: () =>
-                  unawaited(notifier.toggleVote(post.id, VoteDirection.down)),
-              onToggleBookmark: () =>
-                  unawaited(notifier.toggleBookmark(post.id)),
-              onShare: () => onShare(post),
-              onMoreOptions: () => onMoreOptions(post),
-            ),
-          FeedPostKind.autoPurge => FeedAutoPurgeCard(
-              post: post,
-              onTap: () => onOpenThread(post.id),
               onUpvote: () =>
                   unawaited(notifier.toggleVote(post.id, VoteDirection.up)),
               onDownvote: () =>

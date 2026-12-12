@@ -15,7 +15,7 @@ void main() {
       return container;
     }
 
-    test('loads all 4 post kinds and default trending headline from backend',
+    test('loads all 3 post kinds and default trending headline from backend',
         () async {
       final container = await createLoadedContainer();
 
@@ -31,7 +31,6 @@ void main() {
           FeedPostKind.standard,
           FeedPostKind.guessWho,
           FeedPostKind.whisperAudio,
-          FeedPostKind.autoPurge,
         }),
       );
     });

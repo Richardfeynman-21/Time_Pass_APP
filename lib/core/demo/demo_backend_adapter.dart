@@ -195,7 +195,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
       },
       <String, dynamic>{
         'id': '4',
-        'kind': 'auto_purge',
+        'kind': 'standard',
         'author_handle': '@cinema_owl',
         'gender_label': 'Male',
         'time_ago': '2h ago',
@@ -205,8 +205,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'user_vote': 'none',
         'comment_count': 4,
         'is_bookmarked': false,
-        'expires_in_label': 'Purges in 3h',
-        'tags': <String>['#SpringSpree26', '#HostelCanteen', '#AutoPurge'],
+        'tags': <String>['#SpringSpree26', '#HostelCanteen'],
         'category': 'hot',
       },
     ];

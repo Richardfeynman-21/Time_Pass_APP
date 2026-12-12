@@ -21,7 +21,6 @@ import '../../../confessions/presentation/providers/confession_provider.dart';
 import '../../../confessions/presentation/screens/guesses_screen.dart';
 import '../../domain/models/feed_models.dart';
 import '../providers/feed_provider.dart';
-import '../widgets/feed_auto_purge_card.dart';
 import '../widgets/feed_filter_strip.dart';
 import '../widgets/feed_guess_who_card.dart';
 import '../widgets/feed_post_card.dart';
@@ -559,22 +558,6 @@ class _CampusFeedScreenState extends ConsumerState<CampusFeedScreen> {
                             onTogglePlay: () => unawaited(
                               notifier.toggleWhisperPlayback(post.id),
                             ),
-                            onUpvote: () => unawaited(
-                              notifier.toggleVote(post.id, VoteDirection.up),
-                            ),
-                            onDownvote: () => unawaited(
-                              notifier.toggleVote(post.id, VoteDirection.down),
-                            ),
-                            onToggleBookmark: () => unawaited(
-                              notifier.toggleBookmark(post.id),
-                            ),
-                            onShare: () => _showShareFeedback(context, post),
-                            onMoreOptions: () =>
-                                _showPostOptions(context, ref, post),
-                          ),
-                        FeedPostKind.autoPurge => FeedAutoPurgeCard(
-                            post: post,
-                            onTap: () => _openThread(context, post.id),
                             onUpvote: () => unawaited(
                               notifier.toggleVote(post.id, VoteDirection.up),
                             ),
