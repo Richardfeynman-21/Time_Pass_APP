@@ -503,8 +503,8 @@ void main() {
           await _scrollToAndTap(tester, whisperFilter);
           await _scrollToVisible(tester, _findSelectableOption('Whisper'));
           expect(_isOptionSelected(tester, 'Whisper'), isTrue);
-          await _scrollToVisible(tester, _findSelectableOption('Hot'));
-          expect(_isOptionSelected(tester, 'Hot'), isFalse);
+          await _scrollToVisible(tester, _findSelectableOption('All'));
+          expect(_isOptionSelected(tester, 'All'), isFalse);
           expect(_findTextInsensitive('@echo_campus'), findsWidgets);
           expect(_findTextInsensitive('@velvet_chai'), findsNothing);
 
@@ -529,8 +529,8 @@ void main() {
           await tapShellDestination(tester, 'Feed');
           await _scrollToVisible(tester, _findSelectableOption('Whisper'));
           expect(_isOptionSelected(tester, 'Whisper'), isTrue);
-          await _scrollToVisible(tester, _findSelectableOption('Hot'));
-          expect(_isOptionSelected(tester, 'Hot'), isFalse);
+          await _scrollToVisible(tester, _findSelectableOption('All'));
+          expect(_isOptionSelected(tester, 'All'), isFalse);
           expect(_findTextInsensitive('@echo_campus'), findsWidgets);
           expect(_findTextInsensitive('@velvet_chai'), findsNothing);
 
@@ -626,16 +626,16 @@ void main() {
             viewport: Viewports.standardAndroid,
           );
 
-          expect(_findTextInsensitive('Student Access'), findsWidgets);
-          expect(_findTextInsensitive('Alumni Portal'), findsWidgets);
+          expect(_findTextInsensitive('Students'), findsWidgets);
+          expect(_findTextInsensitive('Alumni'), findsWidgets);
 
-          await _scrollToAndTap(tester, _findTextInsensitive('Alumni Portal'));
+          await _scrollToAndTap(tester, _findTextInsensitive('Alumni'));
           expect(
             _findTextInsensitive('Alumni login is coming soon'),
             findsWidgets,
           );
 
-          await _scrollToAndTap(tester, _findTextInsensitive('Student Access'));
+          await _scrollToAndTap(tester, _findTextInsensitive('Students'));
           expect(_findTextInsensitive('@student.nitw.ac.in'), findsWidgets);
 
           final googleCta = _findFirstMatchingText(const <String>[

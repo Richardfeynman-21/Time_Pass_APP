@@ -14,6 +14,8 @@ import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/stitch_toast.dart';
+import '../../../../core/widgets/trashly_chrome_visibility.dart';
+import '../../../../core/widgets/trashly_logo.dart';
 import '../../../../core/widgets/trashly_shell_scaffold.dart';
 import '../../domain/models/connect_models.dart';
 import '../providers/connect_provider.dart';
@@ -299,14 +301,17 @@ class _CampusConnectScreenState extends ConsumerState<CampusConnectScreen>
         backgroundColor: canvasColor,
         resizeToAvoidBottomInset: true,
         body: SafeArea(
-          child: Column(
-            children: <Widget>[
-              _ConnectTopBar(
-                isDark: isDark,
-                canvasColor: canvasColor,
-                onBack: () => _handleBack(context),
-              ),
-              Expanded(
+          child: TrashlyAutoHideChromeHost(
+            child: Column(
+              children: <Widget>[
+                TrashlyAutoHideHeader(
+                  child: _ConnectTopBar(
+                    isDark: isDark,
+                    canvasColor: canvasColor,
+                    onBack: () => _handleBack(context),
+                  ),
+                ),
+                Expanded(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(
                     AppSpacing.md,
@@ -582,6 +587,7 @@ class _CampusConnectScreenState extends ConsumerState<CampusConnectScreen>
                 ),
               ),
             ],
+            ),
           ),
         ),
       ),
@@ -648,7 +654,8 @@ class _ConnectTopBar extends StatelessWidget {
                             size: 20,
                             color: inkColor,
                           ),
-                          const SizedBox(width: 2),
+                          const TrashlyLogoMark(size: 20),
+                          const SizedBox(width: 4),
                           Text(
                             'Trashly',
                             style: AppTypography.nunitoWordmark(
@@ -666,7 +673,7 @@ class _ConnectTopBar extends StatelessWidget {
           ),
           IgnorePointer(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 92),
+              padding: const EdgeInsets.symmetric(horizontal: 108),
               child: Text(
                 'Campus Connect',
                 maxLines: 1,

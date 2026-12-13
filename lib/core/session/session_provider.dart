@@ -206,11 +206,11 @@ class SessionNotifier extends Notifier<SessionState> {
     }
 
     final resolvedUser = user ??
-        state.user.copyWith(
-          lockedEmail: verifiedProfile.email ?? state.user.lockedEmail,
+        const UserProfileState.empty().copyWith(
+          lockedEmail: verifiedProfile.email ?? '',
           gender: verifiedProfile.genderRawValue ??
               (verifiedProfile.genderLabel == 'Not shared by Google'
-                  ? state.user.gender
+                  ? ''
                   : verifiedProfile.genderLabel),
         );
 
@@ -295,7 +295,7 @@ class SessionNotifier extends Notifier<SessionState> {
     await ref.read(tokenStorageProvider).clearTokens();
     final prefs = ref.read(sharedPreferencesProvider);
     await prefs?.remove(_cachedUserKey);
-    ref.read(pushNotificationServiceProvider).activeChatId = null;
+    await ref.read(pushNotificationServiceProvider).clearOnLogout();
     state = const SessionState(
       status: SessionStatus.unauthenticated,
       isBootstrapping: false,

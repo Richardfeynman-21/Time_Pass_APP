@@ -12,7 +12,9 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_button.dart';
 import '../../../../core/widgets/trashly_card.dart';
+import '../../../../core/widgets/trashly_chrome_visibility.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
+import '../../../../core/widgets/trashly_logo.dart';
 import '../../../../core/widgets/trashly_shell_scaffold.dart';
 import '../../domain/models/thread_models.dart';
 import '../providers/thread_provider.dart';
@@ -251,55 +253,67 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
     return Scaffold(
       resizeToAvoidBottomInset: true,
       backgroundColor: colors.canvas,
-      body: Column(
-        children: <Widget>[
-          // Stitch Header
-          Container(
-            color: colors.canvas.withValues(alpha: 0.92),
-            child: SafeArea(
-              bottom: false,
-              child: Container(
-                height: 56,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.screenMargin,
-                ),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      color: colors.border.withValues(alpha: 0.7),
-                      width: 1,
+      body: TrashlyAutoHideChromeHost(
+        child: Column(
+          children: <Widget>[
+            // Stitch Header (auto-hides smoothly on vertical scroll)
+            Container(
+              color: colors.canvas.withValues(alpha: 0.92),
+              child: SafeArea(
+                bottom: false,
+                child: TrashlyAutoHideHeader(
+                  child: Container(
+                    height: 56,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.screenMargin,
                     ),
-                  ),
-                ),
-                child: Row(
-                  children: <Widget>[
-                    TrashlyIconButton(
-                      icon: Icons.arrow_back_ios_new,
-                      semanticLabel: 'Back',
-                      iconSize: 20,
-                      visualSize: 40,
-                      iconColor: colors.inkPrimary,
-                      onPressed: _handleBack,
-                    ),
-                    Expanded(
-                      child: Center(
-                        child: Text(
-                          'Thread View',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.titleMedium?.copyWith(
-                            color: colors.inkPrimary,
-                            fontWeight: FontWeight.w600,
-                          ),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          color: colors.border.withValues(alpha: 0.7),
+                          width: 1,
                         ),
                       ),
                     ),
-                    const StitchProfileHeaderButton(),
-                  ],
+                    child: Row(
+                      children: <Widget>[
+                        TrashlyIconButton(
+                          icon: Icons.arrow_back_ios_new,
+                          semanticLabel: 'Back',
+                          iconSize: 20,
+                          visualSize: 40,
+                          iconColor: colors.inkPrimary,
+                          onPressed: _handleBack,
+                        ),
+                        Expanded(
+                          child: Center(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                const TrashlyLogoMark(size: 24),
+                                const SizedBox(width: AppSpacing.xs),
+                                Flexible(
+                                  child: Text(
+                                    'Thread View',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.titleMedium?.copyWith(
+                                      color: colors.inkPrimary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const StitchProfileHeaderButton(),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
 
           // Scrollable Thread & Comments
           Expanded(
@@ -460,6 +474,7 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
             onSend: () => unawaited(_handleSendReply()),
           ),
         ],
+        ),
       ),
     );
   }

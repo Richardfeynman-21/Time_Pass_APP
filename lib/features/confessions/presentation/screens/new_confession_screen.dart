@@ -125,7 +125,7 @@ class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
           nextRowErrors[i] = 'Enter a clue or remove empty row.';
           hasRowError = true;
         } else {
-          final privacyError = ConfessionValidator.validateHostel(clue);
+          final privacyError = ConfessionValidator.validateClue(clue);
           if (privacyError != null) {
             nextRowErrors[i] = privacyError;
             hasRowError = true;

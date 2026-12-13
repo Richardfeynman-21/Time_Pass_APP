@@ -153,5 +153,69 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'uncreated deck is never Live by default and uses no hardcoded deck values',
+      (tester) async {
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final parsed = UserProfileState.fromJson(const <String, dynamic>{
+          'handle': 'fresh_student',
+          'locked_email': 'fresh@student.nitw.ac.in',
+          'deck': <String, dynamic>{
+            'active_deck_id': '',
+            'lead_prompt_label': '',
+            'lead_prompt_answer': '',
+            'vibe_chips': <String>[],
+            'show_deck_in_connect': true,
+          },
+        });
+        expect(parsed.hasConfiguredDeck, isFalse);
+        expect(parsed.isDeckLive, isFalse);
+        expect(parsed.showDeckInConnect, isFalse);
+
+        final backend = TestBackendBundle();
+        backend.adapter.userJson['deck'] = <String, dynamic>{
+          'active_deck_id': '',
+          'lead_prompt_label': '',
+          'lead_prompt_answer': '',
+          'vibe_chips': <String>[],
+          'show_deck_in_connect': true,
+        };
+
+        final router = createAppRouter(initialLocation: AppRoutes.profile);
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: backend.overrides,
+            child: TrashlyApp(routerOverride: router),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Not created yet'), findsNWidgets(2));
+        expect(find.text('Live in Match Deck'), findsNothing);
+        expect(find.text('No deck created yet'), findsOneWidget);
+        expect(find.text('Create my deck'), findsNWidgets(2));
+
+        await tester.ensureVisible(find.text('Create my deck').first);
+        await tester.tap(find.text('Create my deck').first);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Create My Deck'), findsOneWidget);
+        expect(find.text('Hidden from Match Deck'), findsOneWidget);
+        expect(find.text('Shown in Match Deck'), findsNothing);
+        expect(find.text('Draft'), findsOneWidget);
+        expect(find.text('Custom Deck'), findsNothing);
+        expect(find.text('CHOOSE A LEAD PROMPT'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

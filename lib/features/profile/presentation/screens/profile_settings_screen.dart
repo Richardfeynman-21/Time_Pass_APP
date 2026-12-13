@@ -11,6 +11,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/stitch_toast.dart';
+import '../../../../core/widgets/trashly_chrome_visibility.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../../auth/domain/models/auth_models.dart';
 import '../../domain/models/profile_models.dart';
@@ -170,16 +171,16 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
     final parts = <String>[
       if (profile.gender.trim().isNotEmpty) profile.gender.trim(),
       if (previewInterests.isNotEmpty) previewInterests,
-      profile.relationshipPreference.label,
     ];
-    return parts.join(' · ');
+    return parts.isEmpty ? 'Add your interests' : parts.join(' · ');
   }
 
   String _deckSummary(UserProfileState profile, MatchDeckPreset preset) {
-    final name = preset.title.isNotEmpty
-        ? preset.title
-        : (profile.activeDeckId.isEmpty ? 'Customize your card' : 'Custom Deck');
-    final status = profile.showDeckInConnect ? 'Live' : 'Paused';
+    if (!profile.hasConfiguredDeck) {
+      return 'Not created yet';
+    }
+    final name = preset.title.isNotEmpty ? preset.title : 'Custom Deck';
+    final status = profile.isDeckLive ? 'Live' : 'Paused';
     return '$name · $status';
   }
 
@@ -208,15 +209,16 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
     return Scaffold(
       resizeToAvoidBottomInset: true,
       backgroundColor: colors.canvas,
-      body: Column(
-        children: <Widget>[
-          const ProfileHeader(
-            title: 'Profile',
-            backLabel: 'Trashly',
-            isBrandBackLabel: true,
-            showProfileAction: true,
-            fallbackRoute: AppRoutes.feed,
-          ),
+      body: TrashlyAutoHideChromeHost(
+        child: Column(
+          children: <Widget>[
+            const ProfileHeader(
+              title: 'Profile',
+              backLabel: 'Trashly',
+              isBrandBackLabel: true,
+              showProfileAction: true,
+              fallbackRoute: AppRoutes.feed,
+            ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: () async {
@@ -508,7 +510,9 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                           children: <Widget>[
                             ProfileSettingsTile(
                               icon: Icons.style_outlined,
-                              title: 'Edit my deck',
+                              title: profile.hasConfiguredDeck
+                                  ? 'Edit my deck'
+                                  : 'Create my deck',
                               subtitle: _deckSummary(profile, preset),
                               onTap: () => _pushRoute(
                                 AppRoutes.profileChangeDeck,
@@ -601,6 +605,7 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
             ),
           ),
         ],
+        ),
       ),
     );
   }

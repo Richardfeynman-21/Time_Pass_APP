@@ -151,7 +151,6 @@ void main() {
           await container.read(confessionsProvider.notifier).publishConfession(
                 body:
                     'Someone played flute near the central library steps late night.',
-                hostel: '1.8K',
                 firstLetter: 'A',
                 branch: 'CSE',
               );

@@ -48,7 +48,7 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
     _customPromptController = TextEditingController(text: state.leadPromptLabel);
     _customVibeController = TextEditingController();
     _selectedChips = List<String>.from(state.vibeChips);
-    _showInConnect = state.showDeckInConnect;
+    _showInConnect = state.isDeckLive;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(ref.read(deckPresetsProvider.notifier).loadPresets());
@@ -70,7 +70,7 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
       _answerController.text = next.leadPromptAnswer;
       _customPromptController.text = next.leadPromptLabel;
       _selectedChips = List<String>.from(next.vibeChips);
-      _showInConnect = next.showDeckInConnect;
+      _showInConnect = next.isDeckLive;
     });
   }
 
@@ -181,19 +181,16 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
         _promptLabel,
       _kCustomPromptOption,
     ];
-    final showCustomPromptField = _useCustomPrompt ||
-        (serverPromptOptions.isEmpty && _promptLabel.trim().isEmpty);
-    final selectedDropdownValue = showCustomPromptField
+    final showCustomPromptField = _useCustomPrompt;
+    final String? selectedDropdownValue = showCustomPromptField
         ? _kCustomPromptOption
         : (_promptLabel.trim().isNotEmpty &&
                 dropdownOptions.contains(_promptLabel)
             ? _promptLabel
-            : (serverPromptOptions.isNotEmpty
-                ? serverPromptOptions.first
-                : _kCustomPromptOption));
+            : null);
     final effectivePromptLabel = showCustomPromptField
         ? _customPromptController.text.trim()
-        : selectedDropdownValue;
+        : (selectedDropdownValue ?? '');
 
     final vibePool = <String>[
       ...presetsBundle.vibePool,
@@ -228,8 +225,8 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
       backgroundColor: colors.canvas,
       body: Column(
         children: <Widget>[
-          const ProfileHeader(
-            title: 'Edit My Deck',
+          ProfileHeader(
+            title: profile.hasConfiguredDeck ? 'Edit My Deck' : 'Create My Deck',
             backLabel: 'Profile',
             fallbackRoute: AppRoutes.profile,
           ),
@@ -393,9 +390,14 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
                                             ),
                                           ),
                                           child: Text(
-                                            activePreset.badgeLabel.isEmpty
-                                                ? 'Custom Deck'
-                                                : activePreset.badgeLabel,
+                                            activePreset.badgeLabel.isNotEmpty
+                                                ? activePreset.badgeLabel
+                                                : (profile.hasConfiguredDeck ||
+                                                        _hasLocalEdits ||
+                                                        _selectedDeckId
+                                                            .isNotEmpty
+                                                    ? 'Custom Deck'
+                                                    : 'Draft'),
                                             style:
                                                 textTheme.labelSmall?.copyWith(
                                               color: colors.inkPrimary,
@@ -429,12 +431,14 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
                                         children: <Widget>[
                                           Text(
                                             (effectivePromptLabel.isEmpty
-                                                    ? 'LEAD PROMPT'
+                                                    ? 'CHOOSE A LEAD PROMPT'
                                                     : effectivePromptLabel)
                                                 .toUpperCase(),
                                             style: textTheme.labelSmall
                                                 ?.copyWith(
-                                              color: accentFg,
+                                              color: effectivePromptLabel.isEmpty
+                                                  ? colors.inkMuted
+                                                  : accentFg,
                                               fontWeight: FontWeight.w600,
                                               letterSpacing: 0.6,
                                             ),
@@ -607,9 +611,15 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
                               const SizedBox(height: AppSpacing.xs),
                               DropdownButtonFormField<String>(
                                 key: ValueKey<String>(
-                                  'prompt_${selectedDropdownValue}_${dropdownOptions.length}',
+                                  'prompt_${selectedDropdownValue ?? 'none'}_${dropdownOptions.length}',
                                 ),
                                 initialValue: selectedDropdownValue,
+                                hint: Text(
+                                  'Select a lead prompt',
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: colors.inkMuted,
+                                  ),
+                                ),
                                 isExpanded: true,
                                 dropdownColor: colors.cardSurface,
                                 style: textTheme.bodySmall?.copyWith(

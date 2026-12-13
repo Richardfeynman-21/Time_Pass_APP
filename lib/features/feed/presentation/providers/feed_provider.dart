@@ -45,7 +45,7 @@ class FeedNotifier extends Notifier<FeedState> {
     });
 
     return const FeedState(
-      activeFilter: FeedFilter.hot,
+      activeFilter: FeedFilter.all,
       posts: <FeedPost>[],
       trendingHeadline: 'Live Campus Chatter',
     );
@@ -411,13 +411,11 @@ class FeedNotifier extends Notifier<FeedState> {
     required FeedPostKind kind,
     String audience = 'campus',
     bool isAnon = false,
-    String? locationLabel,
     List<String> tags = const <String>[],
     List<String> imageMediaIds = const <String>[],
     String? audioMediaId,
     String? voiceMask,
     List<String> pollOptions = const <String>[],
-    int pollDurationHours = 24,
   }) async {
     try {
       final response = await ref.read(apiClientProvider).postJson(
@@ -428,8 +426,6 @@ class FeedNotifier extends Notifier<FeedState> {
           'kind': kind.name,
           'audience': audience,
           'is_anon': isAnon,
-          if (locationLabel != null && locationLabel.trim().isNotEmpty)
-            'location_label': locationLabel.trim(),
           'tags': tags,
           if (imageMediaIds.isNotEmpty) 'image_media_ids': imageMediaIds,
           if (audioMediaId != null && audioMediaId.isNotEmpty)
@@ -439,14 +435,13 @@ class FeedNotifier extends Notifier<FeedState> {
           if (pollOptions.length >= 2)
             'poll': <String, dynamic>{
               'options': pollOptions,
-              'duration_hours': pollDurationHours,
             },
         },
       );
 
       final created = FeedPost.fromJson(response);
       state = state.copyWith(
-        activeFilter: FeedFilter.hot,
+        activeFilter: FeedFilter.all,
         posts: <FeedPost>[created, ...state.posts],
       );
       ref.read(threadDirectoryProvider.notifier).registerFeedPost(created);

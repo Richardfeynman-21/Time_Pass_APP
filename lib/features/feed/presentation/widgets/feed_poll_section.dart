@@ -68,17 +68,16 @@ class FeedPollSection extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              Text(
-                '$total ${total == 1 ? 'vote' : 'votes'}',
-                style: AppTypography.tabular(
-                  textTheme.labelSmall ?? const TextStyle(fontSize: 11),
-                ).copyWith(color: colors.inkMuted),
-              ),
-              if (poll.expiresAt != null && poll.expiresAt!.isNotEmpty)
-                Text(
-                  poll.expiresAt!,
-                  style: textTheme.labelSmall?.copyWith(color: colors.inkMuted),
+              Flexible(
+                child: Text(
+                  '$total ${total == 1 ? 'vote' : 'votes'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.tabular(
+                    textTheme.labelSmall ?? const TextStyle(fontSize: 11),
+                  ).copyWith(color: colors.inkMuted),
                 ),
+              ),
             ],
           ),
         ],

@@ -21,17 +21,6 @@ enum ProfileVisibilityMode {
   final String subtitle;
 }
 
-/// Relationship preference options from Stitch `About Me`.
-enum RelationshipPreference {
-  datingAndFriends('Open to dating & friends'),
-  datingOnly('Dating only'),
-  friendsOnly('Campus friends only');
-
-  const RelationshipPreference(this.label);
-
-  final String label;
-}
-
 /// Curated Match Deck preset from Stitch `Change Deck`.
 @immutable
 class MatchDeckPreset {
@@ -68,9 +57,9 @@ class MatchDeckPreset {
 
   const MatchDeckPreset.empty()
       : id = '',
-        emoji = '☕',
+        emoji = '',
         title = '',
-        badgeLabel = 'Custom Deck',
+        badgeLabel = '',
         promptLabel = '',
         promptAnswer = '',
         chips = const <String>[];
@@ -156,7 +145,6 @@ class UserProfileState {
     required this.showDeckInConnect,
     required this.gender,
     required this.interests,
-    required this.relationshipPreference,
     required this.visibilityMode,
     required this.mutualRevealEnabled,
     required this.hideBranchAndYear,
@@ -179,10 +167,9 @@ class UserProfileState {
         leadPromptLabel = '',
         leadPromptAnswer = '',
         vibeChips = const <String>[],
-        showDeckInConnect = true,
+        showDeckInConnect = false,
         gender = '',
         interests = const <String>[],
-        relationshipPreference = RelationshipPreference.datingAndFriends,
         visibilityMode = ProfileVisibilityMode.campusOnly,
         mutualRevealEnabled = true,
         hideBranchAndYear = false,
@@ -204,6 +191,19 @@ class UserProfileState {
         const <dynamic>[];
     final rawInterests = (about['interests'] ?? json['interests']) as List<dynamic>? ??
         const <dynamic>[];
+    final activeDeckId =
+        (deck['active_deck_id'] ?? json['active_deck_id']) as String? ?? '';
+    final leadPromptLabel =
+        (deck['lead_prompt_label'] ?? json['lead_prompt_label']) as String? ?? '';
+    final leadPromptAnswer =
+        (deck['lead_prompt_answer'] ?? json['lead_prompt_answer']) as String? ?? '';
+    final vibeChips =
+        rawVibeChips.map((e) => e.toString()).toList(growable: false);
+    final hasDeck = activeDeckId.trim().isNotEmpty ||
+        leadPromptAnswer.trim().isNotEmpty ||
+        vibeChips.isNotEmpty;
+    final rawShowDeck =
+        (deck['show_deck_in_connect'] ?? json['show_deck_in_connect']) as bool?;
 
     return UserProfileState(
       handle: (json['handle'] as String? ?? '').replaceFirst(RegExp(r'^@+'), ''),
@@ -214,22 +214,13 @@ class UserProfileState {
       matchesCount: (json['matches_count'] as num?)?.toInt() ?? 0,
       postsCount: (json['posts_count'] as num?)?.toInt() ?? 0,
       confessionsCount: (json['confessions_count'] as num?)?.toInt() ?? 0,
-      activeDeckId:
-          (deck['active_deck_id'] ?? json['active_deck_id']) as String? ?? '',
-      leadPromptLabel:
-          (deck['lead_prompt_label'] ?? json['lead_prompt_label']) as String? ?? '',
-      leadPromptAnswer:
-          (deck['lead_prompt_answer'] ?? json['lead_prompt_answer']) as String? ?? '',
-      vibeChips: rawVibeChips.map((e) => e.toString()).toList(growable: false),
-      showDeckInConnect:
-          (deck['show_deck_in_connect'] ?? json['show_deck_in_connect']) as bool? ??
-              true,
+      activeDeckId: activeDeckId,
+      leadPromptLabel: leadPromptLabel,
+      leadPromptAnswer: leadPromptAnswer,
+      vibeChips: vibeChips,
+      showDeckInConnect: hasDeck ? (rawShowDeck ?? false) : false,
       gender: (about['gender'] ?? json['gender']) as String? ?? '',
       interests: rawInterests.map((e) => e.toString()).toList(growable: false),
-      relationshipPreference: _parseRelationshipPref(
-        (about['relationship_preference'] ?? json['relationship_preference'])
-            as String?,
-      ),
       visibilityMode: _parseVisibilityMode(
         (privacy['visibility_mode'] ?? json['visibility_mode']) as String?,
       ),
@@ -273,7 +264,6 @@ class UserProfileState {
         'about_me': <String, dynamic>{
           'gender': gender,
           'interests': interests,
-          'relationship_preference': relationshipPreference.name,
         },
         'privacy': <String, dynamic>{
           'visibility_mode': visibilityMode.name,
@@ -287,13 +277,6 @@ class UserProfileState {
           'notif_confessions': notifConfessions,
         },
       };
-
-  static RelationshipPreference _parseRelationshipPref(String? raw) {
-    return RelationshipPreference.values.firstWhere(
-      (e) => e.name == raw,
-      orElse: () => RelationshipPreference.datingAndFriends,
-    );
-  }
 
   static ProfileVisibilityMode _parseVisibilityMode(String? raw) {
     return ProfileVisibilityMode.values.firstWhere(
@@ -317,7 +300,6 @@ class UserProfileState {
   final bool showDeckInConnect;
   final String gender;
   final List<String> interests;
-  final RelationshipPreference relationshipPreference;
   final ProfileVisibilityMode visibilityMode;
   final bool mutualRevealEnabled;
   final bool hideBranchAndYear;
@@ -329,6 +311,13 @@ class UserProfileState {
   String get formattedHandle => handle.isEmpty
       ? ''
       : (handle.startsWith('@') ? handle : '@$handle');
+
+  bool get hasConfiguredDeck =>
+      activeDeckId.trim().isNotEmpty ||
+      leadPromptAnswer.trim().isNotEmpty ||
+      vibeChips.isNotEmpty;
+
+  bool get isDeckLive => hasConfiguredDeck && showDeckInConnect;
 
   UserProfileState copyWith({
     String? handle,
@@ -346,7 +335,6 @@ class UserProfileState {
     bool? showDeckInConnect,
     String? gender,
     List<String>? interests,
-    RelationshipPreference? relationshipPreference,
     ProfileVisibilityMode? visibilityMode,
     bool? mutualRevealEnabled,
     bool? hideBranchAndYear,
@@ -371,8 +359,6 @@ class UserProfileState {
       showDeckInConnect: showDeckInConnect ?? this.showDeckInConnect,
       gender: gender ?? this.gender,
       interests: interests ?? this.interests,
-      relationshipPreference:
-          relationshipPreference ?? this.relationshipPreference,
       visibilityMode: visibilityMode ?? this.visibilityMode,
       mutualRevealEnabled: mutualRevealEnabled ?? this.mutualRevealEnabled,
       hideBranchAndYear: hideBranchAndYear ?? this.hideBranchAndYear,

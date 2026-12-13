@@ -44,15 +44,15 @@ void main() {
                   find.textContaining('Trashly').evaluate().isNotEmpty;
           expect(hasWordmark, isTrue);
 
-          expect(find.textContaining('Student Access'), findsWidgets);
-          expect(find.textContaining('Alumni Portal'), findsWidgets);
+          expect(find.textContaining('Students'), findsWidgets);
+          expect(find.textContaining('Alumni'), findsWidgets);
           expect(find.textContaining('@student.nitw.ac.in'), findsWidgets);
           expect(
             find.textContaining('Continue with NITW Google'),
             findsWidgets,
           );
-          expect(find.textContaining('Honor Code'), findsWidgets);
-          expect(find.textContaining('Anti-Doxxing'), findsWidgets);
+          expect(find.textContaining('Terms'), findsWidgets);
+          expect(find.textContaining('Privacy'), findsWidgets);
 
           expectNoLegacyBrandOrAiSlop(tester);
         });
@@ -70,15 +70,15 @@ void main() {
           );
 
           expectThemeApplied(tester, Brightness.dark);
-          expect(find.textContaining('Student Access'), findsWidgets);
-          expect(find.textContaining('Alumni Portal'), findsWidgets);
+          expect(find.textContaining('Students'), findsWidgets);
+          expect(find.textContaining('Alumni'), findsWidgets);
           expect(
             find.textContaining('Continue with NITW Google'),
             findsWidgets,
           );
 
           final titleElement = tester.element(
-            find.textContaining('Student Access').first,
+            find.textContaining('Students').first,
           );
           final resolvedColor =
               DefaultTextStyle.of(titleElement).style.color ?? Colors.white;
@@ -115,7 +115,7 @@ void main() {
                     ? Brightness.dark
                     : Brightness.light,
               );
-              expect(find.textContaining('Student Access'), findsWidgets);
+              expect(find.textContaining('Students'), findsWidgets);
               expect(
                 find.textContaining('Continue with NITW Google'),
                 findsWidgets,
@@ -139,8 +139,8 @@ void main() {
               textScale: 1.3,
             );
 
-            expect(find.textContaining('Student Access'), findsWidgets);
-            expect(find.textContaining('Alumni Portal'), findsWidgets);
+            expect(find.textContaining('Students'), findsWidgets);
+            expect(find.textContaining('Alumni'), findsWidgets);
             final cta = find.textContaining('Continue with NITW Google');
             expect(cta, findsWidgets);
             await tester.ensureVisible(cta.first);
@@ -162,14 +162,14 @@ void main() {
             viewport: Viewports.smallAndroid,
           );
 
-          expect(find.textContaining('Student Access'), findsWidgets);
-          expect(find.textContaining('Alumni Portal'), findsWidgets);
+          expect(find.textContaining('Students'), findsWidgets);
+          expect(find.textContaining('Alumni'), findsWidgets);
           expect(
             find.textContaining('Continue with NITW Google'),
             findsWidgets,
           );
-          expect(find.textContaining('Honor Code'), findsWidgets);
-          expect(find.textContaining('Anti-Doxxing'), findsWidgets);
+          expect(find.textContaining('Terms'), findsWidgets);
+          expect(find.textContaining('Privacy'), findsWidgets);
 
           expectSafeAreaRespected(tester);
           expectMinimumTouchTargets(tester);
@@ -220,7 +220,7 @@ void main() {
             initialLocation: AppRoutes.signIn,
           );
 
-          await _tapVisible(tester, find.textContaining('Alumni Portal'));
+          await _tapVisible(tester, find.textContaining('Alumni'));
 
           expect(
             find.textContaining('Alumni login is coming soon'),
@@ -245,13 +245,13 @@ void main() {
             initialLocation: AppRoutes.signIn,
           );
 
-          await _tapVisible(tester, find.textContaining('Alumni Portal'));
+          await _tapVisible(tester, find.textContaining('Alumni'));
           expect(
             find.textContaining('Alumni login is coming soon'),
             findsWidgets,
           );
 
-          await _tapVisible(tester, find.textContaining('Student Access'));
+          await _tapVisible(tester, find.textContaining('Students'));
           expect(find.textContaining('@student.nitw.ac.in'), findsWidgets);
           expect(
             find.textContaining('Continue with NITW Google'),
@@ -290,7 +290,7 @@ void main() {
             initialLocation: AppRoutes.signIn,
           );
 
-          await _tapVisible(tester, find.textContaining('Alumni Portal'));
+          await _tapVisible(tester, find.textContaining('Alumni'));
           expect(
             find.textContaining('Alumni login is coming soon'),
             findsWidgets,
@@ -361,7 +361,7 @@ void main() {
             viewport: Viewports.smallAndroid,
           );
 
-          final honorLink = find.textContaining('Honor Code');
+          final honorLink = find.textContaining('Terms');
           expect(honorLink, findsWidgets);
           final barriersBefore = find.byType(ModalBarrier).evaluate().length;
 
@@ -403,7 +403,7 @@ void main() {
           }
           await pumpAndSettleBounded(tester);
 
-          final antiDoxxLink = find.textContaining('Anti-Doxxing');
+          final antiDoxxLink = find.textContaining('Privacy');
           expect(antiDoxxLink, findsWidgets);
           final barriersBeforeSecond =
               find.byType(ModalBarrier).evaluate().length;
@@ -433,14 +433,14 @@ void main() {
               textScale: 1.3,
             );
 
-            await _tapVisible(tester, find.textContaining('Alumni Portal'));
+            await _tapVisible(tester, find.textContaining('Alumni'));
             expect(
               find.textContaining('Alumni login is coming soon'),
               findsWidgets,
             );
             expectNoLegacyBrandOrAiSlop(tester);
 
-            await _tapVisible(tester, find.textContaining('Student Access'));
+            await _tapVisible(tester, find.textContaining('Students'));
             expect(
               find.textContaining('Continue with NITW Google'),
               findsWidgets,

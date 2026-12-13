@@ -13,7 +13,9 @@ import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_button.dart';
+import '../../../../core/widgets/trashly_chrome_visibility.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
+import '../../../../core/widgets/trashly_logo.dart';
 import '../../domain/models/messages_models.dart';
 import '../providers/messages_provider.dart';
 import '../widgets/conversation_tile.dart';
@@ -149,51 +151,67 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
     final allConversations = state.conversations;
     final filtered = _applySearchFilter(allConversations);
     final isCompletelyEmpty = allConversations.isEmpty;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final hasFloatingNav =
+        widget.embeddedInShell && MediaQuery.sizeOf(context).width < 600.0;
+    final bottomListPadding =
+        (hasFloatingNav ? 112.0 : AppSpacing.xl) + bottomInset;
 
-    final Widget body = ColoredBox(
-      color: canvasColor,
-      child: Column(
-        children: <Widget>[
-          // Sticky Stitch Header
-          Container(
-            decoration: BoxDecoration(
-              color: canvasColor.withValues(alpha: 0.95),
-              border: Border(
-                bottom: BorderSide(color: borderColor, width: 1),
+    final Widget body = TrashlyAutoHideChromeHost(
+      child: ColoredBox(
+        color: canvasColor,
+        child: Column(
+          children: <Widget>[
+            // Sticky Stitch Header (auto-hides smoothly on vertical scroll)
+            Container(
+              decoration: BoxDecoration(
+                color: canvasColor.withValues(alpha: 0.95),
+                border: Border(
+                  bottom: BorderSide(color: borderColor, width: 1),
+                ),
               ),
-            ),
-            child: SafeArea(
-              bottom: false,
-              child: SizedBox(
-                height: 56,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: <Widget>[
-                      if (!widget.embeddedInShell)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TrashlyIconButton(
-                            key: const ValueKey<String>('messages_back_button'),
-                            icon: Icons.arrow_back_ios_new,
-                            semanticLabel: 'Go back',
-                            iconSize: 20,
-                            iconColor: inkColor,
-                            onPressed: () => _handleBack(context),
+              child: SafeArea(
+                bottom: false,
+                child: TrashlyAutoHideHeader(
+                  child: SizedBox(
+                    height: 56,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: <Widget>[
+                          if (!widget.embeddedInShell)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TrashlyIconButton(
+                                key: const ValueKey<String>('messages_back_button'),
+                                icon: Icons.arrow_back_ios_new,
+                                semanticLabel: 'Go back',
+                                iconSize: 20,
+                                iconColor: inkColor,
+                                onPressed: () => _handleBack(context),
+                              ),
+                            ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              const TrashlyLogoMark(size: 24),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  'Messages',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: -0.3,
+                                    color: inkColor,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      Text(
-                        'Messages',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: -0.3,
-                          color: inkColor,
-                        ),
-                      ),
                       Align(
                         alignment: Alignment.centerRight,
                         child: TrashlyIconButton(
@@ -214,15 +232,19 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                     ],
                   ),
                 ),
+                ),
               ),
             ),
           ),
           // Scrollable Main Feed
           Expanded(
-            child: RefreshIndicator(
-              onRefresh: () =>
-                  ref.read(messagesProvider.notifier).loadInbox(refresh: true),
-              child: CustomScrollView(
+            child: SafeArea(
+              top: false,
+              bottom: false,
+              child: RefreshIndicator(
+                onRefresh: () =>
+                    ref.read(messagesProvider.notifier).loadInbox(refresh: true),
+                child: CustomScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: <Widget>[
                 // Search Bar + Glowing Sparks Match Deck Card
@@ -262,11 +284,11 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                 else if (isCompletelyEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
+                      padding: EdgeInsets.fromLTRB(
                         AppSpacing.md,
                         AppSpacing.xl,
                         AppSpacing.md,
-                        110,
+                        bottomListPadding,
                       ),
                       child: _MessagesEmptyState(
                         isDark: isDark,
@@ -334,11 +356,11 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                   if (filtered.isEmpty)
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(
+                        padding: EdgeInsets.fromLTRB(
                           AppSpacing.md,
                           AppSpacing.sm,
                           AppSpacing.md,
-                          110,
+                          bottomListPadding,
                         ),
                         child: Container(
                           padding: const EdgeInsets.all(AppSpacing.lg),
@@ -385,11 +407,11 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                     )
                   else
                     SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(
+                      padding: EdgeInsets.fromLTRB(
                         AppSpacing.md,
                         0,
                         AppSpacing.md,
-                        110,
+                        bottomListPadding,
                       ),
                       sliver: SliverList.builder(
                         itemCount: filtered.length,
@@ -436,8 +458,10 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
               ],
             ),
             ),
+            ),
           ),
         ],
+        ),
       ),
     );
 

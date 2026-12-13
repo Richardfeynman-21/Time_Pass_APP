@@ -548,7 +548,7 @@ void main() {
             viewport: Viewports.standardAndroid,
           );
 
-          expect(_findTextInsensitive('Student Access'), findsWidgets);
+          expect(_findTextInsensitive('Students'), findsWidgets);
           expect(_findTextInsensitive('@student.nitw.ac.in'), findsWidgets);
           expectNoLegacyBrandOrAiSlop(tester);
 
@@ -1073,12 +1073,12 @@ void main() {
             viewport: Viewports.standardAndroid,
           );
 
-          await _scrollToAndTap(tester, _findTextInsensitive('Alumni Portal'));
+          await _scrollToAndTap(tester, _findTextInsensitive('Alumni'));
           expect(
             _findTextInsensitive('Alumni login is coming soon'),
             findsWidgets,
           );
-          await _scrollToAndTap(tester, _findTextInsensitive('Student Access'));
+          await _scrollToAndTap(tester, _findTextInsensitive('Students'));
           await _scrollToAndTap(
             tester,
             _findTextInsensitive('Continue with NITW Google'),

@@ -9,6 +9,8 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/widgets/trashly_chrome_visibility.dart';
+import '../../../../core/widgets/trashly_logo.dart';
 import '../../../../core/widgets/trashly_shell_scaffold.dart';
 
 /// Fixed-style Stitch contextual top bar for Profile & Settings screens.
@@ -56,63 +58,68 @@ class ProfileHeader extends StatelessWidget {
       ),
       child: SafeArea(
         bottom: false,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 56),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-            child: Stack(
-              alignment: Alignment.center,
-              children: <Widget>[
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Semantics(
-                    button: true,
-                    label: 'Back to $backLabel',
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: () => _handleBack(context),
-                        borderRadius: AppRadius.fullAll,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            minWidth: AppSpacing.minTouchTarget,
-                            minHeight: AppSpacing.minTouchTarget,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.xs,
+        child: TrashlyAutoHideHeader(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+              child: Stack(
+                alignment: Alignment.center,
+                children: <Widget>[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Semantics(
+                      button: true,
+                      label: 'Back to $backLabel',
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: () => _handleBack(context),
+                          borderRadius: AppRadius.fullAll,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minWidth: AppSpacing.minTouchTarget,
+                              minHeight: AppSpacing.minTouchTarget,
                             ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                Icon(
-                                  Icons.chevron_left,
-                                  size: 22,
-                                  color: colors.inkPrimary,
-                                ),
-                                const SizedBox(width: AppSpacing.xxs),
-                                Text(
-                                  backLabel,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: isBrandBackLabel
-                                      ? AppTypography.nunitoWordmark(
-                                          fontSize: 15,
-                                          color: colors.inkPrimary,
-                                        )
-                                      : textTheme.labelLarge?.copyWith(
-                                          color: colors.inkPrimary,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                ),
-                              ],
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.xs,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Icon(
+                                    Icons.chevron_left,
+                                    size: 22,
+                                    color: colors.inkPrimary,
+                                  ),
+                                  if (isBrandBackLabel) ...<Widget>[
+                                    const TrashlyLogoMark(size: 22),
+                                    const SizedBox(width: 4),
+                                  ] else
+                                    const SizedBox(width: AppSpacing.xxs),
+                                  Text(
+                                    backLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: isBrandBackLabel
+                                        ? AppTypography.nunitoWordmark(
+                                            fontSize: 15,
+                                            color: colors.inkPrimary,
+                                          )
+                                        : textTheme.labelLarge?.copyWith(
+                                            color: colors.inkPrimary,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
                 Padding(
                   padding: EdgeInsets.symmetric(
                     horizontal: showProfileAction ? 108 : 84,
@@ -147,6 +154,7 @@ class ProfileHeader extends StatelessWidget {
               ],
             ),
           ),
+        ),
         ),
       ),
     );

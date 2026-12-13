@@ -14,6 +14,7 @@ import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_avatar.dart';
 import '../../../../core/widgets/trashly_button.dart';
 import '../../../../core/widgets/trashly_card.dart';
+import '../../../../core/widgets/trashly_chrome_visibility.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../../../core/widgets/trashly_logo.dart';
 import '../../../../core/widgets/trashly_shell_scaffold.dart';
@@ -304,58 +305,68 @@ class _CampusFeedScreenState extends ConsumerState<CampusFeedScreen> {
       sessionProvider.select((s) => s.avatarInitials),
     );
 
-    final bottomListPadding = widget.embeddedInShell ? 108.0 : 88.0;
-    final fabBottom = widget.embeddedInShell ? 86.0 : AppSpacing.lg;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final hasFloatingNav =
+        widget.embeddedInShell && MediaQuery.sizeOf(context).width < 600.0;
+    final isChromeVisible = TrashlyChromeVisibilityScope.isVisibleOf(context);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final bottomListPadding =
+        (hasFloatingNav ? 172.0 : 96.0) + bottomInset;
+    final fabBottom =
+        (hasFloatingNav && isChromeVisible ? 94.0 : AppSpacing.lg) +
+            bottomInset;
     final fabBg = isDark ? AppColors.darkRose : AppColors.lightInkPrimary;
 
     final Widget feedBody = Column(
       children: <Widget>[
-        // Stitch Top Header
+        // Stitch Top Header (auto-hides smoothly on vertical scroll)
         Container(
           color: colors.canvas.withValues(alpha: 0.92),
           child: SafeArea(
             bottom: false,
-            child: Container(
-              height: 56,
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.screenMargin,
-              ),
-              decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(
-                    color: colors.border.withValues(alpha: 0.7),
-                    width: 1,
-                  ),
+            child: TrashlyAutoHideHeader(
+              child: Container(
+                height: 56,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.screenMargin,
                 ),
-              ),
-              child: Row(
-                children: <Widget>[
-                  const TrashlyLogoMark(size: 28),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(
-                    child: Text(
-                      'Campus Feed',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.titleMedium?.copyWith(
-                        color: colors.inkPrimary,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.2,
-                      ),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(
+                      color: colors.border.withValues(alpha: 0.7),
+                      width: 1,
                     ),
                   ),
-                  TrashlyIconButton(
-                    icon: Icons.search,
-                    semanticLabel: 'Search campus feed',
-                    visualSize: 36,
-                    iconSize: 19,
-                    backgroundColor: colors.surfacePill,
-                    iconColor: colors.inkPrimary,
-                    onPressed: () => _openSearch(context),
-                  ),
-                  const SizedBox(width: AppSpacing.xxs),
-                  const StitchProfileHeaderButton(),
-                ],
+                ),
+                child: Row(
+                  children: <Widget>[
+                    const TrashlyLogoMark(size: 30),
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(
+                      child: Text(
+                        'Campus Feed',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.titleMedium?.copyWith(
+                          color: colors.inkPrimary,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                    ),
+                    TrashlyIconButton(
+                      icon: Icons.search,
+                      semanticLabel: 'Search campus feed',
+                      visualSize: 36,
+                      iconSize: 19,
+                      backgroundColor: colors.surfacePill,
+                      iconColor: colors.inkPrimary,
+                      onPressed: () => _openSearch(context),
+                    ),
+                    const SizedBox(width: AppSpacing.xxs),
+                    const StitchProfileHeaderButton(),
+                  ],
+                ),
               ),
             ),
           ),
@@ -363,10 +374,13 @@ class _CampusFeedScreenState extends ConsumerState<CampusFeedScreen> {
 
         // Scrollable Feed Stream
         Expanded(
-          child: RefreshIndicator(
-            onRefresh: () =>
-                ref.read(feedProvider.notifier).loadFeed(refresh: true),
-            child: CustomScrollView(
+          child: SafeArea(
+            top: false,
+            bottom: false,
+            child: RefreshIndicator(
+              onRefresh: () =>
+                  ref.read(feedProvider.notifier).loadFeed(refresh: true),
+              child: CustomScrollView(
               controller: _scrollController,
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: <Widget>[
@@ -611,6 +625,7 @@ class _CampusFeedScreenState extends ConsumerState<CampusFeedScreen> {
             ],
           ),
           ),
+          ),
         ),
       ],
     );
@@ -636,15 +651,21 @@ class _CampusFeedScreenState extends ConsumerState<CampusFeedScreen> {
       ),
     );
 
-    final Widget stackedContent = Stack(
-      children: <Widget>[
-        Positioned.fill(child: feedBody),
-        Positioned(
-          right: AppSpacing.feedMargin,
-          bottom: fabBottom,
-          child: composeFab,
-        ),
-      ],
+    final Widget stackedContent = TrashlyAutoHideChromeHost(
+      child: Stack(
+        children: <Widget>[
+          Positioned.fill(child: feedBody),
+          AnimatedPositioned(
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            right: AppSpacing.feedMargin,
+            bottom: fabBottom,
+            child: composeFab,
+          ),
+        ],
+      ),
     );
 
     if (widget.embeddedInShell) {

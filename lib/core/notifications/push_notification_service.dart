@@ -8,14 +8,21 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/app_config.dart';
 import '../network/api_client.dart';
+import '../router/app_routes.dart';
 
 /// Top-level background handler registered with `FirebaseMessaging.onBackgroundMessage`.
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   try {
     if (Firebase.apps.isEmpty) {
-      await Firebase.initializeApp();
+      final options = AppConfig.firebaseOptions;
+      if (options != null) {
+        await Firebase.initializeApp(options: options);
+      } else {
+        await Firebase.initializeApp();
+      }
     }
   } catch (error) {
     debugPrint('Background Firebase init skipped: $error');
@@ -59,11 +66,20 @@ class PushNotificationService {
 
   bool _firebaseReady = false;
   bool _initialized = false;
+  bool _authenticated = false;
+  String? _lastRegisteredToken;
   String? _activeChatId;
+  String? _pendingRoute;
   void Function(String route)? _onNavigateRoute;
   StreamSubscription<RemoteMessage>? _foregroundSub;
   StreamSubscription<RemoteMessage>? _openedAppSub;
   StreamSubscription<String>? _tokenRefreshSub;
+
+  /// Whether Firebase initialized cleanly (via `google-services.json` or `--dart-define`).
+  bool get isFirebaseReady => _firebaseReady;
+
+  /// Whether the service currently accepts token registrations for an active session.
+  bool get isAuthenticated => _authenticated;
 
   /// Tracks the currently open chat so foreground banners for that chat are suppressed.
   set activeChatId(String? chatId) {
@@ -73,6 +89,69 @@ class PushNotificationService {
   /// Registers the GoRouter navigation callback for deep-linking notification taps.
   set onNavigateRoute(void Function(String route)? callback) {
     _onNavigateRoute = callback;
+    _flushPendingRoute();
+  }
+
+  /// Resolves an app route from an FCM `data` payload.
+  ///
+  /// Supports explicit `route` (starting with `/`) as well as structured payload
+  /// keys (`chat_id`, `post_id`/`thread_id`, `confession_id`, `channel_id`, `type`).
+  static String? resolveNotificationRoute(Map<String, dynamic> data) {
+    final explicitRoute = data['route']?.toString().trim();
+    if (explicitRoute != null && explicitRoute.startsWith('/')) {
+      return explicitRoute;
+    }
+
+    final chatId = data['chat_id']?.toString().trim();
+    if (chatId != null && chatId.isNotEmpty) {
+      return AppRoutes.chatRevealPath(chatId);
+    }
+
+    final postId =
+        (data['post_id'] ?? data['thread_id'])?.toString().trim();
+    if (postId != null && postId.isNotEmpty) {
+      return AppRoutes.threadDetailPath(postId);
+    }
+
+    final confessionId = data['confession_id']?.toString().trim();
+    if (confessionId != null && confessionId.isNotEmpty) {
+      return AppRoutes.confessionGuessesPath(confessionId);
+    }
+
+    final channelId = data['channel_id']?.toString().trim().toLowerCase();
+    final type = data['type']?.toString().trim().toLowerCase();
+    if (channelId == 'matches' ||
+        type == 'match' ||
+        type == 'spark' ||
+        type == 'wave') {
+      return AppRoutes.messages;
+    }
+    if (channelId == 'confessions' ||
+        type == 'confession' ||
+        type == 'guess') {
+      return AppRoutes.confessions;
+    }
+    if (channelId == 'messages' || type == 'message' || type == 'reveal') {
+      return AppRoutes.messages;
+    }
+    return null;
+  }
+
+  /// Resolves the Android notification channel id from `channel_id` or `type`.
+  static String resolveChannelId(Map<String, dynamic> data) {
+    final rawChannel = data['channel_id']?.toString().trim().toLowerCase();
+    if (rawChannel == matchesChannel.id) return matchesChannel.id;
+    if (rawChannel == confessionsChannel.id) return confessionsChannel.id;
+    if (rawChannel == messagesChannel.id) return messagesChannel.id;
+
+    final type = data['type']?.toString().trim().toLowerCase();
+    if (type == 'match' || type == 'spark' || type == 'wave') {
+      return matchesChannel.id;
+    }
+    if (type == 'confession' || type == 'guess') {
+      return confessionsChannel.id;
+    }
+    return messagesChannel.id;
   }
 
   /// Initializes local notification channels and FCM listeners (without requesting
@@ -99,9 +178,9 @@ class PushNotificationService {
         if (payload == null || payload.isEmpty) return;
         try {
           final map = jsonDecode(payload) as Map<String, dynamic>;
-          final route = map['route'] as String?;
+          final route = resolveNotificationRoute(map);
           if (route != null && route.isNotEmpty) {
-            _onNavigateRoute?.call(route);
+            _dispatchRoute(route);
           }
         } catch (_) {}
       },
@@ -118,11 +197,18 @@ class PushNotificationService {
 
     try {
       if (Firebase.apps.isEmpty) {
-        await Firebase.initializeApp();
+        final options = AppConfig.firebaseOptions;
+        if (options != null) {
+          await Firebase.initializeApp(options: options);
+        } else {
+          await Firebase.initializeApp();
+        }
       }
       _firebaseReady = Firebase.apps.isNotEmpty;
     } catch (error) {
-      debugPrint('Firebase unavailable (waiting for setup config): $error');
+      debugPrint(
+        'Firebase unavailable (add android/app/google-services.json or FIREBASE_* dart-defines): $error',
+      );
       _firebaseReady = false;
     }
 
@@ -144,7 +230,9 @@ class PushNotificationService {
 
     _tokenRefreshSub =
         FirebaseMessaging.instance.onTokenRefresh.listen((newToken) {
-      unawaited(registerPushToken(newToken));
+      if (_authenticated) {
+        unawaited(registerPushToken(newToken));
+      }
     });
   }
 
@@ -159,9 +247,9 @@ class PushNotificationService {
           payload != null &&
           payload.isNotEmpty) {
         final map = jsonDecode(payload) as Map<String, dynamic>;
-        final route = map['route'] as String?;
+        final route = resolveNotificationRoute(map);
         if (route != null && route.isNotEmpty) {
-          _onNavigateRoute?.call(route);
+          _dispatchRoute(route);
           return;
         }
       }
@@ -178,9 +266,19 @@ class PushNotificationService {
     }
   }
 
+  /// Marks whether a user session is active for push token sync.
+  void setAuthenticated(bool authenticated) {
+    _authenticated = authenticated;
+    if (!authenticated) {
+      _lastRegisteredToken = null;
+      _activeChatId = null;
+    }
+  }
+
   /// Contextually requests OS push permission (called after login/onboarding)
   /// and registers the FCM token with `POST /users/me/devices`.
   Future<void> requestPermissionAndRegisterToken() async {
+    setAuthenticated(true);
     if (kIsWeb || !_firebaseReady) return;
     try {
       final settings = await FirebaseMessaging.instance.requestPermission(
@@ -208,24 +306,48 @@ class PushNotificationService {
     }
   }
 
-  Future<void> registerPushToken(String pushToken) async {
-    if (pushToken.isEmpty) return;
-    final platform = Platform.isIOS ? 'ios' : 'android';
+  /// Registers [pushToken] via `POST /users/me/devices` when authenticated.
+  Future<bool> registerPushToken(
+    String pushToken, {
+    String? platformOverride,
+    bool force = false,
+  }) async {
+    final trimmed = pushToken.trim();
+    if (!_authenticated || trimmed.isEmpty) return false;
+    if (!force && _lastRegisteredToken == trimmed) return true;
+
+    final platform =
+        platformOverride ?? (!kIsWeb && Platform.isIOS ? 'ios' : 'android');
     try {
       await _apiClient.postJson(
         '/users/me/devices',
         data: <String, dynamic>{
           'platform': platform,
-          'push_token': pushToken,
+          'push_token': trimmed,
         },
       );
+      _lastRegisteredToken = trimmed;
+      return true;
     } catch (error) {
       debugPrint('Device token registration failed: $error');
+      return false;
+    }
+  }
+
+  /// Revokes local FCM registration state when the user logs out so the signed-out
+  /// account does not continue receiving pushes on this device.
+  Future<void> clearOnLogout() async {
+    setAuthenticated(false);
+    if (kIsWeb || !_firebaseReady) return;
+    try {
+      await FirebaseMessaging.instance.deleteToken();
+    } catch (error) {
+      debugPrint('FCM token deletion on logout skipped: $error');
     }
   }
 
   void _handleForegroundMessage(RemoteMessage message) {
-    final chatId = message.data['chat_id'] as String?;
+    final chatId = message.data['chat_id']?.toString();
     if (chatId != null && chatId.isNotEmpty && chatId == _activeChatId) {
       // Suppress notification banner when already viewing this chat; WebSocket updates live.
       return;
@@ -233,13 +355,13 @@ class PushNotificationService {
 
     final notification = message.notification;
     final title = notification?.title ??
-        (message.data['title'] as String?) ??
+        (message.data['title']?.toString()) ??
         'Trashly';
     final body =
-        notification?.body ?? (message.data['body'] as String?) ?? '';
+        notification?.body ?? (message.data['body']?.toString()) ?? '';
     if (title.isEmpty && body.isEmpty) return;
 
-    final channelId = _resolveChannelId(message.data['channel_id'] as String?);
+    final channelId = resolveChannelId(message.data);
     final channelName = switch (channelId) {
       'matches' => matchesChannel.name,
       'confessions' => confessionsChannel.name,
@@ -272,18 +394,28 @@ class PushNotificationService {
     );
   }
 
-  String _resolveChannelId(String? raw) {
-    return switch (raw) {
-      'matches' => matchesChannel.id,
-      'confessions' => confessionsChannel.id,
-      _ => messagesChannel.id,
-    };
+  void _handleNotificationRoute(RemoteMessage message) {
+    final route = resolveNotificationRoute(message.data);
+    if (route != null && route.isNotEmpty) {
+      _dispatchRoute(route);
+    }
   }
 
-  void _handleNotificationRoute(RemoteMessage message) {
-    final route = message.data['route'] as String?;
-    if (route != null && route.isNotEmpty) {
-      _onNavigateRoute?.call(route);
+  void _dispatchRoute(String route) {
+    final handler = _onNavigateRoute;
+    if (handler == null) {
+      _pendingRoute = route;
+      return;
+    }
+    handler(route);
+  }
+
+  void _flushPendingRoute() {
+    final route = _pendingRoute;
+    final handler = _onNavigateRoute;
+    if (route != null && handler != null) {
+      _pendingRoute = null;
+      handler(route);
     }
   }
 

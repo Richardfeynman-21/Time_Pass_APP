@@ -40,6 +40,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/app_logo.png
+    - assets/images/Trashly.png
 
 flutter_launcher_icons:
   android: true

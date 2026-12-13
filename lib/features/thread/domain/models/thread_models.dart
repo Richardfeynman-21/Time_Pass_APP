@@ -186,7 +186,7 @@ class ThreadDetail {
       authorMeta: json['author_meta'] as String? ??
           (json['time_ago'] as String? ?? ''),
       authorBadge: json['author_badge'] as String?,
-      zoneLabel: json['zone_label'] as String? ?? json['location_label'] as String?,
+      zoneLabel: json['zone_label'] as String?,
       title: json['title'] as String? ?? '',
       body: json['body'] as String? ?? '',
       imageUrl: singleImage,
@@ -195,7 +195,7 @@ class ThreadDetail {
           : (singleImage != null && singleImage.isNotEmpty
               ? <String>[singleImage]
               : const <String>[]),
-      imageCaption: json['image_caption'] as String? ?? json['location_label'] as String?,
+      imageCaption: json['image_caption'] as String?,
       tags: rawTags,
       score: (json['score'] as num?)?.toInt() ?? 0,
       userVote: switch (json['user_vote'] as String?) {

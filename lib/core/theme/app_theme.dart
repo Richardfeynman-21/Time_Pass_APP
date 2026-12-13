@@ -89,7 +89,7 @@ abstract final class TrashlyTheme {
       ),
       navigationBarTheme: NavigationBarThemeData(
         elevation: 0,
-        height: 68,
+        height: 76,
         backgroundColor: colors.surface,
         surfaceTintColor: Colors.transparent,
         indicatorColor:
@@ -100,7 +100,7 @@ abstract final class TrashlyTheme {
             color: selected
                 ? (isDark ? colors.primaryAction : colors.inkPrimary)
                 : colors.inkMuted,
-            size: 22,
+            size: 24,
           );
         }),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
@@ -121,11 +121,11 @@ abstract final class TrashlyTheme {
             isDark ? colors.accentRedTint : colors.surfaceControl,
         selectedIconTheme: IconThemeData(
           color: isDark ? colors.primaryAction : colors.inkPrimary,
-          size: 22,
+          size: 24,
         ),
         unselectedIconTheme: IconThemeData(
           color: colors.inkMuted,
-          size: 22,
+          size: 24,
         ),
         selectedLabelTextStyle:
             (textTheme.labelSmall ?? const TextStyle(fontSize: 11)).copyWith(

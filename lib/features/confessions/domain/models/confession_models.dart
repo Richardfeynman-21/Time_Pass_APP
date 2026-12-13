@@ -35,7 +35,6 @@ class ConfessionItem {
     required this.genderLabel,
     required this.timeAgo,
     required this.body,
-    this.hostelClue = '',
     this.firstLetterClue = '',
     this.branchClue = '',
     this.customClues,
@@ -51,7 +50,6 @@ class ConfessionItem {
   final String genderLabel;
   final String timeAgo;
   final String body;
-  final String hostelClue;
   final String firstLetterClue;
   final String branchClue;
   final List<String>? customClues;
@@ -75,7 +73,6 @@ class ConfessionItem {
       genderLabel: json['gender_label'] as String? ?? 'Anonymous',
       timeAgo: json['time_ago'] as String? ?? 'Just now',
       body: json['body'] as String? ?? '',
-      hostelClue: json['hostel_clue'] as String? ?? '',
       firstLetterClue: json['first_letter_clue'] as String? ?? '',
       branchClue: json['branch_clue'] as String? ?? '',
       customClues: rawCustom?.map((e) => e.toString()).toList(growable: false),
@@ -96,7 +93,6 @@ class ConfessionItem {
     String? genderLabel,
     String? timeAgo,
     String? body,
-    String? hostelClue,
     String? firstLetterClue,
     String? branchClue,
     List<String>? customClues,
@@ -112,7 +108,6 @@ class ConfessionItem {
       genderLabel: genderLabel ?? this.genderLabel,
       timeAgo: timeAgo ?? this.timeAgo,
       body: body ?? this.body,
-      hostelClue: hostelClue ?? this.hostelClue,
       firstLetterClue: firstLetterClue ?? this.firstLetterClue,
       branchClue: branchClue ?? this.branchClue,
       customClues: customClues ?? this.customClues,

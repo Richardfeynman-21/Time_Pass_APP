@@ -8,6 +8,7 @@ import '../../../../core/router/app_routes.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/trashly_button.dart';
+import '../../../../core/widgets/trashly_chrome_visibility.dart';
 import '../../../../core/widgets/trashly_logo.dart';
 import '../../../../core/widgets/trashly_pulse_dot.dart';
 import '../../../../core/widgets/trashly_shell_scaffold.dart';
@@ -90,113 +91,123 @@ class _GuessWhoScreenState extends ConsumerState<GuessWhoScreen> {
     final colors = context.trashlyColors;
     final state = ref.watch(confessionsProvider);
     final notifier = ref.read(confessionsProvider.notifier);
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final bottomListPadding =
+        (MediaQuery.sizeOf(context).width < 600.0 ? 112.0 : AppSpacing.xl) +
+            bottomInset;
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
       backgroundColor: colors.canvas,
-      body: Column(
-        children: <Widget>[
-          const _GuessWhoStickyHeader(),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final horizontalPadding = constraints.maxWidth >= 720
-                    ? (constraints.maxWidth - 680) / 2
-                    : AppSpacing.screenMargin;
+      body: TrashlyAutoHideChromeHost(
+        child: Column(
+          children: <Widget>[
+            const _GuessWhoStickyHeader(),
+            Expanded(
+              child: SafeArea(
+                top: false,
+                bottom: false,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final horizontalPadding = constraints.maxWidth >= 720
+                        ? (constraints.maxWidth - 680) / 2
+                        : AppSpacing.screenMargin;
 
-                return RefreshIndicator(
-                  onRefresh: () => notifier.loadConfessions(refresh: true),
-                  child: ListView.separated(
-                    controller: _scrollController,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: EdgeInsets.fromLTRB(
-                      horizontalPadding,
-                      AppSpacing.md,
-                      horizontalPadding,
-                      110,
-                    ),
-                    itemCount: state.confessions.isEmpty
-                        ? 2
-                        : state.confessions.length +
-                            1 +
-                            (state.hasMore || state.isLoadingMore ? 1 : 0),
-                    separatorBuilder: (context, index) =>
-                        const SizedBox(height: AppSpacing.md),
-                    itemBuilder: (context, index) {
-                      if (index == 0) {
-                        return _GuessWhoSubHeader(
-                          onPostPressed: () => _openNewConfession(context),
-                        );
-                      }
-                      if (state.confessions.isEmpty) {
-                        if (state.isLoading) {
-                          return const Padding(
-                            padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
-                            child: Center(child: CircularProgressIndicator()),
+                    return RefreshIndicator(
+                      onRefresh: () => notifier.loadConfessions(refresh: true),
+                      child: ListView.separated(
+                        controller: _scrollController,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: EdgeInsets.fromLTRB(
+                          horizontalPadding,
+                          AppSpacing.md,
+                          horizontalPadding,
+                          bottomListPadding,
+                        ),
+                      itemCount: state.confessions.isEmpty
+                          ? 2
+                          : state.confessions.length +
+                              1 +
+                              (state.hasMore || state.isLoadingMore ? 1 : 0),
+                      separatorBuilder: (context, index) =>
+                          const SizedBox(height: AppSpacing.md),
+                      itemBuilder: (context, index) {
+                        if (index == 0) {
+                          return _GuessWhoSubHeader(
+                            onPostPressed: () => _openNewConfession(context),
                           );
                         }
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: AppSpacing.xl,
-                          ),
-                          child: Column(
-                            children: <Widget>[
-                              Text(
-                                state.errorMessage ??
-                                    'No campus confessions yet. Be the first!',
-                                textAlign: TextAlign.center,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodyMedium
-                                    ?.copyWith(color: colors.inkMuted),
-                              ),
-                              if (state.errorMessage != null) ...<Widget>[
-                                const SizedBox(height: AppSpacing.sm),
-                                TrashlyButton(
-                                  label: 'Retry',
-                                  size: TrashlyButtonSize.compact,
-                                  onPressed: () => unawaited(
-                                    notifier.loadConfessions(refresh: true),
+                        if (state.confessions.isEmpty) {
+                          if (state.isLoading) {
+                            return const Padding(
+                              padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
+                              child: Center(child: CircularProgressIndicator()),
+                            );
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: AppSpacing.xl,
+                            ),
+                            child: Column(
+                              children: <Widget>[
+                                Text(
+                                  state.errorMessage ??
+                                      'No campus confessions yet. Be the first!',
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodyMedium
+                                      ?.copyWith(color: colors.inkMuted),
+                                ),
+                                if (state.errorMessage != null) ...<Widget>[
+                                  const SizedBox(height: AppSpacing.sm),
+                                  TrashlyButton(
+                                    label: 'Retry',
+                                    size: TrashlyButtonSize.compact,
+                                    onPressed: () => unawaited(
+                                      notifier.loadConfessions(refresh: true),
+                                    ),
                                   ),
-                                ),
+                                ],
                               ],
-                            ],
+                            ),
+                          );
+                        }
+                        if (index == state.confessions.length + 1) {
+                          return Center(
+                            child: state.isLoadingMore
+                                ? const CircularProgressIndicator(strokeWidth: 2)
+                                : TrashlyButton(
+                                    label: 'Load more',
+                                    variant: TrashlyButtonVariant.subtle,
+                                    size: TrashlyButtonSize.compact,
+                                    onPressed: () => unawaited(notifier.loadMore()),
+                                  ),
+                          );
+                        }
+                        final item = state.confessions[index - 1];
+                        return ConfessionCard(
+                          key: ValueKey<String>(item.id),
+                          item: item,
+                          customClues: item.customClues,
+                          isDrawerOpen: state.expandedGuessCardId == item.id,
+                          onToggleDrawer: () =>
+                              notifier.toggleGuessDrawer(item.id),
+                          onViewGuesses: () => _openGuesses(context, item.id),
+                          onSubmitGuess: (rawGuess) => notifier.submitGuess(
+                            confessionId: item.id,
+                            rawGuess: rawGuess,
                           ),
                         );
-                      }
-                      if (index == state.confessions.length + 1) {
-                        return Center(
-                          child: state.isLoadingMore
-                              ? const CircularProgressIndicator(strokeWidth: 2)
-                              : TrashlyButton(
-                                  label: 'Load more',
-                                  variant: TrashlyButtonVariant.subtle,
-                                  size: TrashlyButtonSize.compact,
-                                  onPressed: () => unawaited(notifier.loadMore()),
-                                ),
-                        );
-                      }
-                      final item = state.confessions[index - 1];
-                      return ConfessionCard(
-                        key: ValueKey<String>(item.id),
-                        item: item,
-                        customClues: item.customClues,
-                        isDrawerOpen: state.expandedGuessCardId == item.id,
-                        onToggleDrawer: () =>
-                            notifier.toggleGuessDrawer(item.id),
-                        onViewGuesses: () => _openGuesses(context, item.id),
-                        onSubmitGuess: (rawGuess) => notifier.submitGuess(
-                          confessionId: item.id,
-                          rawGuess: rawGuess,
-                        ),
-                      );
-                    },
-                  ),
-                );
-              },
+                      },
+                    ),
+                  );
+                },
+              ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -219,31 +230,33 @@ class _GuessWhoStickyHeader extends StatelessWidget {
       ),
       child: SafeArea(
         bottom: false,
-        child: SizedBox(
-          height: 56,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.screenMargin,
-            ),
-            child: Row(
-              children: <Widget>[
-                const TrashlyLogoMark(size: 28),
-                const SizedBox(width: AppSpacing.xs),
-                Expanded(
-                  child: Text(
-                    'Guess Who Confessions',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.titleMedium?.copyWith(
-                      color: colors.inkPrimary,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: -0.2,
+        child: TrashlyAutoHideHeader(
+          child: SizedBox(
+            height: 56,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.screenMargin,
+              ),
+              child: Row(
+                children: <Widget>[
+                  const TrashlyLogoMark(size: 30),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      'Guess Who Confessions',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.titleMedium?.copyWith(
+                        color: colors.inkPrimary,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.2,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                const StitchProfileHeaderButton(),
-              ],
+                  const SizedBox(width: AppSpacing.xs),
+                  const StitchProfileHeaderButton(),
+                ],
+              ),
             ),
           ),
         ),

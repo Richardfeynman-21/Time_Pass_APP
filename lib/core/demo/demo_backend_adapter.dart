@@ -73,7 +73,6 @@ class DemoBackendAdapter implements HttpClientAdapter {
       'about_me': <String, dynamic>{
         'gender': 'Female',
         'interests': <String>['Indie Cinema', 'Filter Coffee', 'Hackathons'],
-        'relationship_preference': 'datingAndFriends',
       },
       'privacy': <String, dynamic>{
         'visibility_mode': 'campusOnly',
@@ -126,7 +125,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
     posts = <Map<String, dynamic>>[
       <String, dynamic>{
         'id': '1',
-        'kind': 'standard',
+        'kind': 'movies',
         'author_handle': '@velvet_chai',
         'author_badge': "CSE '26",
         'gender_label': 'Female',
@@ -139,9 +138,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'comment_count': 3,
         'is_bookmarked': false,
         'image_urls': <String>[],
-        'location_label': 'Main Gate',
         'tags': <String>['#Movies', '#Cinema', '#FoodDebate'],
-        'category': 'movies',
         'poll': <String, dynamic>{
           'id': 'poll_1',
           'question': 'Best showtime for Friday?',
@@ -149,7 +146,6 @@ class DemoBackendAdapter implements HttpClientAdapter {
             <String, dynamic>{'id': 'o1', 'text': '6:30 PM Show', 'votes': 14},
             <String, dynamic>{'id': 'o2', 'text': '9:45 PM Show', 'votes': 26},
           ],
-          'expires_at': 'Closes in 4h',
           'user_voted_option_id': null,
         },
       },
@@ -166,11 +162,10 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'user_vote': 'none',
         'comment_count': 2,
         'is_bookmarked': false,
-        'clues': <String>['Mega Hostel', 'Starts with A', "CSE '26"],
+        'clues': <String>['Starts with A', "CSE '26"],
         'guesses_remaining': 19,
         'target_confession_id': 'conf_202',
         'tags': <String>['#Confessions', '#GuessWho'],
-        'category': 'confessions',
       },
       <String, dynamic>{
         'id': '3',
@@ -191,7 +186,6 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'audio_duration_label': '0:18',
         'waveform_bars': <double>[0.2, 0.5, 0.8, 0.4, 0.7, 0.9, 0.3, 0.6],
         'tags': <String>['#Whisper', '#DeepShadow'],
-        'category': 'whisper',
       },
       <String, dynamic>{
         'id': '4',
@@ -206,7 +200,6 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'comment_count': 4,
         'is_bookmarked': false,
         'tags': <String>['#SpringSpree26', '#HostelCanteen'],
-        'category': 'hot',
       },
     ];
 
@@ -282,7 +275,6 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'time_ago': '24m ago',
         'body':
             'You stayed until 2 AM debugging our DSP lab even though your own quiz was at 8 AM.',
-        'hostel_clue': 'Priyadarshini Hostel',
         'first_letter_clue': 'A',
         'branch_clue': "CSE '26",
         'guess_count': 19,
@@ -310,7 +302,6 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'time_ago': '1h ago',
         'body':
             'Acoustic session on the 1.8K terrace past midnight made everyone forget tomorrow morning.',
-        'hostel_clue': '1.8K Hostel',
         'first_letter_clue': 'S',
         'branch_clue': "ECE '25",
         'guess_count': 8,
@@ -841,18 +832,26 @@ class DemoBackendAdapter implements HttpClientAdapter {
 
     // 3. Feed & Search
     if (method == 'GET' && path == '/feed') {
-      final filter = query['filter'] ?? 'hot';
+      final filter = query['filter'] ?? 'all';
       var list = List<Map<String, dynamic>>.from(posts);
       if (filter == 'confessions') {
-        list = list.where((p) => p['kind'] == 'guess_who').toList();
+        list = list
+            .where((p) => p['kind'] == 'guess_who' || p['kind'] == 'guessWho')
+            .toList();
       } else if (filter == 'whisper') {
-        list = list.where((p) => p['kind'] == 'whisper_audio').toList();
+        list = list
+            .where((p) =>
+                p['kind'] == 'whisper_audio' || p['kind'] == 'whisperAudio')
+            .toList();
       } else if (filter == 'movies') {
-        list = list.where((p) => p['category'] == 'movies').toList();
-      } else if (filter == 'top') {
-        list.sort(
-          (a, b) => (b['score'] as int).compareTo(a['score'] as int),
-        );
+        list = list.where((p) {
+          final kind = p['kind'] as String? ?? '';
+          final tags = (p['tags'] as List<dynamic>? ?? const <dynamic>[])
+              .map((t) => t.toString().toLowerCase());
+          return kind == 'movies' ||
+              tags.contains('#movies') ||
+              tags.contains('#cinema');
+        }).toList();
       }
       return _jsonResponse(200, <String, dynamic>{
         'items': list,
@@ -923,10 +922,10 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'channels': <Map<String, dynamic>>[
           <String, dynamic>{
             'id': 'ch_1',
-            'emoji': '🔥',
-            'title': 'Campus Hot',
-            'subtitle': 'Rising discussions',
-            'target_filter': 'hot',
+            'emoji': '🕒',
+            'title': 'All Campus',
+            'subtitle': 'Latest timeline posts & confessions',
+            'target_filter': 'all',
           },
           <String, dynamic>{
             'id': 'ch_2',
@@ -977,7 +976,6 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'comment_count': 0,
         'is_bookmarked': false,
         'image_urls': <String>[],
-        'location_label': body['location_label'],
         'audience': body['audience'],
         'is_anon': body['is_anon'] ?? false,
         'audio_media_id': body['audio_media_id'],
@@ -987,7 +985,6 @@ class DemoBackendAdapter implements HttpClientAdapter {
             ? <double>[0.4, 0.7, 0.5, 0.8]
             : <double>[],
         'tags': body['tags'] ?? <String>[],
-        'category': body['category'] ?? 'hot',
       };
       posts.insert(0, created);
       return _jsonResponse(201, created);
@@ -1147,7 +1144,6 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'gender_label': 'Female',
         'time_ago': 'Just now',
         'body': body['body'] ?? '',
-        'hostel_clue': body['hostel_clue'] ?? '',
         'first_letter_clue': body['first_letter_clue'] ?? '',
         'branch_clue': body['branch_clue'] ?? '',
         'custom_clues': body['custom_clues'],
@@ -1170,8 +1166,6 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'comment_count': 0,
         'is_bookmarked': false,
         'clues': <String>[
-          if ((created['hostel_clue'] as String).isNotEmpty)
-            created['hostel_clue'] as String,
           if ((created['first_letter_clue'] as String).isNotEmpty)
             'Starts with ${created['first_letter_clue']}',
           if ((created['branch_clue'] as String).isNotEmpty)
@@ -1180,7 +1174,6 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'guesses_remaining': 0,
         'target_confession_id': created['id'],
         'tags': const <String>['#Confessions', '#GuessWho'],
-        'category': 'confessions',
       };
       posts.insert(0, linkedFeedPost);
       return _jsonResponse(201, <String, dynamic>{

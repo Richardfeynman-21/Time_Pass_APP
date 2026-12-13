@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/notifications/push_notification_service.dart';
 import 'core/router/app_router.dart';
+import 'core/router/app_routes.dart';
 import 'core/session/session_provider.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_provider.dart';
@@ -54,7 +55,16 @@ class _TrashlyAppState extends ConsumerState<TrashlyApp> {
       _launchNotificationsChecked = true;
       final pushService = ref.read(pushNotificationServiceProvider);
       pushService.onNavigateRoute = (route) {
-        if (route.startsWith('/')) {
+        if (!route.startsWith('/')) return;
+        const tabRoots = <String>{
+          AppRoutes.feed,
+          AppRoutes.confessions,
+          AppRoutes.campus,
+          AppRoutes.messages,
+        };
+        if (tabRoots.contains(route)) {
+          router.go(route);
+        } else {
           unawaited(router.push(route));
         }
       };

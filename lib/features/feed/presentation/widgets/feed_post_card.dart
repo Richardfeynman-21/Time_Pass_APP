@@ -82,12 +82,14 @@ class FeedPostCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      '· ${post.timeAgo}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: colors.inkMuted,
+                    Flexible(
+                      child: Text(
+                        '· ${post.timeAgo}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: colors.inkMuted,
+                        ),
                       ),
                     ),
                   ],
@@ -130,7 +132,6 @@ class FeedPostCard extends StatelessWidget {
             const SizedBox(height: 12),
             _FeedMediaPreview(
               imageUrl: post.imageUrl!,
-              locationLabel: post.locationLabel,
             ),
           ],
           if (post.poll != null) ...<Widget>[
@@ -171,11 +172,9 @@ class FeedPostCard extends StatelessWidget {
 class _FeedMediaPreview extends StatelessWidget {
   const _FeedMediaPreview({
     required this.imageUrl,
-    this.locationLabel,
   });
 
   final String imageUrl;
-  final String? locationLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -210,7 +209,7 @@ class _FeedMediaPreview extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
-                    locationLabel ?? 'Campus snapshot',
+                    'Campus snapshot',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: textTheme.bodySmall?.copyWith(

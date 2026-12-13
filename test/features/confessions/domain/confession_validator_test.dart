@@ -142,20 +142,19 @@ void main() {
   });
 
   group('ConfessionValidator clue field validators', () {
-    test('validates hostel, first letter, and branch', () {
-      expect(ConfessionValidator.validateHostel(''), isNotNull);
-      expect(ConfessionValidator.validateHostel('1.8K'), isNull);
-      expect(ConfessionValidator.validateHostel('LH-B'), isNull);
+    test('validates custom clue, first letter, and branch', () {
+      expect(ConfessionValidator.validateClue(''), isNotNull);
+      expect(ConfessionValidator.validateClue('Library 2nd floor'), isNull);
       expect(
-        ConfessionValidator.validateHostel('(987) 654-3210'),
+        ConfessionValidator.validateClue('(987) 654-3210'),
         'Phone numbers are blocked for privacy.',
       );
       expect(
-        ConfessionValidator.validateHostel('9876543210ok'),
+        ConfessionValidator.validateClue('9876543210ok'),
         'Phone numbers are blocked for privacy.',
       );
       expect(
-        ConfessionValidator.validateHostel('2211001'),
+        ConfessionValidator.validateClue('2211001'),
         'Student roll IDs are blocked for privacy.',
       );
 

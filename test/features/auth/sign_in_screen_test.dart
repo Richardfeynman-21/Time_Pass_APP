@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trashly/core/router/app_routes.dart';
 import 'package:trashly/core/theme/app_theme.dart';
-import 'package:trashly/core/widgets/trashly_button.dart';
 import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
 import 'package:trashly/features/auth/data/google_oauth_service.dart';
 import 'package:trashly/features/auth/domain/models/auth_models.dart';
@@ -101,8 +100,8 @@ void main() {
           await _pumpSignIn(tester, viewport: viewport, themeMode: mode);
 
           expect(find.text('Trashly'), findsOneWidget);
-          expect(find.text('Student Access'), findsOneWidget);
-          expect(find.text('Alumni Portal'), findsOneWidget);
+          expect(find.text('Students'), findsOneWidget);
+          expect(find.text('Alumni'), findsOneWidget);
           expect(find.text('Continue with NITW Google'), findsOneWidget);
           expect(tester.takeException(), isNull);
         });
@@ -118,10 +117,15 @@ void main() {
 
       expect(find.byType(SafeArea), findsWidgets);
       final toggleRect = tester.getRect(find.byType(TrashlyThemeToggleButton));
-      final ctaRect = tester.getRect(find.byType(TrashlyButton));
+      final ctaRect = tester.getRect(
+        find.ancestor(
+          of: find.text('Continue with NITW Google'),
+          matching: find.byType(InkWell),
+        ).first,
+      );
       final honorRect = tester.getRect(
         find.ancestor(
-          of: find.textContaining('NITW Honor Code'),
+          of: find.text('Terms'),
           matching: find.byType(InkWell),
         ).first,
       );
@@ -166,14 +170,14 @@ void main() {
       }
     });
 
-    testWidgets('mode switcher toggles between Student Access and Alumni Portal',
+    testWidgets('mode switcher toggles between Students and Alumni',
         (tester) async {
       await _pumpSignIn(tester, viewport: const Size(412, 915));
 
       expect(find.text('Continue with NITW Google'), findsOneWidget);
       expect(find.textContaining('@student.nitw.ac.in'), findsOneWidget);
 
-      await tester.tap(find.text('Alumni Portal'));
+      await tester.tap(find.text('Alumni'));
       await tester.pumpAndSettle();
 
       expect(find.text('Alumni login is coming soon'), findsOneWidget);
@@ -181,7 +185,7 @@ void main() {
       expect(find.text('Continue with Google'), findsNothing);
       expect(find.text('Continue with NITW Google'), findsNothing);
 
-      await tester.tap(find.text('Student Access'));
+      await tester.tap(find.text('Students'));
       await tester.pumpAndSettle();
 
       expect(find.text('Continue with NITW Google'), findsOneWidget);
@@ -196,11 +200,11 @@ void main() {
         textScaler: const TextScaler.linear(1.3),
       );
 
-      await tester.tap(find.text('Alumni Portal'));
+      await tester.tap(find.text('Alumni'));
       await tester.pumpAndSettle();
       expect(find.text('Alumni login is coming soon'), findsOneWidget);
 
-      await tester.tap(find.text('Student Access'));
+      await tester.tap(find.text('Students'));
       await tester.pumpAndSettle();
       expect(find.text('Continue with NITW Google'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -210,7 +214,7 @@ void main() {
         (tester) async {
       await _pumpSignIn(tester, viewport: const Size(360, 640));
 
-      final helpFinder = find.textContaining('Contact Campus Admins');
+      final helpFinder = find.textContaining('Contact admins');
       expect(helpFinder, findsOneWidget);
       await tester.ensureVisible(helpFinder);
       await tester.tap(helpFinder);
@@ -221,7 +225,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('NITW Student Webmail Help'), findsNothing);
 
-      final policyFinder = find.textContaining('NITW Honor Code');
+      final policyFinder = find.text('Terms');
       expect(policyFinder, findsOneWidget);
       await tester.ensureVisible(policyFinder);
       await tester.tap(policyFinder);
@@ -243,12 +247,17 @@ void main() {
       expect(themeToggleSize.width, greaterThanOrEqualTo(48));
       expect(themeToggleSize.height, greaterThanOrEqualTo(48));
 
-      final ctaSize = tester.getSize(find.byType(TrashlyButton));
+      final ctaSize = tester.getSize(
+        find.ancestor(
+          of: find.text('Continue with NITW Google'),
+          matching: find.byType(InkWell),
+        ).first,
+      );
       expect(ctaSize.height, greaterThanOrEqualTo(48));
 
       final studentTabSize = tester.getSize(
         find.ancestor(
-          of: find.text('Student Access'),
+          of: find.text('Students'),
           matching: find.byType(InkWell),
         ).first,
       );
@@ -256,7 +265,7 @@ void main() {
 
       final alumniTabSize = tester.getSize(
         find.ancestor(
-          of: find.text('Alumni Portal'),
+          of: find.text('Alumni'),
           matching: find.byType(InkWell),
         ).first,
       );
@@ -264,7 +273,7 @@ void main() {
 
       final helpTargetSize = tester.getSize(
         find.ancestor(
-          of: find.textContaining('Contact Campus Admins'),
+          of: find.textContaining('Contact admins'),
           matching: find.byType(InkWell),
         ).first,
       );
@@ -272,7 +281,7 @@ void main() {
 
       final honorTargetSize = tester.getSize(
         find.ancestor(
-          of: find.textContaining('NITW Honor Code'),
+          of: find.text('Terms'),
           matching: find.byType(InkWell),
         ).first,
       );
@@ -324,7 +333,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('tapping Alumni Portal shows Coming Soon without Google sign-in CTA',
+    testWidgets('tapping Alumni shows Coming Soon without Google sign-in CTA',
         (tester) async {
       tester.view.physicalSize = const Size(412, 915);
       tester.view.devicePixelRatio = 1.0;
@@ -362,7 +371,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Alumni Portal'));
+      await tester.tap(find.text('Alumni'));
       await tester.pumpAndSettle();
 
       expect(find.text('Alumni login is coming soon'), findsOneWidget);

@@ -88,7 +88,6 @@ void main() {
 
       final phoneErr = await notifier.publishConfession(
         body: 'Call me 9876543210 right now',
-        hostel: '1.8K',
         firstLetter: 'a',
         branch: 'CSE',
       );
@@ -100,7 +99,6 @@ void main() {
 
       final rollErr = await notifier.publishConfession(
         body: 'Looking for 21CSB0A12 after class',
-        hostel: '1.8K',
         firstLetter: 'a',
         branch: 'CSE',
       );
@@ -112,7 +110,6 @@ void main() {
 
       final successErr = await notifier.publishConfession(
         body: 'Whoever left the blue umbrella in LHC, kept it at the desk.',
-        hostel: 'LH-A',
         firstLetter: 'm',
         branch: 'EEE',
       );
@@ -121,7 +118,6 @@ void main() {
       final nextState = container.read(confessionsProvider);
       expect(nextState.confessions.length, initialLen + 1);
       expect(nextState.confessions.first.firstLetterClue, 'M');
-      expect(nextState.confessions.first.hostelClue, 'LH-A');
       expect(nextState.confessions.first.branchClue, 'EEE');
       expect(nextState.confessions.first.guessCount, 0);
       expect(nextState.confessions.first.guesses, isEmpty);
@@ -172,16 +168,13 @@ void main() {
       expect(
         await notifier.publishConfession(
           body: 'Met near library',
-          hostel: '9876543210',
-          firstLetter: 'A',
-          branch: 'CSE',
+          customClues: const <String>['9876543210'],
         ),
         'Phone numbers are blocked for privacy.',
       );
       expect(
         await notifier.publishConfession(
           body: 'Met near library',
-          hostel: 'LH-B',
           firstLetter: 'A',
           branch: '22CSB0A12',
         ),
@@ -190,9 +183,7 @@ void main() {
       expect(
         await notifier.publishConfession(
           body: 'Met near library',
-          hostel: 'Roll No. 22104',
-          firstLetter: 'A',
-          branch: 'CSE',
+          customClues: const <String>['Roll No. 22104'],
         ),
         'Student roll IDs are blocked for privacy.',
       );

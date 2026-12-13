@@ -138,7 +138,7 @@ void main() {
         );
 
         expect(find.text('Campus'), findsWidgets);
-        expect(find.text('Hot'), findsOneWidget);
+        expect(find.text('All'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
     });
@@ -219,13 +219,13 @@ void main() {
       expect(find.text('@echo_campus'), findsOneWidget);
 
       await tester.scrollUntilVisible(
-        find.text('Hot'),
+        find.text('All'),
         -120,
         scrollable: filterScrollable,
       );
-      await tester.ensureVisible(find.text('Hot'));
+      await tester.ensureVisible(find.text('All'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Hot'));
+      await tester.tap(find.text('All'));
       await tester.pumpAndSettle();
       expect(find.text('@velvet_chai'), findsOneWidget);
     });

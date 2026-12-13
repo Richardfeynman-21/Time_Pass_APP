@@ -106,9 +106,7 @@ class _ConfessionCardState extends State<ConfessionCard> {
 
     final customClues = widget.customClues;
     final hasStandardClues = customClues == null &&
-        (item.hostelClue.isNotEmpty ||
-            item.firstLetterClue.isNotEmpty ||
-            item.branchClue.isNotEmpty);
+        (item.firstLetterClue.isNotEmpty || item.branchClue.isNotEmpty);
     final hasCustomClues = customClues != null && customClues.isNotEmpty;
     final hasAnyClues = hasStandardClues || hasCustomClues;
 
@@ -246,12 +244,6 @@ class _ConfessionCardState extends State<ConfessionCard> {
                 spacing: AppSpacing.xs,
                 runSpacing: AppSpacing.xs,
                 children: <Widget>[
-                  if (item.hostelClue.isNotEmpty)
-                    _KeyValueCluePill(
-                      icon: Icons.apartment,
-                      label: 'Hostel:',
-                      value: item.hostelClue,
-                    ),
                   if (item.firstLetterClue.isNotEmpty)
                     _KeyValueCluePill(
                       icon: Icons.sort_by_alpha,

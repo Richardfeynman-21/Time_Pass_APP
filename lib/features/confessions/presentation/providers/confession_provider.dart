@@ -182,7 +182,6 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
   /// Validates and publishes a new anonymous confession via `POST /confessions`.
   Future<String?> publishConfession({
     required String body,
-    String hostel = '',
     String firstLetter = '',
     String branch = '',
     List<String>? customClues,
@@ -193,7 +192,6 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
       return bodyError;
     }
 
-    String resolvedHostel = '';
     String resolvedInitial = '';
     String resolvedBranch = '';
     List<String>? resolvedCustomClues;
@@ -207,7 +205,7 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
         if (clue.isEmpty) {
           return 'Enter a clue or remove empty row.';
         }
-        final clueError = ConfessionValidator.validateHostel(clue);
+        final clueError = ConfessionValidator.validateClue(clue);
         if (clueError != null) {
           return clueError;
         }
@@ -215,13 +213,10 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
       }
       resolvedCustomClues = List<String>.unmodifiable(cleaned);
     } else {
-      final hostelError = ConfessionValidator.validateHostel(hostel);
-      if (hostelError != null) return hostelError;
       final letterError = ConfessionValidator.validateFirstLetter(firstLetter);
       if (letterError != null) return letterError;
       final branchError = ConfessionValidator.validateBranch(branch);
       if (branchError != null) return branchError;
-      resolvedHostel = hostel.trim();
       resolvedInitial = ConfessionValidator.clampFirstLetter(firstLetter);
       resolvedBranch = branch.trim().toUpperCase();
     }
@@ -231,7 +226,6 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
         '/confessions',
         data: <String, dynamic>{
           'body': body.trim(),
-          if (resolvedHostel.isNotEmpty) 'hostel_clue': resolvedHostel,
           if (resolvedInitial.isNotEmpty)
             'first_letter_clue': resolvedInitial,
           if (resolvedBranch.isNotEmpty) 'branch_clue': resolvedBranch,

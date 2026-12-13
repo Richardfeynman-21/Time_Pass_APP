@@ -2,13 +2,16 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:trashly/core/theme/app_colors.dart';
 import 'package:trashly/core/theme/app_spacing.dart';
 import 'package:trashly/core/theme/app_theme.dart';
 import 'package:trashly/core/widgets/trashly_avatar.dart';
 import 'package:trashly/core/widgets/trashly_badge.dart';
 import 'package:trashly/core/widgets/trashly_button.dart';
 import 'package:trashly/core/widgets/trashly_card.dart';
+import 'package:trashly/core/widgets/trashly_chrome_visibility.dart';
 import 'package:trashly/core/widgets/trashly_icon_button.dart';
+import 'package:trashly/core/widgets/trashly_logo.dart';
 import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
 import 'package:trashly/core/widgets/trashly_text_field.dart';
 import 'package:trashly/core/widgets/trashly_wordmark.dart';
@@ -67,7 +70,7 @@ void main() {
         child: const TrashlyWordmark(showLabel: false),
       );
       expect(find.text('Trashly'), findsNothing);
-      expect(find.byType(CustomPaint), findsWidgets);
+      expect(find.byType(Image), findsWidgets);
     });
 
     testWidgets(
@@ -710,6 +713,143 @@ void main() {
       expect(find.text('Tab 1'), findsOneWidget);
       expect(find.text('Confess'), findsOneWidget);
       expect(find.text('Feed'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'TrashlyLogoMark renders bundled Trashly.png asset cleanly in light and dark mode',
+        (tester) async {
+      for (final mode in <ThemeMode>[ThemeMode.light, ThemeMode.dark]) {
+        await _pumpScopedWidget(
+          tester,
+          themeMode: mode,
+          child: const Center(child: TrashlyLogoMark(size: 30)),
+        );
+        final image = tester.widget<Image>(find.byType(Image));
+        final provider = image.image as AssetImage;
+        expect(provider.assetName, kTrashlyLogoAssetPath);
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets(
+        'StitchProfileHeaderButton displays a red circular ring in light and dark modes',
+        (tester) async {
+      for (final mode in <ThemeMode>[ThemeMode.light, ThemeMode.dark]) {
+        await _pumpScopedWidget(
+          tester,
+          themeMode: mode,
+          child: const Center(child: StitchProfileHeaderButton()),
+        );
+        final expectedRing = mode == ThemeMode.dark
+            ? AppColors.darkPrimaryAccent
+            : AppColors.lightBrandRed;
+        final ringContainer = tester.widgetList<Container>(
+          find.descendant(
+            of: find.byType(StitchProfileHeaderButton),
+            matching: find.byType(Container),
+          ),
+        ).firstWhere((c) {
+          final dec = c.decoration;
+          return dec is BoxDecoration &&
+              dec.shape == BoxShape.circle &&
+              dec.border != null;
+        });
+        final dec = ringContainer.decoration! as BoxDecoration;
+        expect((dec.border! as Border).top.color, expectedRing);
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets(
+        'StitchFloatingNavBar renders taller >= 68dp capsule and auto-hides with TrashlyAutoHideHeader on scroll',
+        (tester) async {
+      tester.view.physicalSize = const Size(412, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: TrashlyTheme.light,
+            home: TrashlyShellScaffold(
+              selectedIndex: 0,
+              onDestinationSelected: (_) {},
+              body: Column(
+                children: <Widget>[
+                  const TrashlyAutoHideHeader(
+                    child: SizedBox(
+                      height: 56,
+                      child: Center(child: Text('Top Header Bar')),
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: 40,
+                      itemBuilder: (_, index) => SizedBox(
+                        height: 80,
+                        child: Text('Item $index'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Bigger/taller floating nav bar & visible header initially.
+      final navSize = tester.getSize(find.byType(StitchFloatingNavBar));
+      expect(navSize.height, greaterThanOrEqualTo(76));
+      expect(tester.getSize(find.text('Top Header Bar').hitTestable()).height, greaterThan(0));
+
+      final scrollView = find.byType(ListView);
+      // Scroll down into middle of feed -> both top header & nav bar hide.
+      await tester.drag(scrollView, const Offset(0, -400));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getSize(
+          find.ancestor(
+            of: find.text('Top Header Bar'),
+            matching: find.byType(ClipRect),
+          ).first,
+        ).height,
+        0,
+      );
+      final slideWidget = tester.widget<AnimatedSlide>(
+        find.ancestor(
+          of: find.byType(StitchFloatingNavBar),
+          matching: find.byType(AnimatedSlide),
+        ).first,
+      );
+      expect(slideWidget.offset.dy, greaterThan(0));
+
+      // Scroll up -> both top header bar & nav bar immediately reappear.
+      await tester.drag(scrollView, const Offset(0, 180));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getSize(
+          find.ancestor(
+            of: find.text('Top Header Bar'),
+            matching: find.byType(ClipRect),
+          ).first,
+        ).height,
+        56,
+      );
+      final restoredSlide = tester.widget<AnimatedSlide>(
+        find.ancestor(
+          of: find.byType(StitchFloatingNavBar),
+          matching: find.byType(AnimatedSlide),
+        ).first,
+      );
+      expect(restoredSlide.offset, Offset.zero);
       expect(tester.takeException(), isNull);
     });
   });

@@ -2,6 +2,7 @@ import 'dart:async' show FutureOr;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/coming_soon_view.dart';
 import '../../domain/models/campus_models.dart';
 
@@ -49,16 +50,24 @@ class AskAlumniTab extends StatelessWidget {
     required this.onOpenComposer,
     this.isOnWishlist = false,
     this.onJoinWishlist,
+    this.bottomPadding = AppSpacing.xl,
   });
 
   final List<AlumniQuestion> questions;
   final VoidCallback onOpenComposer;
   final bool isOnWishlist;
   final VoidCallback? onJoinWishlist;
+  final double bottomPadding;
 
   @override
   Widget build(BuildContext context) {
     return ComingSoonView(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.lg,
+        AppSpacing.md,
+        bottomPadding,
+      ),
       emblemIcon: Icons.school_rounded,
       title: 'Alumni network is coming soon',
       description:

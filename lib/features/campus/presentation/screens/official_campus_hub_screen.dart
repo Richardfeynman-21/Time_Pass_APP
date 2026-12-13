@@ -7,6 +7,8 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/trashly_card.dart';
+import '../../../../core/widgets/trashly_chrome_visibility.dart';
+import '../../../../core/widgets/trashly_logo.dart';
 import '../../../../core/widgets/trashly_pulse_dot.dart';
 import '../../../../core/widgets/trashly_shell_scaffold.dart';
 import '../../domain/models/campus_models.dart';
@@ -56,6 +58,9 @@ class _OfficialCampusHubScreenState
     final notifier = ref.read(campusProvider.notifier);
     final wishlistNotifier = ref.read(alumniWishlistProvider.notifier);
     final viewportWidth = MediaQuery.sizeOf(context).width;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final bottomContentPadding =
+        (viewportWidth < 600.0 ? 112.0 : AppSpacing.xl) + bottomInset;
 
     ref.listen<CampusHubTab>(
       campusProvider.select((s) => s.activeTab),
@@ -71,13 +76,14 @@ class _OfficialCampusHubScreenState
       backgroundColor: colors.canvas,
       body: SafeArea(
         bottom: false,
-        child: Column(
-          children: <Widget>[
-            _OfficialHubHeader(
-              activeTab: state.activeTab,
-              onTabSelected: notifier.selectTab,
-              maxWidth: viewportWidth >= 600 ? 680 : double.infinity,
-            ),
+        child: TrashlyAutoHideChromeHost(
+          child: Column(
+            children: <Widget>[
+              _OfficialHubHeader(
+                activeTab: state.activeTab,
+                onTabSelected: notifier.selectTab,
+                maxWidth: viewportWidth >= 600 ? 680 : double.infinity,
+              ),
             Expanded(
               child: Center(
                 child: ConstrainedBox(
@@ -97,11 +103,11 @@ class _OfficialCampusHubScreenState
                           child: ListView(
                             controller: _scrollController,
                             physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(
+                            padding: EdgeInsets.fromLTRB(
                               AppSpacing.md,
                               AppSpacing.md,
                               AppSpacing.md,
-                              110,
+                              bottomContentPadding,
                             ),
                             children: <Widget>[
                               if (state.isLoading && state.events.isEmpty)
@@ -132,6 +138,7 @@ class _OfficialCampusHubScreenState
                           ),
                           questions: state.questions,
                           isOnWishlist: isOnWishlist,
+                          bottomPadding: bottomContentPadding,
                           onJoinWishlist: () =>
                               unawaited(wishlistNotifier.joinWishlist()),
                           onOpenComposer: () {
@@ -151,11 +158,11 @@ class _OfficialCampusHubScreenState
                           child: ListView(
                             controller: _scrollController,
                             physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(
+                            padding: EdgeInsets.fromLTRB(
                               AppSpacing.md,
                               AppSpacing.md,
                               AppSpacing.md,
-                              110,
+                              bottomContentPadding,
                             ),
                             children: <Widget>[
                               if (state.isLoading && state.opportunities.isEmpty)
@@ -184,6 +191,7 @@ class _OfficialCampusHubScreenState
               ),
             ),
           ],
+          ),
         ),
       ),
     );
@@ -227,52 +235,61 @@ class _OfficialHubHeader extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: <Widget>[
-                    Flexible(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                TrashlyAutoHideHeader(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: <Widget>[
                           Flexible(
-                            child: Text(
-                              'Official Hub',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.headlineSmall?.copyWith(
-                                color: colors.inkPrimary,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: -0.3,
-                              ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                const TrashlyLogoMark(size: 28),
+                                const SizedBox(width: AppSpacing.xs),
+                                Flexible(
+                                  child: Text(
+                                    'Official Hub',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.headlineSmall?.copyWith(
+                                      color: colors.inkPrimary,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: -0.3,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
+                                Semantics(
+                                  label: 'Verified',
+                                  child: Container(
+                                    width: 20,
+                                    height: 20,
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? AppColors.darkBlueSoft
+                                          : AppColors.lightBlueSoft,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      Icons.verified,
+                                      size: 14,
+                                      color: colors.accentBlue,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                           const SizedBox(width: AppSpacing.xs),
-                          Semantics(
-                            label: 'Verified',
-                            child: Container(
-                              width: 20,
-                              height: 20,
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? AppColors.darkBlueSoft
-                                    : AppColors.lightBlueSoft,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                Icons.verified,
-                                size: 14,
-                                color: colors.accentBlue,
-                              ),
-                            ),
-                          ),
+                          const StitchProfileHeaderButton(),
                         ],
                       ),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    const StitchProfileHeaderButton(),
-                  ],
+                      const SizedBox(height: AppSpacing.sm),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: AppSpacing.sm),
                 CampusSegmentedTabs(
                   activeTab: activeTab,
                   onTabSelected: onTabSelected,

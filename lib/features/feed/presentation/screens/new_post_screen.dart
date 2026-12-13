@@ -340,8 +340,6 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
                 : FeedPostKind.standard,
             audience: audience.wireValue,
             isAnon: _isAnon,
-            locationLabel:
-                audience.label == '1.8K Hostel' ? '1.8K Hostel' : null,
             imageMediaIds: imageMediaIds,
             audioMediaId: audioMediaId,
             voiceMask: hasReadyAudio ? audioState.selectedMask.name : null,

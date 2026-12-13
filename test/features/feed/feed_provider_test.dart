@@ -20,7 +20,7 @@ void main() {
       final container = await createLoadedContainer();
 
       final state = container.read(feedProvider);
-      expect(state.activeFilter, FeedFilter.hot);
+      expect(state.activeFilter, FeedFilter.all);
       expect(state.activeWhisperPostId, isNull);
       expect(state.trendingHeadline, isNotEmpty);
 
@@ -66,15 +66,10 @@ void main() {
         isTrue,
       );
 
-      notifier.setFilter(FeedFilter.top);
+      notifier.setFilter(FeedFilter.all);
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      final topPosts = container.read(filteredFeedPostsProvider);
-      for (var i = 0; i < topPosts.length - 1; i++) {
-        expect(
-          topPosts[i].score,
-          greaterThanOrEqualTo(topPosts[i + 1].score),
-        );
-      }
+      final allPosts = container.read(filteredFeedPostsProvider);
+      expect(allPosts, isNotEmpty);
     });
 
     test('toggleVote updates score and VoteDirection across up/down/none',
@@ -161,7 +156,7 @@ void main() {
       final state = container.read(feedProvider);
       expect(state.posts.length, beforeCount + 1);
       expect(state.posts.first.title, 'Late night Maggi run');
-      expect(state.activeFilter, FeedFilter.hot);
+      expect(state.activeFilter, FeedFilter.all);
       expect(
         container.read(filteredFeedPostsProvider).first.title,
         'Late night Maggi run',

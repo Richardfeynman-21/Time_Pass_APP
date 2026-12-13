@@ -31,7 +31,6 @@ class AboutMeScreen extends ConsumerStatefulWidget {
 class _AboutMeScreenState extends ConsumerState<AboutMeScreen> {
   late String _gender;
   late List<String> _interests;
-  late RelationshipPreference _relationshipPreference;
   late final TextEditingController _customInterestController;
   bool _hasLocalEdits = false;
 
@@ -41,7 +40,6 @@ class _AboutMeScreenState extends ConsumerState<AboutMeScreen> {
     final state = ref.read(profileProvider);
     _gender = state.gender;
     _interests = List<String>.from(state.interests);
-    _relationshipPreference = state.relationshipPreference;
     _customInterestController = TextEditingController();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -94,7 +92,6 @@ class _AboutMeScreenState extends ConsumerState<AboutMeScreen> {
     final error = await ref.read(profileProvider.notifier).updateAboutMe(
           gender: _gender,
           interests: List<String>.from(_interests),
-          relationshipPreference: _relationshipPreference,
         );
     if (!mounted) return;
     if (error != null) {
@@ -117,7 +114,6 @@ class _AboutMeScreenState extends ConsumerState<AboutMeScreen> {
         setState(() {
           _gender = next.gender;
           _interests = List<String>.from(next.interests);
-          _relationshipPreference = next.relationshipPreference;
         });
       }
     });
@@ -280,40 +276,6 @@ class _AboutMeScreenState extends ConsumerState<AboutMeScreen> {
                                   ),
                                 ],
                               ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.lg),
-                        const ProfileSectionLabel(
-                          label: 'Relationship Preferences',
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Container(
-                          decoration: BoxDecoration(
-                            color: colors.cardSurface,
-                            borderRadius: AppRadius.cardXlAll,
-                            border: Border.all(color: colors.border, width: 1),
-                          ),
-                          padding: const EdgeInsets.all(AppSpacing.md),
-                          child: Column(
-                            children: <Widget>[
-                              for (var i = 0;
-                                  i < RelationshipPreference.values.length;
-                                  i++) ...<Widget>[
-                                ProfileRadioOptionTile(
-                                  title: RelationshipPreference.values[i].label,
-                                  isSelected: _relationshipPreference ==
-                                      RelationshipPreference.values[i],
-                                  onTap: () => setState(() {
-                                    _hasLocalEdits = true;
-                                    _relationshipPreference =
-                                        RelationshipPreference.values[i];
-                                  }),
-                                ),
-                                if (i <
-                                    RelationshipPreference.values.length - 1)
-                                  const SizedBox(height: AppSpacing.xs),
-                              ],
                             ],
                           ),
                         ),

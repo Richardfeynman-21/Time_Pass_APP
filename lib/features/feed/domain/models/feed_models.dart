@@ -2,9 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 /// Filter tabs displayed on the campus feed stream.
 enum FeedFilter {
-  hot('Hot'),
-  fresh('New'),
-  top('Top'),
+  all('All'),
   confessions('Confessions'),
   movies('Movies'),
   whisper('Whisper');
@@ -65,14 +63,12 @@ class PollSummary {
     required this.id,
     this.question,
     required this.options,
-    this.expiresAt,
     this.userVotedOptionId,
   });
 
   final String id;
   final String? question;
   final List<PollOption> options;
-  final String? expiresAt;
   final String? userVotedOptionId;
 
   int get totalVotes => options.fold<int>(0, (sum, o) => sum + o.votes);
@@ -86,7 +82,6 @@ class PollSummary {
           .whereType<Map<String, dynamic>>()
           .map(PollOption.fromJson)
           .toList(growable: false),
-      expiresAt: json['expires_at'] as String? ?? json['expiresAt'] as String?,
       userVotedOptionId: json['user_voted_option_id'] as String? ??
           json['userVotedOptionId'] as String?,
     );
@@ -96,14 +91,12 @@ class PollSummary {
     String? id,
     String? question,
     List<PollOption>? options,
-    String? expiresAt,
     String? userVotedOptionId,
   }) {
     return PollSummary(
       id: id ?? this.id,
       question: question ?? this.question,
       options: options ?? this.options,
-      expiresAt: expiresAt ?? this.expiresAt,
       userVotedOptionId: userVotedOptionId ?? this.userVotedOptionId,
     );
   }
@@ -127,7 +120,6 @@ class FeedPost {
     this.isBookmarked = false,
     this.imageUrl,
     this.imageUrls = const <String>[],
-    this.locationLabel,
     this.audience,
     this.isAnon = false,
     this.clues = const <String>[],
@@ -139,7 +131,7 @@ class FeedPost {
     this.audioDurationLabel,
     this.waveformBars = const <double>[],
     this.tags = const <String>[],
-    this.category = FeedFilter.hot,
+    this.rawKind,
     this.poll,
   });
 
@@ -157,7 +149,6 @@ class FeedPost {
   final bool isBookmarked;
   final String? imageUrl;
   final List<String> imageUrls;
-  final String? locationLabel;
   final String? audience;
   final bool isAnon;
   final List<String> clues;
@@ -169,8 +160,21 @@ class FeedPost {
   final String? audioDurationLabel;
   final List<double> waveformBars;
   final List<String> tags;
-  final FeedFilter category;
+  final String? rawKind;
   final PollSummary? poll;
+
+  FeedFilter get category {
+    if (kind == FeedPostKind.guessWho) return FeedFilter.confessions;
+    if (kind == FeedPostKind.whisperAudio) return FeedFilter.whisper;
+    if (rawKind == 'movies' ||
+        tags.any(
+          (t) =>
+              t.toLowerCase() == '#movies' || t.toLowerCase() == '#cinema',
+        )) {
+      return FeedFilter.movies;
+    }
+    return FeedFilter.all;
+  }
 
   factory FeedPost.fromJson(Map<String, dynamic> json) {
     final rawImages = (json['image_urls'] as List<dynamic>? ?? const <dynamic>[])
@@ -216,7 +220,6 @@ class FeedPost {
           : (singleImage != null && singleImage.isNotEmpty
               ? <String>[singleImage]
               : const <String>[]),
-      locationLabel: json['location_label'] as String?,
       audience: json['audience'] as String?,
       isAnon: json['is_anon'] as bool? ?? false,
       clues: rawClues,
@@ -230,7 +233,7 @@ class FeedPost {
       audioDurationLabel: json['audio_duration_label'] as String?,
       waveformBars: rawBars,
       tags: rawTags,
-      category: _parseFilter(json['category'] as String?),
+      rawKind: json['kind'] as String?,
       poll: pollJson != null ? PollSummary.fromJson(pollJson) : null,
     );
   }
@@ -251,13 +254,6 @@ class FeedPost {
     };
   }
 
-  static FeedFilter _parseFilter(String? raw) {
-    return FeedFilter.values.firstWhere(
-      (f) => f.name == raw,
-      orElse: () => FeedFilter.hot,
-    );
-  }
-
   FeedPost copyWith({
     String? id,
     FeedPostKind? kind,
@@ -273,7 +269,6 @@ class FeedPost {
     bool? isBookmarked,
     String? imageUrl,
     List<String>? imageUrls,
-    String? locationLabel,
     String? audience,
     bool? isAnon,
     List<String>? clues,
@@ -285,7 +280,7 @@ class FeedPost {
     String? audioDurationLabel,
     List<double>? waveformBars,
     List<String>? tags,
-    FeedFilter? category,
+    String? rawKind,
     PollSummary? poll,
   }) {
     return FeedPost(
@@ -303,7 +298,6 @@ class FeedPost {
       isBookmarked: isBookmarked ?? this.isBookmarked,
       imageUrl: imageUrl ?? this.imageUrl,
       imageUrls: imageUrls ?? this.imageUrls,
-      locationLabel: locationLabel ?? this.locationLabel,
       audience: audience ?? this.audience,
       isAnon: isAnon ?? this.isAnon,
       clues: clues ?? this.clues,
@@ -315,7 +309,7 @@ class FeedPost {
       audioDurationLabel: audioDurationLabel ?? this.audioDurationLabel,
       waveformBars: waveformBars ?? this.waveformBars,
       tags: tags ?? this.tags,
-      category: category ?? this.category,
+      rawKind: rawKind ?? this.rawKind,
       poll: poll ?? this.poll,
     );
   }
@@ -407,7 +401,7 @@ class CampusChannel {
           ? null
           : FeedFilter.values.firstWhere(
               (f) => f.name == filterName,
-              orElse: () => FeedFilter.hot,
+              orElse: () => FeedFilter.all,
             ),
       targetRoute: json['target_route'] as String?,
     );

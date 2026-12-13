@@ -117,7 +117,7 @@ void main() {
           expect(find.text('Trashly'), findsOneWidget);
           expect(find.text('Continue with NITW Google'), findsOneWidget);
 
-          await tester.tap(find.text('Alumni Portal'));
+          await tester.tap(find.text('Alumni'));
           await tester.pumpAndSettle();
 
           expect(find.text('Alumni login is coming soon'), findsOneWidget);
@@ -151,7 +151,7 @@ void main() {
           textScale: scale,
         );
 
-        await tester.tap(find.text('Alumni Portal'));
+        await tester.tap(find.text('Alumni'));
         await tester.pumpAndSettle();
 
         expect(find.text('Alumni login is coming soon'), findsOneWidget);
@@ -169,7 +169,7 @@ void main() {
         overrides: backend.overrides,
       );
 
-      await tester.tap(find.text('Alumni Portal'));
+      await tester.tap(find.text('Alumni'));
       await tester.pumpAndSettle();
 
       await tester.ensureVisible(find.text('Notify me / I want this'));
@@ -179,12 +179,12 @@ void main() {
       expect(find.text("You're on the list"), findsOneWidget);
       expect(find.text("You're on the alumni login wishlist!"), findsOneWidget);
 
-      // Switching back to Student Access and returning keeps wishlist state.
-      await tester.tap(find.text('Student Access'));
+      // Switching back to Students and returning keeps wishlist state.
+      await tester.tap(find.text('Students'));
       await tester.pumpAndSettle();
       expect(find.text('Continue with NITW Google'), findsOneWidget);
 
-      await tester.tap(find.text('Alumni Portal'));
+      await tester.tap(find.text('Alumni'));
       await tester.pumpAndSettle();
       expect(find.text("You're on the list"), findsOneWidget);
 

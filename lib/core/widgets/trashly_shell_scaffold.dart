@@ -10,6 +10,7 @@ import '../router/app_routes.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 import '../theme/theme_provider.dart';
+import 'trashly_chrome_visibility.dart';
 import 'trashly_icon_button.dart';
 import 'trashly_pulse_dot.dart';
 
@@ -95,6 +96,8 @@ class StitchProfileHeaderButton extends StatelessWidget {
         ? (isActive ? colors.inkPrimary : colors.roseAccent)
         : colors.inkPrimary;
     final iconColor = isDark && isActive ? colors.canvas : AppColors.darkInkPrimary;
+    final ringColor =
+        isDark ? AppColors.darkPrimaryAccent : AppColors.lightBrandRed;
 
     return Tooltip(
       message: 'Open Profile & Settings',
@@ -115,23 +118,28 @@ class StitchProfileHeaderButton extends StatelessWidget {
                 widthFactor: 1.0,
                 heightFactor: 1.0,
                 child: Container(
-                  width: 36,
-                  height: 36,
-                  alignment: Alignment.center,
+                  width: 40,
+                  height: 40,
+                  padding: const EdgeInsets.all(2),
                   decoration: BoxDecoration(
-                    color: bgColor,
                     shape: BoxShape.circle,
-                    border: isActive
-                        ? Border.all(
-                            color: isDark ? colors.primaryAction : colors.accentBlue,
-                            width: 2,
-                          )
-                        : null,
+                    border: Border.all(
+                      color: ringColor,
+                      width: isActive ? 2.4 : 2.0,
+                    ),
                   ),
-                  child: Icon(
-                    Icons.person,
-                    size: 18,
-                    color: iconColor,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: bgColor,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Center(
+                      child: Icon(
+                        Icons.person,
+                        size: 18,
+                        color: iconColor,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -185,7 +193,10 @@ class StitchFloatingNavBar extends StatelessWidget {
             child: BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
               child: Container(
-                padding: const EdgeInsets.all(6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: capsuleBg,
                   borderRadius: BorderRadius.circular(999),
@@ -217,7 +228,7 @@ class StitchFloatingNavBar extends StatelessWidget {
                           },
                         ),
                         if (i < _kShellDestinations.length - 1)
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 8),
                       ],
                     ],
                   ),
@@ -301,8 +312,8 @@ class _NavCapsuleItemState extends State<_NavCapsuleItem> {
               borderRadius: BorderRadius.circular(999),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(
-                  minWidth: AppSpacing.minTouchTarget,
-                  minHeight: AppSpacing.minTouchTarget,
+                  minWidth: 54,
+                  minHeight: 54,
                 ),
                 child: Center(
                   widthFactor: 1.0,
@@ -310,9 +321,9 @@ class _NavCapsuleItemState extends State<_NavCapsuleItem> {
                   child: AnimatedContainer(
                     duration: pillDuration,
                     curve: Curves.easeOutCubic,
-                    height: 44,
+                    height: 54,
                     padding: EdgeInsets.symmetric(
-                      horizontal: widget.isSelected ? AppSpacing.md : 12,
+                      horizontal: widget.isSelected ? 20 : 16,
                     ),
                     decoration: BoxDecoration(
                       color: widget.isSelected ? activeBg : Colors.transparent,
@@ -341,7 +352,7 @@ class _NavCapsuleItemState extends State<_NavCapsuleItem> {
                               curve: Curves.easeOutBack,
                               child: Icon(
                                 widget.spec.icon,
-                                size: 20,
+                                size: 24,
                                 color: widget.isSelected
                                     ? Colors.white
                                     : inactiveColor,
@@ -373,11 +384,11 @@ class _NavCapsuleItemState extends State<_NavCapsuleItem> {
                                         key: const ValueKey<bool>(true),
                                         mainAxisSize: MainAxisSize.min,
                                         children: <Widget>[
-                                          const SizedBox(width: 6),
+                                          const SizedBox(width: 8),
                                           Text(
                                             widget.spec.label,
                                             style: const TextStyle(
-                                              fontSize: 12,
+                                              fontSize: 13.5,
                                               fontWeight: FontWeight.w600,
                                               letterSpacing: -0.2,
                                               color: Colors.white,
@@ -464,6 +475,8 @@ class _TrashlyShellScaffoldState extends State<TrashlyShellScaffold>
     with SingleTickerProviderStateMixin {
   late final AnimationController _tabTransitionController;
   late final Animation<double> _tabTransitionCurve;
+  final TrashlyChromeVisibilityController _chromeVisibilityController =
+      TrashlyChromeVisibilityController();
   int _slideDirection = 1;
 
   @override
@@ -484,6 +497,7 @@ class _TrashlyShellScaffoldState extends State<TrashlyShellScaffold>
   void didUpdateWidget(covariant TrashlyShellScaffold oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.selectedIndex != oldWidget.selectedIndex) {
+      _chromeVisibilityController.show();
       _slideDirection = widget.selectedIndex > oldWidget.selectedIndex ? 1 : -1;
       if (MediaQuery.disableAnimationsOf(context)) {
         _tabTransitionController.value = 1.0;
@@ -495,6 +509,7 @@ class _TrashlyShellScaffoldState extends State<TrashlyShellScaffold>
 
   @override
   void dispose() {
+    _chromeVisibilityController.dispose();
     _tabTransitionController.dispose();
     super.dispose();
   }
@@ -504,23 +519,30 @@ class _TrashlyShellScaffoldState extends State<TrashlyShellScaffold>
     final colors = context.trashlyColors;
     final width = MediaQuery.sizeOf(context).width;
     final isCompact = width < 600.0;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
-    final Widget animatedBody = RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _tabTransitionCurve,
-        builder: (context, child) {
-          final progress = _tabTransitionCurve.value;
-          final opacity = 0.35 + (0.65 * progress);
-          final dx = _slideDirection * 16.0 * (1.0 - progress);
-          return Opacity(
-            opacity: opacity.clamp(0.0, 1.0),
-            child: Transform.translate(
-              offset: Offset(dx, 0),
-              child: child,
-            ),
-          );
-        },
-        child: widget.body,
+    final Widget animatedBody = TrashlyChromeVisibilityScope(
+      controller: _chromeVisibilityController,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _chromeVisibilityController.handleScrollNotification,
+        child: RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _tabTransitionCurve,
+            builder: (context, child) {
+              final progress = _tabTransitionCurve.value;
+              final opacity = 0.35 + (0.65 * progress);
+              final dx = _slideDirection * 16.0 * (1.0 - progress);
+              return Opacity(
+                opacity: opacity.clamp(0.0, 1.0),
+                child: Transform.translate(
+                  offset: Offset(dx, 0),
+                  child: child,
+                ),
+              );
+            },
+            child: widget.body,
+          ),
+        ),
       ),
     );
 
@@ -528,22 +550,48 @@ class _TrashlyShellScaffoldState extends State<TrashlyShellScaffold>
       return Scaffold(
         resizeToAvoidBottomInset: true,
         backgroundColor: colors.canvas,
-        extendBody: true,
         floatingActionButton: widget.floatingActionButton,
-        body: Stack(
-          children: <Widget>[
-            Positioned.fill(child: animatedBody),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: StitchFloatingNavBar(
-                selectedIndex: widget.selectedIndex,
-                onDestinationSelected: widget.onDestinationSelected,
-                hasUnreadConnect: widget.hasUnreadConnect,
+        body: SafeArea(
+          top: false,
+          child: Stack(
+            children: <Widget>[
+              Positioned.fill(child: animatedBody),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: AnimatedBuilder(
+                  animation: _chromeVisibilityController,
+                  builder: (context, child) {
+                    final visible = _chromeVisibilityController.isVisible;
+                    return IgnorePointer(
+                      ignoring: !visible,
+                      child: AnimatedSlide(
+                        offset: visible ? Offset.zero : const Offset(0, 1.35),
+                        duration: reduceMotion
+                            ? Duration.zero
+                            : const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        child: AnimatedOpacity(
+                          opacity: visible ? 1.0 : 0.0,
+                          duration: reduceMotion
+                              ? Duration.zero
+                              : const Duration(milliseconds: 160),
+                          curve: Curves.easeOut,
+                          child: child,
+                        ),
+                      ),
+                    );
+                  },
+                  child: StitchFloatingNavBar(
+                    selectedIndex: widget.selectedIndex,
+                    onDestinationSelected: widget.onDestinationSelected,
+                    hasUnreadConnect: widget.hasUnreadConnect,
+                  ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     }

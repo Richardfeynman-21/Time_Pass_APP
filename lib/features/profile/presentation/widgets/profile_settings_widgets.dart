@@ -59,7 +59,12 @@ class ProfileAvatarHeader extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: ProfileStyleTokens.subtleSurface(context),
                         shape: BoxShape.circle,
-                        border: Border.all(color: colors.border, width: 2),
+                        border: Border.all(
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? AppColors.darkPrimaryAccent
+                              : AppColors.lightBrandRed,
+                          width: 2.5,
+                        ),
                       ),
                       alignment: Alignment.center,
                       child: Text(
@@ -226,6 +231,16 @@ class ProfileDeckPreviewCard extends StatelessWidget {
     final subtle = ProfileStyleTokens.subtleSurface(context);
     final accentSoft = ProfileStyleTokens.accentSoftFill(context);
     final accentFg = ProfileStyleTokens.accentText(context);
+    final hasDeck = profile.hasConfiguredDeck;
+    final isLive = profile.isDeckLive;
+    final statusBg = !hasDeck ? subtle : accentSoft;
+    final statusFg = !hasDeck ? colors.inkMuted : accentFg;
+    final statusIcon = !hasDeck
+        ? Icons.layers_clear_outlined
+        : (isLive ? Icons.visibility : Icons.visibility_off);
+    final statusLabel = !hasDeck
+        ? 'Not created yet'
+        : (isLive ? 'Live in Match Deck' : 'Paused in Match Deck');
 
     return Container(
       decoration: BoxDecoration(
@@ -252,26 +267,22 @@ class ProfileDeckPreviewCard extends StatelessWidget {
                   vertical: AppSpacing.xxs,
                 ),
                 decoration: BoxDecoration(
-                  color: accentSoft,
+                  color: statusBg,
                   borderRadius: AppRadius.fullAll,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     Icon(
-                      profile.showDeckInConnect
-                          ? Icons.visibility
-                          : Icons.visibility_off,
+                      statusIcon,
                       size: 13,
-                      color: accentFg,
+                      color: statusFg,
                     ),
                     const SizedBox(width: AppSpacing.xxs),
                     Text(
-                      profile.showDeckInConnect
-                          ? 'Live in Match Deck'
-                          : 'Paused in Match Deck',
+                      statusLabel,
                       style: textTheme.labelSmall?.copyWith(
-                        color: accentFg,
+                        color: statusFg,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -355,10 +366,18 @@ class ProfileDeckPreviewCard extends StatelessWidget {
                                     ),
                                   ),
                                   alignment: Alignment.center,
-                                  child: Text(
-                                    preset.emoji,
-                                    style: const TextStyle(fontSize: 18),
-                                  ),
+                                  child: hasDeck && preset.emoji.trim().isNotEmpty
+                                      ? Text(
+                                          preset.emoji,
+                                          style: const TextStyle(fontSize: 18),
+                                        )
+                                      : Icon(
+                                          Icons.style_outlined,
+                                          size: 18,
+                                          color: hasDeck
+                                              ? accentFg
+                                              : colors.inkMuted,
+                                        ),
                                 ),
                                 const SizedBox(width: AppSpacing.xs),
                                 Expanded(
@@ -367,11 +386,11 @@ class ProfileDeckPreviewCard extends StatelessWidget {
                                         CrossAxisAlignment.start,
                                     children: <Widget>[
                                       Text(
-                                        preset.title.isEmpty
-                                            ? (profile.activeDeckId.isEmpty
-                                                ? 'No deck selected yet'
-                                                : 'Custom Deck')
-                                            : preset.title,
+                                        !hasDeck
+                                            ? 'No deck created yet'
+                                            : (preset.title.isEmpty
+                                                ? 'Custom Deck'
+                                                : preset.title),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: textTheme.bodyMedium?.copyWith(
@@ -381,9 +400,11 @@ class ProfileDeckPreviewCard extends StatelessWidget {
                                         ),
                                       ),
                                       Text(
-                                        profile.vibeChips.isEmpty
-                                            ? 'Campus Connect card'
-                                            : '${profile.vibeChips.length} vibe${profile.vibeChips.length == 1 ? '' : 's'} · Campus Connect',
+                                        !hasDeck
+                                            ? 'Build your card for Campus Connect'
+                                            : (profile.vibeChips.isEmpty
+                                                ? 'Campus Connect card'
+                                                : '${profile.vibeChips.length} vibe${profile.vibeChips.length == 1 ? '' : 's'} · Campus Connect'),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: textTheme.labelSmall?.copyWith(
@@ -394,7 +415,11 @@ class ProfileDeckPreviewCard extends StatelessWidget {
                                     ],
                                   ),
                                 ),
-                                Icon(Icons.style, size: 18, color: accentFg),
+                                Icon(
+                                  Icons.style,
+                                  size: 18,
+                                  color: hasDeck ? accentFg : colors.inkMuted,
+                                ),
                               ],
                             ),
                             const SizedBox(height: AppSpacing.sm),
@@ -417,7 +442,8 @@ class ProfileDeckPreviewCard extends StatelessWidget {
                                             : profile.leadPromptLabel)
                                         .toUpperCase(),
                                     style: textTheme.labelSmall?.copyWith(
-                                      color: accentFg,
+                                      color:
+                                          hasDeck ? accentFg : colors.inkMuted,
                                       fontWeight: FontWeight.w600,
                                       letterSpacing: 0.6,
                                     ),
@@ -425,7 +451,9 @@ class ProfileDeckPreviewCard extends StatelessWidget {
                                   const SizedBox(height: AppSpacing.xxs),
                                   Text(
                                     profile.leadPromptAnswer.trim().isEmpty
-                                        ? 'Tap Edit my deck below to customize your Campus Connect card.'
+                                        ? (hasDeck
+                                            ? 'Tap Edit my deck below to customize your Campus Connect card.'
+                                            : 'Tap Create my deck below to set up your Campus Connect card.')
                                         : profile.leadPromptAnswer,
                                     style: textTheme.bodySmall?.copyWith(
                                       color: profile.leadPromptAnswer
@@ -481,8 +509,8 @@ class ProfileDeckPreviewCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.md),
           ProfileCtaButton(
-            label: 'Edit my deck',
-            icon: Icons.edit_outlined,
+            label: hasDeck ? 'Edit my deck' : 'Create my deck',
+            icon: hasDeck ? Icons.edit_outlined : Icons.add_circle_outline,
             backgroundColor: colors.inkPrimary,
             foregroundColor: colors.canvas,
             onPressed: onChangeDeck,

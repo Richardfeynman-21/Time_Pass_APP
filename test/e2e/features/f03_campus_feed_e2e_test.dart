@@ -188,7 +188,7 @@ void main() {
 
           expectThemeApplied(tester, Brightness.light);
           expect(find.textContaining('Live'), findsWidgets);
-          expect(find.textContaining('Hot'), findsWidgets);
+          expect(find.text('All'), findsOneWidget);
           expect(find.textContaining('Confessions'), findsWidgets);
           expect(
             await _scrollFilterStripUntilFound(
@@ -231,7 +231,7 @@ void main() {
           );
 
           expectThemeApplied(tester, Brightness.dark);
-          expect(find.textContaining('Hot'), findsWidgets);
+          expect(find.text('All'), findsOneWidget);
           expect(find.byType(FloatingActionButton), findsOneWidget);
           expectNoLegacyBrandOrAiSlop(tester);
         });
@@ -258,7 +258,7 @@ void main() {
                   ? find.byType(NavigationBar)
                   : find.byType(NavigationRail);
               expect(navFinder, findsOneWidget);
-              expect(find.textContaining('Hot'), findsWidgets);
+              expect(find.text('All'), findsOneWidget);
               expectNoLegacyBrandOrAiSlop(tester);
             });
           }
@@ -279,7 +279,7 @@ void main() {
             );
 
             expect(find.textContaining('Live'), findsWidgets);
-            expect(find.textContaining('Hot'), findsWidgets);
+            expect(find.text('All'), findsOneWidget);
             expect(find.byType(NavigationBar), findsOneWidget);
             expectNoLegacyBrandOrAiSlop(tester);
           });
@@ -361,10 +361,10 @@ void main() {
           );
 
           expect(
-            await _scrollFilterStripUntilFound(tester, find.text('Hot')),
+            await _scrollFilterStripUntilFound(tester, find.text('All')),
             isTrue,
           );
-          await _tapVisible(tester, find.text('Hot'));
+          await _tapVisible(tester, find.text('All'));
           expect(find.textContaining('@velvet_chai'), findsWidgets);
           expectNoLegacyBrandOrAiSlop(tester);
         });

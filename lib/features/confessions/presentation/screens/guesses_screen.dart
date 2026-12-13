@@ -110,48 +110,50 @@ class _GuessesScreenState extends ConsumerState<GuessesScreen> {
             onBack: () => _handleBack(context),
           ),
           Expanded(
-            child: item == null
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppSpacing.xl),
-                      child: _isLoading
-                          ? const CircularProgressIndicator()
-                          : Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                Text(
-                                  _errorMessage ?? 'Confession not found',
-                                  textAlign: TextAlign.center,
-                                  style: textTheme.titleMedium?.copyWith(
-                                    color: colors.inkPrimary,
+            child: SafeArea(
+              top: false,
+              child: item == null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(AppSpacing.xl),
+                        child: _isLoading
+                            ? const CircularProgressIndicator()
+                            : Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Text(
+                                    _errorMessage ?? 'Confession not found',
+                                    textAlign: TextAlign.center,
+                                    style: textTheme.titleMedium?.copyWith(
+                                      color: colors.inkPrimary,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: AppSpacing.md),
-                                TrashlyButton(
-                                  label: _errorMessage != null
-                                      ? 'Retry'
-                                      : 'Back to Confessions',
-                                  onPressed: _errorMessage != null
-                                      ? () => unawaited(_fetchDetail())
-                                      : () => _handleBack(context),
-                                ),
-                              ],
-                            ),
-                    ),
-                  )
-                : LayoutBuilder(
-                    builder: (context, constraints) {
-                      final horizontalPadding = constraints.maxWidth >= 720
-                          ? (constraints.maxWidth - 680) / 2
-                          : AppSpacing.md;
+                                  const SizedBox(height: AppSpacing.md),
+                                  TrashlyButton(
+                                    label: _errorMessage != null
+                                        ? 'Retry'
+                                        : 'Back to Confessions',
+                                    onPressed: _errorMessage != null
+                                        ? () => unawaited(_fetchDetail())
+                                        : () => _handleBack(context),
+                                  ),
+                                ],
+                              ),
+                      ),
+                    )
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        final horizontalPadding = constraints.maxWidth >= 720
+                            ? (constraints.maxWidth - 680) / 2
+                            : AppSpacing.md;
 
-                      return ListView(
-                        padding: EdgeInsets.fromLTRB(
-                          horizontalPadding,
-                          AppSpacing.md,
-                          horizontalPadding,
-                          110,
-                        ),
+                        return ListView(
+                          padding: EdgeInsets.fromLTRB(
+                            horizontalPadding,
+                            AppSpacing.md,
+                            horizontalPadding,
+                            AppSpacing.xl,
+                          ),
                         children: <Widget>[
                           _ConfessionSummaryCard(
                             item: item,
@@ -221,6 +223,7 @@ class _GuessesScreenState extends ConsumerState<GuessesScreen> {
                       );
                     },
                   ),
+              ),
           ),
         ],
       ),
@@ -334,9 +337,6 @@ class _ConfessionSummaryCard extends StatelessWidget {
     if (customClues != null) {
       clueLabels.addAll(customClues!);
     } else {
-      if (item.hostelClue.isNotEmpty) {
-        clueLabels.add('Hostel: ${item.hostelClue}');
-      }
       if (item.firstLetterClue.isNotEmpty) {
         clueLabels.add('First Letter: ${item.firstLetterClue}');
       }

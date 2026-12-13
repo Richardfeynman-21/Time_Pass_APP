@@ -194,7 +194,6 @@ class ProfileNotifier extends Notifier<UserProfileState> {
   Future<String?> updateAboutMe({
     required String gender,
     required List<String> interests,
-    required RelationshipPreference relationshipPreference,
   }) async {
     if (interests.isEmpty || interests.length > 6) {
       return 'Select 1 to 6 interests.';
@@ -205,7 +204,6 @@ class ProfileNotifier extends Notifier<UserProfileState> {
         data: <String, dynamic>{
           if (gender.trim().isNotEmpty) 'gender': gender.trim(),
           'interests': interests,
-          'relationship_preference': relationshipPreference.name,
         },
       );
       final updated = json.containsKey('handle')
@@ -213,7 +211,6 @@ class ProfileNotifier extends Notifier<UserProfileState> {
           : state.copyWith(
               gender: gender,
               interests: interests,
-              relationshipPreference: relationshipPreference,
             );
       state = updated;
       ref.read(sessionProvider.notifier).updateUser(updated);

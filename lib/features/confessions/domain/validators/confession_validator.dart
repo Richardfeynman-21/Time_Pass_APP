@@ -54,11 +54,11 @@ abstract final class ConfessionValidator {
     return match.group(0)!.toUpperCase();
   }
 
-  /// Validates the hostel clue field.
-  static String? validateHostel(String raw) {
+  /// Validates a custom clue field against privacy rules.
+  static String? validateClue(String raw) {
     final text = raw.trim();
     if (text.isEmpty) {
-      return 'Enter hostel';
+      return 'Enter a clue or remove empty row.';
     }
     if (_containsPhoneNumber(text)) {
       return 'Phone numbers are blocked for privacy.';
