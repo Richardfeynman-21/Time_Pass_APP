@@ -1,5 +1,3 @@
-import 'dart:async' show unawaited;
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -10,7 +8,6 @@ import 'package:trashly/core/theme/app_spacing.dart';
 import 'package:trashly/core/theme/app_theme.dart';
 import 'package:trashly/core/widgets/trashly_avatar.dart';
 import 'package:trashly/features/messages/domain/models/messages_models.dart';
-import 'package:trashly/features/messages/presentation/providers/messages_provider.dart';
 import 'package:trashly/features/messages/presentation/screens/chat_reveal_screen.dart';
 import 'package:trashly/features/messages/presentation/screens/messages_screen.dart';
 import 'package:trashly/features/messages/presentation/widgets/conversation_tile.dart';
@@ -200,7 +197,6 @@ void main() {
       for (final chipLabel in <String>[
         'All Chats (4)',
         'Mutual Reveals (1)',
-        'Expiring (1)',
       ]) {
         final chipTarget = find.ancestor(
           of: find.text(chipLabel),
@@ -235,23 +231,7 @@ void main() {
       expect(find.text('@coffee_at_2am'), findsNothing);
       expect(find.text("Identity Revealed: Kabir V. (EEE '25)"), findsOneWidget);
 
-      await tester.tap(find.text('Expiring (1)'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('@night_owl_404'), findsOneWidget);
-      expect(find.text('@campus_vinyl'), findsNothing);
-
-      // Remove the only expiring conversation to test empty filter recovery.
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(MessagesScreen)),
-      );
-      unawaited(container.read(messagesProvider.notifier).leaveConversation('3'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('No conversations in this filter'), findsOneWidget);
-      expect(find.text('Show All Chats'), findsOneWidget);
-
-      await tester.tap(find.text('Show All Chats'));
+      await tester.tap(find.text('All Chats (4)'));
       await tester.pumpAndSettle();
 
       expect(find.text('@coffee_at_2am'), findsOneWidget);
@@ -382,9 +362,7 @@ void main() {
         imageUrl: 'https://invalid.example.invalid/avatar.png',
         isVerified: true,
         isEncrypted: true,
-        isExpiring: false,
         timeAgo: '5m ago',
-        countdownLabel: '12:00',
         unreadCount: 0,
         isReadReceiptShown: false,
         isMuted: false,

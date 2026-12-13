@@ -15,9 +15,7 @@ void main() {
         initials: 'TU',
         isVerified: true,
         isEncrypted: true,
-        isExpiring: false,
         timeAgo: '1m ago',
-        countdownLabel: '10:00',
         unreadCount: 0,
         isReadReceiptShown: false,
         isMuted: false,
@@ -68,14 +66,12 @@ void main() {
       expect(state.activeFilter, MessagesFilter.all);
       expect(state.activeCount, 4);
       expect(state.mutualRevealsCount, 1);
-      expect(state.expiringCount, 1);
       expect(state.filteredConversations.length, 4);
 
       final chat1 = state.conversationById('1');
       expect(chat1, isNotNull);
       expect(chat1!.handle, '@coffee_at_2am');
       expect(chat1.unreadCount, 1);
-      expect(chat1.countdownLabel, '18:42');
       expect(chat1.revealStatus, MutualRevealStatus.anonymous);
       expect(chat1.visibleRealIdentity, isNull);
       expect(state.conversationById('unknown-id'), isNull);
@@ -90,12 +86,6 @@ void main() {
       expect(reveals.length, 1);
       expect(reveals.first.id, '4');
       expect(reveals.first.visibleRealIdentity, isNotNull);
-
-      notifier.setFilter(MessagesFilter.expiring);
-      final expiring = container.read(messagesProvider).filteredConversations;
-      expect(expiring.length, 1);
-      expect(expiring.first.id, '3');
-      expect(expiring.first.handle, '@night_owl_404');
 
       notifier.setFilter(MessagesFilter.all);
       expect(container.read(messagesProvider).filteredConversations.length, 4);
@@ -199,8 +189,6 @@ void main() {
       );
 
       await notifier.leaveConversation('3');
-      notifier.setFilter(MessagesFilter.expiring);
-      expect(container.read(messagesProvider).filteredConversations, isEmpty);
       expect(container.read(messagesProvider).activeCount, 3);
     });
   });

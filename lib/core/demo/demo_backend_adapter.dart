@@ -494,9 +494,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'emoji': '☕',
         'is_verified': true,
         'is_encrypted': true,
-        'is_expiring': false,
         'time_ago': '2m ago',
-        'countdown_label': '18:42',
         'unread_count': 1,
         'is_read_receipt_shown': false,
         'is_muted': false,
@@ -525,9 +523,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'emoji': '🌿',
         'is_verified': true,
         'is_encrypted': true,
-        'is_expiring': false,
         'time_ago': '19m ago',
-        'countdown_label': '21:10',
         'unread_count': 0,
         'is_read_receipt_shown': false,
         'is_muted': false,
@@ -549,9 +545,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'emoji': '🦉',
         'is_verified': true,
         'is_encrypted': true,
-        'is_expiring': true,
         'time_ago': '45m ago',
-        'countdown_label': '02:14',
         'unread_count': 0,
         'is_read_receipt_shown': false,
         'is_muted': false,
@@ -561,7 +555,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
             'id': 'm_31',
             'sender_label': '@night_owl_404',
             'is_outbound': false,
-            'text': 'Timer ticks down fast before morning lecture!',
+            'text': 'See you before the morning lecture!',
             'timestamp_label': '21:30',
           },
         ],
@@ -573,9 +567,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'emoji': '🎧',
         'is_verified': true,
         'is_encrypted': true,
-        'is_expiring': false,
         'time_ago': '1h ago',
-        'countdown_label': 'Perm',
         'unread_count': 0,
         'is_read_receipt_shown': true,
         'is_muted': false,
@@ -795,7 +787,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'user': userJson,
       });
     }
-    if (method == 'PATCH' && path == '/users/me/deck') {
+    if ((method == 'PUT' || method == 'PATCH') && path == '/users/me/deck') {
       userJson['deck'] = <String, dynamic>{
         ...(userJson['deck'] as Map<String, dynamic>),
         ...body,

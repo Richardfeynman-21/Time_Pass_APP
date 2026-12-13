@@ -10,12 +10,15 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/stitch_toast.dart';
+import '../../../../core/widgets/trashly_button.dart';
 import '../../domain/models/profile_models.dart';
 import '../providers/profile_provider.dart';
 import '../widgets/profile_header.dart';
 import '../widgets/profile_shared_widgets.dart';
 
-/// Change Deck screen (`/profile/change-deck`) matching Stitch designs.
+const String _kCustomPromptOption = '__custom_prompt__';
+
+/// Change / Edit Deck screen (`/profile/change-deck`) matching Stitch designs.
 class ChangeDeckScreen extends ConsumerStatefulWidget {
   const ChangeDeckScreen({super.key});
 
@@ -27,8 +30,13 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
   late String _selectedDeckId;
   late String _promptLabel;
   late final TextEditingController _answerController;
+  late final TextEditingController _customPromptController;
+  late final TextEditingController _customVibeController;
   late List<String> _selectedChips;
   late bool _showInConnect;
+  bool _useCustomPrompt = false;
+  bool _hasLocalEdits = false;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -37,6 +45,8 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
     _selectedDeckId = state.activeDeckId;
     _promptLabel = state.leadPromptLabel;
     _answerController = TextEditingController(text: state.leadPromptAnswer);
+    _customPromptController = TextEditingController(text: state.leadPromptLabel);
+    _customVibeController = TextEditingController();
     _selectedChips = List<String>.from(state.vibeChips);
     _showInConnect = state.showDeckInConnect;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -48,14 +58,29 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
   @override
   void dispose() {
     _answerController.dispose();
+    _customPromptController.dispose();
+    _customVibeController.dispose();
     super.dispose();
+  }
+
+  void _syncFromProfile(UserProfileState next) {
+    setState(() {
+      _selectedDeckId = next.activeDeckId;
+      _promptLabel = next.leadPromptLabel;
+      _answerController.text = next.leadPromptAnswer;
+      _customPromptController.text = next.leadPromptLabel;
+      _selectedChips = List<String>.from(next.vibeChips);
+      _showInConnect = next.showDeckInConnect;
+    });
   }
 
   IconData _presetIcon(String id) {
     return switch (id) {
       'coffee-cinema' => Icons.local_cafe,
+      'midnight-coders' => Icons.nights_stay_outlined,
+      'indie-acoustic' || 'finals-indie' => Icons.headphones,
+      'trail-runners' => Icons.directions_bike_outlined,
       'campus-foodie' => Icons.ramen_dining,
-      'finals-indie' => Icons.headphones,
       _ => Icons.style,
     };
   }
@@ -63,8 +88,11 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
   void _selectPreset(MatchDeckPreset preset) {
     unawaited(HapticFeedback.selectionClick());
     setState(() {
+      _hasLocalEdits = true;
+      _useCustomPrompt = false;
       _selectedDeckId = preset.id;
       _promptLabel = preset.promptLabel;
+      _customPromptController.text = preset.promptLabel;
       _answerController.text = preset.promptAnswer;
       _selectedChips = List<String>.from(preset.chips);
     });
@@ -72,27 +100,55 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
 
   void _toggleChip(String chip) {
     setState(() {
+      _hasLocalEdits = true;
       if (_selectedChips.contains(chip)) {
         if (_selectedChips.length > 1) {
           _selectedChips.remove(chip);
+        } else {
+          showStitchToast(context, 'Keep at least 1 vibe chip');
         }
       } else if (_selectedChips.length < 4) {
         _selectedChips.add(chip);
+      } else {
+        showStitchToast(context, 'You can pick up to 4 vibe chips');
       }
     });
   }
 
-  Future<void> _saveAndApply() async {
+  void _addCustomVibe() {
+    final raw = _customVibeController.text.trim();
+    if (raw.isEmpty) return;
+    if (_selectedChips.any((c) => c.toLowerCase() == raw.toLowerCase())) {
+      _customVibeController.clear();
+      return;
+    }
+    if (_selectedChips.length >= 4) {
+      showStitchToast(context, 'You can pick up to 4 vibe chips');
+      return;
+    }
+    unawaited(HapticFeedback.selectionClick());
+    setState(() {
+      _hasLocalEdits = true;
+      _selectedChips.add(raw);
+      _customVibeController.clear();
+    });
+  }
+
+  Future<void> _saveAndApply(String effectivePrompt) async {
+    if (_isSaving) return;
+    setState(() => _isSaving = true);
     final notifier = ref.read(profileProvider.notifier);
     final answer = _answerController.text.trim();
+    final deckId = _selectedDeckId.trim().isEmpty ? 'custom' : _selectedDeckId;
     final error = await notifier.saveDeckCustomization(
-      activeDeckId: _selectedDeckId,
-      promptLabel: _promptLabel,
+      activeDeckId: deckId,
+      promptLabel: effectivePrompt,
       promptAnswer: answer,
       chips: List<String>.from(_selectedChips),
       showInConnect: _showInConnect,
     );
     if (!mounted) return;
+    setState(() => _isSaving = false);
     if (error != null) {
       showStitchToast(
         context,
@@ -102,22 +158,48 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
       );
       return;
     }
+    _hasLocalEdits = false;
     showStitchToast(context, 'Deck updated', icon: Icons.check_circle);
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<UserProfileState>(profileProvider, (previous, next) {
+      if (!_hasLocalEdits && previous != next) {
+        _syncFromProfile(next);
+      }
+    });
+
     final profile = ref.watch(profileProvider);
     final presetsBundle = ref.watch(deckPresetsProvider);
     final presets = presetsBundle.presets;
-    final promptOptions = presetsBundle.promptOptions.isNotEmpty
-        ? presetsBundle.promptOptions
-        : <String>[
-            if (_promptLabel.isNotEmpty) _promptLabel else 'Lead prompt',
-          ];
-    final vibePool = presetsBundle.vibePool.isNotEmpty
-        ? presetsBundle.vibePool
-        : _selectedChips;
+    final serverPromptOptions = presetsBundle.promptOptions;
+    final dropdownOptions = <String>[
+      ...serverPromptOptions,
+      if (_promptLabel.trim().isNotEmpty &&
+          !serverPromptOptions.contains(_promptLabel))
+        _promptLabel,
+      _kCustomPromptOption,
+    ];
+    final showCustomPromptField = _useCustomPrompt ||
+        (serverPromptOptions.isEmpty && _promptLabel.trim().isEmpty);
+    final selectedDropdownValue = showCustomPromptField
+        ? _kCustomPromptOption
+        : (_promptLabel.trim().isNotEmpty &&
+                dropdownOptions.contains(_promptLabel)
+            ? _promptLabel
+            : (serverPromptOptions.isNotEmpty
+                ? serverPromptOptions.first
+                : _kCustomPromptOption));
+    final effectivePromptLabel = showCustomPromptField
+        ? _customPromptController.text.trim()
+        : selectedDropdownValue;
+
+    final vibePool = <String>[
+      ...presetsBundle.vibePool,
+      for (final chip in _selectedChips)
+        if (!presetsBundle.vibePool.contains(chip)) chip,
+    ];
     final colors = context.trashlyColors;
     final textTheme = Theme.of(context).textTheme;
     final subtle = ProfileStyleTokens.subtleSurface(context);
@@ -125,15 +207,21 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
     final accentFg = ProfileStyleTokens.accentText(context);
     final accentSoft = ProfileStyleTokens.accentSoftFill(context);
 
-    final activePreset = presets.firstWhere(
-      (d) => d.id == _selectedDeckId,
-      orElse: () => presets.isNotEmpty
-          ? presets.first
-          : const MatchDeckPreset.empty(),
-    );
+    final activePreset = _selectedDeckId.isEmpty
+        ? const MatchDeckPreset.empty()
+        : presets.firstWhere(
+            (d) => d.id == _selectedDeckId,
+            orElse: () => const MatchDeckPreset.empty(),
+          );
     final liveAnswer = _answerController.text.trim().isEmpty
         ? 'Write your prompt answer...'
         : _answerController.text.trim();
+    final displayHandle = profile.formattedHandle.isEmpty
+        ? '@anonymous'
+        : profile.formattedHandle;
+    final identitySubtitle = profile.gender.trim().isEmpty
+        ? 'Real name hidden'
+        : '${profile.gender.trim()} · Real name hidden';
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
@@ -141,7 +229,7 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
       body: Column(
         children: <Widget>[
           const ProfileHeader(
-            title: 'Change Deck',
+            title: 'Edit My Deck',
             backLabel: 'Profile',
             fallbackRoute: AppRoutes.profile,
           ),
@@ -269,7 +357,7 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
                                                 CrossAxisAlignment.start,
                                             children: <Widget>[
                                               Text(
-                                                profile.formattedHandle,
+                                                displayHandle,
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: textTheme.titleMedium
@@ -278,7 +366,7 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
                                                 ),
                                               ),
                                               Text(
-                                                '${profile.gender} · Real name hidden',
+                                                identitySubtitle,
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: textTheme.labelSmall
@@ -305,7 +393,9 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
                                             ),
                                           ),
                                           child: Text(
-                                            activePreset.badgeLabel,
+                                            activePreset.badgeLabel.isEmpty
+                                                ? 'Custom Deck'
+                                                : activePreset.badgeLabel,
                                             style:
                                                 textTheme.labelSmall?.copyWith(
                                               color: colors.inkPrimary,
@@ -338,7 +428,10 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
                                             CrossAxisAlignment.start,
                                         children: <Widget>[
                                           Text(
-                                            _promptLabel.toUpperCase(),
+                                            (effectivePromptLabel.isEmpty
+                                                    ? 'LEAD PROMPT'
+                                                    : effectivePromptLabel)
+                                                .toUpperCase(),
                                             style: textTheme.labelSmall
                                                 ?.copyWith(
                                               color: accentFg,
@@ -421,15 +514,58 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
                           ),
                         ),
                         const SizedBox(height: AppSpacing.sm),
-                        for (final preset in presets) ...<Widget>[
-                          _DeckPresetCard(
-                            preset: preset,
-                            icon: _presetIcon(preset.id),
-                            isSelected: preset.id == _selectedDeckId,
-                            onTap: () => _selectPreset(preset),
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                        ],
+                        if (presetsBundle.isLoading && presets.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(
+                              vertical: AppSpacing.md,
+                            ),
+                            child: Center(
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          )
+                        else if (presetsBundle.errorMessage != null &&
+                            presets.isEmpty)
+                          Container(
+                            decoration: BoxDecoration(
+                              color: colors.cardSurface,
+                              borderRadius: AppRadius.inputAll,
+                              border: Border.all(color: colors.border, width: 1),
+                            ),
+                            padding: const EdgeInsets.all(AppSpacing.md),
+                            child: Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: Text(
+                                    'Could not load presets. You can still customize your own deck below.',
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: colors.inkMuted,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.sm),
+                                TrashlyButton(
+                                  label: 'Retry',
+                                  variant: TrashlyButtonVariant.subtle,
+                                  size: TrashlyButtonSize.compact,
+                                  onPressed: () => unawaited(
+                                    ref
+                                        .read(deckPresetsProvider.notifier)
+                                        .loadPresets(force: true),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          for (final preset in presets) ...<Widget>[
+                            _DeckPresetCard(
+                              preset: preset,
+                              icon: _presetIcon(preset.id),
+                              isSelected: preset.id == _selectedDeckId,
+                              onTap: () => _selectPreset(preset),
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                          ],
                         const SizedBox(height: AppSpacing.md),
                         // Customize prompt & vibes
                         Container(
@@ -470,10 +606,10 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
                               ),
                               const SizedBox(height: AppSpacing.xs),
                               DropdownButtonFormField<String>(
-                                initialValue:
-                                    promptOptions.contains(_promptLabel)
-                                        ? _promptLabel
-                                        : promptOptions.first,
+                                key: ValueKey<String>(
+                                  'prompt_${selectedDropdownValue}_${dropdownOptions.length}',
+                                ),
+                                initialValue: selectedDropdownValue,
                                 isExpanded: true,
                                 dropdownColor: colors.cardSurface,
                                 style: textTheme.bodySmall?.copyWith(
@@ -501,12 +637,14 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
                                     ),
                                   ),
                                 ),
-                                items: promptOptions
+                                items: dropdownOptions
                                     .map(
                                       (opt) => DropdownMenuItem<String>(
                                         value: opt,
                                         child: Text(
-                                          opt,
+                                          opt == _kCustomPromptOption
+                                              ? 'Write custom prompt...'
+                                              : opt,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                         ),
@@ -515,9 +653,51 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
                                     .toList(growable: false),
                                 onChanged: (val) {
                                   if (val == null) return;
-                                  setState(() => _promptLabel = val);
+                                  setState(() {
+                                    _hasLocalEdits = true;
+                                    if (val == _kCustomPromptOption) {
+                                      _useCustomPrompt = true;
+                                    } else {
+                                      _useCustomPrompt = false;
+                                      _promptLabel = val;
+                                      _customPromptController.text = val;
+                                    }
+                                  });
                                 },
                               ),
+                              if (showCustomPromptField) ...<Widget>[
+                                const SizedBox(height: AppSpacing.sm),
+                                TextField(
+                                  controller: _customPromptController,
+                                  maxLength: 64,
+                                  onChanged: (_) => setState(() {
+                                    _hasLocalEdits = true;
+                                  }),
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: colors.inkPrimary,
+                                  ),
+                                  decoration: InputDecoration(
+                                    hintText: 'e.g., My ideal midnight snack is...',
+                                    filled: true,
+                                    fillColor: subtle,
+                                    counterText: '',
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: AppRadius.mdAll,
+                                      borderSide: BorderSide(
+                                        color: colors.border,
+                                        width: 1,
+                                      ),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: AppRadius.mdAll,
+                                      borderSide: BorderSide(
+                                        color: accent,
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                               const SizedBox(height: AppSpacing.md),
                               Text(
                                 'Your answer',
@@ -530,11 +710,14 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
                                 controller: _answerController,
                                 maxLines: 2,
                                 maxLength: 110,
-                                onChanged: (_) => setState(() {}),
+                                onChanged: (_) => setState(() {
+                                  _hasLocalEdits = true;
+                                }),
                                 style: textTheme.bodySmall?.copyWith(
                                   color: colors.inkPrimary,
                                 ),
                                 decoration: InputDecoration(
+                                  hintText: 'Share something fun about yourself...',
                                   filled: true,
                                   fillColor: subtle,
                                   counterText: '',
@@ -556,25 +739,75 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
                               ),
                               const SizedBox(height: AppSpacing.md),
                               Text(
-                                'Vibe chips (pick up to 4)',
+                                'Vibe chips (pick 1 to 4)',
                                 style: textTheme.labelMedium?.copyWith(
                                   color: colors.inkMuted,
                                 ),
                               ),
                               const SizedBox(height: AppSpacing.xs),
-                              Wrap(
-                                spacing: AppSpacing.xs,
-                                runSpacing: 0,
-                                children: vibePool
-                                    .map(
-                                      (chip) => ProfileSelectableChip(
-                                        label: chip,
-                                        isSelected:
-                                            _selectedChips.contains(chip),
-                                        onTap: () => _toggleChip(chip),
+                              if (vibePool.isNotEmpty)
+                                Wrap(
+                                  spacing: AppSpacing.xs,
+                                  runSpacing: 0,
+                                  children: vibePool
+                                      .map(
+                                        (chip) => ProfileSelectableChip(
+                                          label: chip,
+                                          isSelected:
+                                              _selectedChips.contains(chip),
+                                          onTap: () => _toggleChip(chip),
+                                        ),
+                                      )
+                                      .toList(growable: false),
+                                ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Row(
+                                children: <Widget>[
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _customVibeController,
+                                      maxLength: 24,
+                                      textInputAction: TextInputAction.done,
+                                      onSubmitted: (_) => _addCustomVibe(),
+                                      style: textTheme.bodySmall?.copyWith(
+                                        color: colors.inkPrimary,
                                       ),
-                                    )
-                                    .toList(growable: false),
+                                      decoration: InputDecoration(
+                                        hintText: 'Add a custom vibe chip...',
+                                        isDense: true,
+                                        filled: true,
+                                        fillColor: subtle,
+                                        counterText: '',
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                          horizontal: AppSpacing.md,
+                                          vertical: AppSpacing.sm,
+                                        ),
+                                        enabledBorder: OutlineInputBorder(
+                                          borderRadius: AppRadius.mdAll,
+                                          borderSide: BorderSide(
+                                            color: colors.border,
+                                            width: 1,
+                                          ),
+                                        ),
+                                        focusedBorder: OutlineInputBorder(
+                                          borderRadius: AppRadius.mdAll,
+                                          borderSide: BorderSide(
+                                            color: accent,
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.xs),
+                                  TrashlyButton(
+                                    label: 'Add',
+                                    variant: TrashlyButtonVariant.subtle,
+                                    size: TrashlyButtonSize.compact,
+                                    onPressed: _addCustomVibe,
+                                  ),
+                                ],
                               ),
                               const SizedBox(height: AppSpacing.sm),
                               Divider(
@@ -588,17 +821,23 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
                                 padding: const EdgeInsets.only(
                                   top: AppSpacing.xs,
                                 ),
-                                onChanged: (val) =>
-                                    setState(() => _showInConnect = val),
+                                onChanged: (val) => setState(() {
+                                  _hasLocalEdits = true;
+                                  _showInConnect = val;
+                                }),
                               ),
                             ],
                           ),
                         ),
                         const SizedBox(height: AppSpacing.lg),
                         ProfileCtaButton(
-                          label: 'Save & Apply Deck',
-                          icon: Icons.check,
-                          onPressed: () => unawaited(_saveAndApply()),
+                          label: _isSaving ? 'Saving...' : 'Save & Apply Deck',
+                          icon: _isSaving ? null : Icons.check,
+                          onPressed: _isSaving
+                              ? null
+                              : () => unawaited(
+                                    _saveAndApply(effectivePromptLabel),
+                                  ),
                         ),
                       ],
                     ),

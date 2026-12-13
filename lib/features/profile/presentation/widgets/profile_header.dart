@@ -59,56 +59,53 @@ class ProfileHeader extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 56),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
-            child: Row(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+            child: Stack(
+              alignment: Alignment.center,
               children: <Widget>[
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Semantics(
-                      button: true,
-                      label: 'Back to $backLabel',
-                      child: Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          onTap: () => _handleBack(context),
-                          borderRadius: AppRadius.fullAll,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              minWidth: AppSpacing.minTouchTarget,
-                              minHeight: AppSpacing.minTouchTarget,
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Semantics(
+                    button: true,
+                    label: 'Back to $backLabel',
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () => _handleBack(context),
+                        borderRadius: AppRadius.fullAll,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minWidth: AppSpacing.minTouchTarget,
+                            minHeight: AppSpacing.minTouchTarget,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.xs,
                             ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.xs,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  Icon(
-                                    Icons.chevron_left,
-                                    size: 22,
-                                    color: colors.inkPrimary,
-                                  ),
-                                  const SizedBox(width: AppSpacing.xxs),
-                                  Flexible(
-                                    child: Text(
-                                      backLabel,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: isBrandBackLabel
-                                          ? AppTypography.nunitoWordmark(
-                                              fontSize: 15,
-                                              color: colors.inkPrimary,
-                                            )
-                                          : textTheme.labelLarge?.copyWith(
-                                              color: colors.inkPrimary,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Icon(
+                                  Icons.chevron_left,
+                                  size: 22,
+                                  color: colors.inkPrimary,
+                                ),
+                                const SizedBox(width: AppSpacing.xxs),
+                                Text(
+                                  backLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: isBrandBackLabel
+                                      ? AppTypography.nunitoWordmark(
+                                          fontSize: 15,
+                                          color: colors.inkPrimary,
+                                        )
+                                      : textTheme.labelLarge?.copyWith(
+                                          color: colors.inkPrimary,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -116,7 +113,10 @@ class ProfileHeader extends StatelessWidget {
                     ),
                   ),
                 ),
-                Flexible(
+                Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: showProfileAction ? 108 : 84,
+                  ),
                   child: Text(
                     title,
                     maxLines: 1,
@@ -128,20 +128,20 @@ class ProfileHeader extends StatelessWidget {
                     ),
                   ),
                 ),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        const TrashlyThemeToggleButton(),
-                        if (showProfileAction)
-                          StitchProfileHeaderButton(
-                            isActive: true,
-                            onPressed: () {},
-                          ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      const TrashlyThemeToggleButton(),
+                      if (showProfileAction) ...<Widget>[
+                        const SizedBox(width: AppSpacing.xxs),
+                        StitchProfileHeaderButton(
+                          isActive: true,
+                          onPressed: () {},
+                        ),
                       ],
-                    ),
+                    ],
                   ),
                 ),
               ],

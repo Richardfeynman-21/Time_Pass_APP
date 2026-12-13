@@ -126,7 +126,6 @@ void main() {
 
           expect(find.textContaining('All'), findsWidgets);
           expect(find.textContaining('Mutual'), findsWidgets);
-          expect(find.textContaining('Expiring'), findsWidgets);
 
           expect(find.textContaining('@coffee_at_2am'), findsWidgets);
           await _scrollIntoView(tester, find.textContaining('@neon_cipher'));
@@ -165,15 +164,6 @@ void main() {
           expect(find.textContaining('Identity Revealed:'), findsWidgets);
           expect(find.textContaining('@coffee_at_2am'), findsNothing);
           expect(find.textContaining('@neon_cipher'), findsNothing);
-
-          final expiringChip = find.textContaining('Expiring').first;
-          await _scrollIntoView(tester, expiringChip);
-          await tester.tap(expiringChip);
-          await pumpAndSettleBounded(tester);
-
-          expect(find.textContaining('@night_owl_404'), findsWidgets);
-          expect(find.textContaining('@coffee_at_2am'), findsNothing);
-          expect(find.textContaining('@campus_vinyl'), findsNothing);
 
           final allChip = find.textContaining('All').first;
           await _scrollIntoView(tester, allChip);
@@ -406,7 +396,7 @@ void main() {
           expect(
             find.textContaining(
               RegExp(
-                'no conversations|empty|nothing|expiring|quiet|start',
+                'no conversations|empty|nothing|quiet|start',
                 caseSensitive: false,
               ),
             ),

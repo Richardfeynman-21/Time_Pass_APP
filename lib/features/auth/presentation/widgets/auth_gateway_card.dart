@@ -122,7 +122,7 @@ class AuthGatewayCard extends StatelessWidget {
                     isDark ? AppColors.darkRedText : AppColors.lightGreen,
                 title: '100% Zero-Knowledge Student Encryption',
                 description:
-                    'Campus confession feed, Guess Who dating, and Midnight Purge with zero plain-text audit trails.',
+                    'Campus confession feed and Guess Who dating with zero plain-text audit trails.',
               ),
               const SizedBox(height: 10),
               _GatewayFeatureEnclosure(
@@ -159,7 +159,7 @@ class AuthGatewayCard extends StatelessWidget {
                     isDark ? AppColors.darkRedText : AppColors.lightError,
                 title: 'Strict Privacy Partitioning',
                 description:
-                    'Student gossip, purge rooms & anonymous dating feeds are strictly partitioned off for alumni accounts.',
+                    'Student gossip & anonymous dating feeds are strictly partitioned off for alumni accounts.',
               ),
             ],
             const SizedBox(height: 14),

@@ -115,8 +115,9 @@ class StitchProfileHeaderButton extends StatelessWidget {
                 widthFactor: 1.0,
                 heightFactor: 1.0,
                 child: Container(
-                  width: 34,
-                  height: 34,
+                  width: 36,
+                  height: 36,
+                  alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: bgColor,
                     shape: BoxShape.circle,

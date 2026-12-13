@@ -168,11 +168,19 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
   String _aboutSummary(UserProfileState profile) {
     final previewInterests = profile.interests.take(2).join(', ');
     final parts = <String>[
-      profile.gender,
+      if (profile.gender.trim().isNotEmpty) profile.gender.trim(),
       if (previewInterests.isNotEmpty) previewInterests,
       profile.relationshipPreference.label,
     ];
     return parts.join(' · ');
+  }
+
+  String _deckSummary(UserProfileState profile, MatchDeckPreset preset) {
+    final name = preset.title.isNotEmpty
+        ? preset.title
+        : (profile.activeDeckId.isEmpty ? 'Customize your card' : 'Custom Deck');
+    final status = profile.showDeckInConnect ? 'Live' : 'Paused';
+    return '$name · $status';
   }
 
   @override
@@ -180,12 +188,12 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
     final profile = ref.watch(profileProvider);
     final presetsBundle = ref.watch(deckPresetsProvider);
     final session = ref.watch(sessionProvider);
-    final preset = presetsBundle.presets.firstWhere(
-      (d) => d.id == profile.activeDeckId,
-      orElse: () => presetsBundle.presets.isNotEmpty
-          ? presetsBundle.presets.first
-          : const MatchDeckPreset.empty(),
-    );
+    final preset = profile.activeDeckId.isEmpty
+        ? const MatchDeckPreset.empty()
+        : presetsBundle.presets.firstWhere(
+            (d) => d.id == profile.activeDeckId,
+            orElse: () => const MatchDeckPreset.empty(),
+          );
     final verifiedBadgeLabel = session.verifiedProfile?.mode ==
             AuthPortalMode.alumni
         ? 'Verified NITW alumni'
@@ -210,71 +218,83 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
             fallbackRoute: AppRoutes.feed,
           ),
           Expanded(
-            child: SingleChildScrollView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                AppSpacing.xl,
-                AppSpacing.md,
-                AppSpacing.xl,
-              ),
-              child: SafeArea(
-                top: false,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 448),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        // Top profile section
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: <Widget>[
-                            ProfileAvatarHeader(
-                              emoji: profile.avatarEmoji,
-                              handle: profile.formattedHandle,
-                              onTapEdit: () => unawaited(
-                                showAvatarPickerSheet(
-                                  context,
-                                  ref,
-                                  profile.avatarEmoji,
+            child: RefreshIndicator(
+              onRefresh: () async {
+                await Future.wait(<Future<void>>[
+                  ref.read(profileProvider.notifier).refreshProfile(),
+                  ref.read(deckPresetsProvider.notifier).loadPresets(force: true),
+                ]);
+              },
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  AppSpacing.lg,
+                  AppSpacing.md,
+                  AppSpacing.xl,
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 448),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          // Top profile section
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: <Widget>[
+                              ProfileAvatarHeader(
+                                emoji: profile.avatarEmoji,
+                                handle: profile.formattedHandle.isEmpty
+                                    ? '@anonymous'
+                                    : profile.formattedHandle,
+                                onTapEdit: () => unawaited(
+                                  showAvatarPickerSheet(
+                                    context,
+                                    ref,
+                                    profile.avatarEmoji,
+                                  ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(height: AppSpacing.md),
-                            if (!_isEditingHandle)
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  Flexible(
-                                    child: Text(
-                                      profile.formattedHandle,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: textTheme.headlineSmall?.copyWith(
-                                        color: colors.inkPrimary,
+                              const SizedBox(height: AppSpacing.sm),
+                              if (!_isEditingHandle)
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    Flexible(
+                                      child: Text(
+                                        profile.formattedHandle.isEmpty
+                                            ? '@anonymous'
+                                            : profile.formattedHandle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.headlineSmall?.copyWith(
+                                          color: colors.inkPrimary,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: AppSpacing.xs),
-                                  TrashlyIconButton(
-                                    icon: Icons.edit_outlined,
-                                    semanticLabel: 'Edit anonymous handle',
-                                    backgroundColor:
-                                        ProfileStyleTokens.subtleSurface(
-                                      context,
+                                    const SizedBox(width: AppSpacing.xs),
+                                    TrashlyIconButton(
+                                      icon: Icons.edit_outlined,
+                                      semanticLabel: 'Edit anonymous handle',
+                                      backgroundColor:
+                                          ProfileStyleTokens.subtleSurface(
+                                        context,
+                                      ),
+                                      borderColor: colors.border,
+                                      iconColor: colors.inkMuted,
+                                      visualSize: 32,
+                                      iconSize: 16,
+                                      onPressed: () => _startHandleEdit(
+                                        profile.formattedHandle,
+                                      ),
                                     ),
-                                    borderColor: colors.border,
-                                    iconColor: colors.inkMuted,
-                                    visualSize: 32,
-                                    iconSize: 16,
-                                    onPressed: () => _startHandleEdit(
-                                      profile.formattedHandle,
-                                    ),
-                                  ),
-                                ],
-                              )
+                                  ],
+                                )
                             else
                               ConstrainedBox(
                                 constraints: const BoxConstraints(maxWidth: 320),
@@ -389,34 +409,35 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                                     ),
                                   ],
                                 ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: AppSpacing.xs,
-                                    vertical: AppSpacing.xxs,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: accentSoft,
-                                    borderRadius: AppRadius.fullAll,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: <Widget>[
-                                      Icon(
-                                        Icons.school,
-                                        size: 13,
-                                        color: accentFg,
-                                      ),
-                                      const SizedBox(width: AppSpacing.xxs),
-                                      Text(
-                                        profile.campusTag,
-                                        style: textTheme.labelSmall?.copyWith(
+                                if (profile.campusTag.trim().isNotEmpty)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: AppSpacing.xs,
+                                      vertical: AppSpacing.xxs,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: accentSoft,
+                                      borderRadius: AppRadius.fullAll,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: <Widget>[
+                                        Icon(
+                                          Icons.school,
+                                          size: 13,
                                           color: accentFg,
-                                          fontWeight: FontWeight.w600,
                                         ),
-                                      ),
-                                    ],
+                                        const SizedBox(width: AppSpacing.xxs),
+                                        Text(
+                                          profile.campusTag,
+                                          style: textTheme.labelSmall?.copyWith(
+                                            color: accentFg,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
                               ],
                             ),
                             const SizedBox(height: AppSpacing.xs),
@@ -447,10 +468,14 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                                       vertical: AppSpacing.xs,
                                     ),
                                     child: Text(
-                                      profile.bio,
+                                      profile.bio.trim().isEmpty
+                                          ? 'Tap to add a short bio...'
+                                          : profile.bio,
                                       textAlign: TextAlign.center,
                                       style: textTheme.bodySmall?.copyWith(
-                                        color: colors.inkPrimary,
+                                        color: profile.bio.trim().isEmpty
+                                            ? colors.inkMuted
+                                            : colors.inkPrimary,
                                       ),
                                     ),
                                   ),
@@ -482,10 +507,19 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                         ProfileGroupedListCard(
                           children: <Widget>[
                             ProfileSettingsTile(
+                              icon: Icons.style_outlined,
+                              title: 'Edit my deck',
+                              subtitle: _deckSummary(profile, preset),
+                              onTap: () => _pushRoute(
+                                AppRoutes.profileChangeDeck,
+                                const ChangeDeckScreen(),
+                              ),
+                            ),
+                            ProfileSettingsTile(
                               icon: Icons.manage_accounts_outlined,
                               title: 'Account',
                               subtitle:
-                                  '${profile.formattedHandle} · $verifiedBadgeLabel',
+                                  '${profile.formattedHandle.isEmpty ? '@anonymous' : profile.formattedHandle} · $verifiedBadgeLabel',
                               onTap: () => _pushRoute(
                                 AppRoutes.profileAccount,
                                 const AccountSecurityScreen(),
@@ -563,6 +597,7 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                   ),
                 ),
               ),
+            ),
             ),
           ),
         ],

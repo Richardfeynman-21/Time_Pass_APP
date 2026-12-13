@@ -43,8 +43,6 @@ class MessagesState {
       MessagesFilter.mutualReveals => conversations
           .where((c) => c.revealStatus == MutualRevealStatus.mutuallyRevealed)
           .toList(growable: false),
-      MessagesFilter.expiring =>
-        conversations.where((c) => c.isExpiring).toList(growable: false),
     };
   }
 
@@ -53,8 +51,6 @@ class MessagesState {
   int get mutualRevealsCount => conversations
       .where((c) => c.revealStatus == MutualRevealStatus.mutuallyRevealed)
       .length;
-
-  int get expiringCount => conversations.where((c) => c.isExpiring).length;
 
   int get totalUnreadCount =>
       conversations.fold<int>(0, (sum, c) => sum + c.unreadCount);

@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 enum MessagesFilter {
   all,
   mutualReveals,
-  expiring,
 }
 
 /// Double-blind mutual identity reveal state for a 1-on-1 conversation.
@@ -198,9 +197,7 @@ class ChatConversation {
     this.imageUrl,
     required this.isVerified,
     required this.isEncrypted,
-    required this.isExpiring,
     required this.timeAgo,
-    required this.countdownLabel,
     required this.unreadCount,
     required this.isReadReceiptShown,
     required this.isMuted,
@@ -218,9 +215,7 @@ class ChatConversation {
   final String? imageUrl;
   final bool isVerified;
   final bool isEncrypted;
-  final bool isExpiring;
   final String timeAgo;
-  final String countdownLabel;
   final int unreadCount;
   final bool isReadReceiptShown;
   final bool isMuted;
@@ -288,9 +283,7 @@ class ChatConversation {
       imageUrl: json['image_url'] as String?,
       isVerified: json['is_verified'] as bool? ?? true,
       isEncrypted: json['is_encrypted'] as bool? ?? true,
-      isExpiring: json['is_expiring'] as bool? ?? false,
       timeAgo: json['time_ago'] as String? ?? 'Just now',
-      countdownLabel: json['countdown_label'] as String? ?? '',
       unreadCount: (json['unread_count'] as num?)?.toInt() ?? 0,
       isReadReceiptShown: json['is_read_receipt_shown'] as bool? ?? false,
       isMuted: json['is_muted'] as bool? ?? false,
@@ -319,9 +312,7 @@ class ChatConversation {
     String? imageUrl,
     bool? isVerified,
     bool? isEncrypted,
-    bool? isExpiring,
     String? timeAgo,
-    String? countdownLabel,
     int? unreadCount,
     bool? isReadReceiptShown,
     bool? isMuted,
@@ -340,9 +331,7 @@ class ChatConversation {
       imageUrl: imageUrl ?? this.imageUrl,
       isVerified: isVerified ?? this.isVerified,
       isEncrypted: isEncrypted ?? this.isEncrypted,
-      isExpiring: isExpiring ?? this.isExpiring,
       timeAgo: timeAgo ?? this.timeAgo,
-      countdownLabel: countdownLabel ?? this.countdownLabel,
       unreadCount: unreadCount ?? this.unreadCount,
       isReadReceiptShown: isReadReceiptShown ?? this.isReadReceiptShown,
       isMuted: isMuted ?? this.isMuted,

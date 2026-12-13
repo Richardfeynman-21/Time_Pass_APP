@@ -326,8 +326,9 @@ class UserProfileState {
   final bool notifMessages;
   final bool notifConfessions;
 
-  String get formattedHandle =>
-      handle.startsWith('@') ? handle : '@$handle';
+  String get formattedHandle => handle.isEmpty
+      ? ''
+      : (handle.startsWith('@') ? handle : '@$handle');
 
   UserProfileState copyWith({
     String? handle,

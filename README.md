@@ -5,7 +5,7 @@ Flutter frontend for **Trashly** (`com.trashly.app`), an anonymous campus commun
 ## Features
 
 - **Student Authentication & Onboarding** (`/sign-in`, `/onboarding/identity`): Institutional Google OAuth (`@student.nitw.ac.in`) and anonymous handle setup (Alumni Login is marked Coming Soon).
-- **Campus Feed & Search** (`/feed`, `/feed/search`, `/create-post`, `/thread/:id`): Standard posts, polls, Whisper Audio notes with voice masking, Auto-Purge posts, and thread discussions.
+- **Campus Feed & Search** (`/feed`, `/feed/search`, `/create-post`, `/thread/:id`): Standard posts, polls, Whisper Audio notes with voice masking, and thread discussions.
 - **Guess Who Confessions** (`/confessions`, `/confessions/new`, `/confessions/:id/guesses`): Anonymous confessions with clues and community guesses.
 - **Official Campus Hub** (`/campus`): Verified campus events with reminders, opportunities/fellowships, and Ask Alumni (Coming Soon).
 - **Campus Connect & Direct Messages** (`/connect`, `/messages`, `/chat/:id/reveal`): Match deck swiping, ephemeral 1-on-1 chats, mutual identity reveal, and Voice/Video Call (Coming Soon).

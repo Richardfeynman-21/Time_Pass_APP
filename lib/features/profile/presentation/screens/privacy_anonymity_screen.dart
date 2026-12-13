@@ -28,6 +28,7 @@ class _PrivacyAnonymityScreenState
   late bool _mutualRevealEnabled;
   late bool _hideBranchAndYear;
   late bool _anonymousConfessionMode;
+  bool _hasLocalEdits = false;
 
   @override
   void initState() {
@@ -56,11 +57,23 @@ class _PrivacyAnonymityScreenState
       );
       return;
     }
+    _hasLocalEdits = false;
     showStitchToast(context, 'Privacy saved', icon: Icons.check_circle);
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<UserProfileState>(profileProvider, (previous, next) {
+      if (!_hasLocalEdits && previous != next) {
+        setState(() {
+          _visibilityMode = next.visibilityMode;
+          _mutualRevealEnabled = next.mutualRevealEnabled;
+          _hideBranchAndYear = next.hideBranchAndYear;
+          _anonymousConfessionMode = next.anonymousConfessionMode;
+        });
+      }
+    });
+
     final colors = context.trashlyColors;
 
     return Scaffold(
@@ -109,10 +122,11 @@ class _PrivacyAnonymityScreenState
                                       ProfileVisibilityMode.values[i].subtitle,
                                   isSelected: _visibilityMode ==
                                       ProfileVisibilityMode.values[i],
-                                  onTap: () => setState(
-                                    () => _visibilityMode =
-                                        ProfileVisibilityMode.values[i],
-                                  ),
+                                  onTap: () => setState(() {
+                                    _hasLocalEdits = true;
+                                    _visibilityMode =
+                                        ProfileVisibilityMode.values[i];
+                                  }),
                                 ),
                                 if (i < ProfileVisibilityMode.values.length - 1)
                                   const SizedBox(height: AppSpacing.xs),
@@ -137,8 +151,10 @@ class _PrivacyAnonymityScreenState
                                 subtitle:
                                     'Real identity stays encrypted until both agree',
                                 value: _mutualRevealEnabled,
-                                onChanged: (val) =>
-                                    setState(() => _mutualRevealEnabled = val),
+                                onChanged: (val) => setState(() {
+                                  _hasLocalEdits = true;
+                                  _mutualRevealEnabled = val;
+                                }),
                               ),
                               Divider(
                                 height: 1,
@@ -150,8 +166,10 @@ class _PrivacyAnonymityScreenState
                                 subtitle:
                                     'Conceal academic details on Match Deck cards',
                                 value: _hideBranchAndYear,
-                                onChanged: (val) =>
-                                    setState(() => _hideBranchAndYear = val),
+                                onChanged: (val) => setState(() {
+                                  _hasLocalEdits = true;
+                                  _hideBranchAndYear = val;
+                                }),
                               ),
                               Divider(
                                 height: 1,
@@ -163,9 +181,10 @@ class _PrivacyAnonymityScreenState
                                 subtitle:
                                     'Mask your handle on Guess Who confessions',
                                 value: _anonymousConfessionMode,
-                                onChanged: (val) => setState(
-                                  () => _anonymousConfessionMode = val,
-                                ),
+                                onChanged: (val) => setState(() {
+                                  _hasLocalEdits = true;
+                                  _anonymousConfessionMode = val;
+                                }),
                               ),
                             ],
                           ),

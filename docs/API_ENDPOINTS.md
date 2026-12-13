@@ -92,7 +92,7 @@ Used by **NewPostScreen** (up to 4 photos, or 45s scrambled whisper audio), **Ca
 | Method & Path | Purpose | Request / Query | Response |
 | :--- | :--- | :--- | :--- |
 | `GET /feed` | Fetch paginated feed stream filtered by tab | `?filter=hot\|fresh\|top\|confessions\|movies\|whisper&cursor=...&limit=20` | `{ "trending_headline": "...", "items": [FeedPost], "next_cursor": "..." }` |
-| `POST /posts` | Publish post from `NewPostScreen` (`standard`, `whisperAudio`, optional `autoPurge`, `poll`, `image_urls`, `is_anon`, `audience`) | `{ "title": "...", "body": "...", "kind": "standard" \| "whisperAudio" \| "autoPurge", "audience": "campus" \| "friends" \| "hostel_18k", "is_anon": false, "location_label": "1.8K Hostel", "tags": ["#Campus"], "image_media_ids": ["med_1"], "audio_media_id": "aud_99", "voice_mask": "deepShadow", "poll": { "options": ["Opt 1", "Opt 2"], "duration_hours": 24 }, "expires_in_hours": 4 }` | `201 Created`: `FeedPost` |
+| `POST /posts` | Publish post from `NewPostScreen` (`standard`, `whisperAudio`, `poll`, `image_urls`, `is_anon`, `audience`) | `{ "title": "...", "body": "...", "kind": "standard" \| "whisperAudio", "audience": "campus" \| "friends" \| "hostel_18k", "is_anon": false, "location_label": "1.8K Hostel", "tags": ["#Campus"], "image_media_ids": ["med_1"], "audio_media_id": "aud_99", "voice_mask": "deepShadow", "poll": { "options": ["Opt 1", "Opt 2"], "duration_hours": 24 } }` | `201 Created`: `FeedPost` |
 | `POST /posts/{postId}/vote` | Upvote, downvote, or clear vote (`FeedNotifier.toggleVote` & `ThreadDirectoryNotifier.toggleThreadVote`) | `{ "direction": "up" \| "down" \| "none" }` | `{ "post_id": "...", "score": 143, "user_vote": "up" }` |
 | `POST /posts/{postId}/bookmark` | Bookmark/archive a post or thread | Path: `postId` | `{ "is_bookmarked": true }` |
 | `DELETE /posts/{postId}/bookmark` | Remove bookmark | Path: `postId` | `{ "is_bookmarked": false }` |
@@ -175,7 +175,7 @@ Used by **NewPostScreen** (up to 4 photos, or 45s scrambled whisper audio), **Ca
 
 | Method & Path | Purpose | Request / Query | Response |
 | :--- | :--- | :--- | :--- |
-| `GET /chats` | List active 1-on-1 conversations (`all`, `mutualReveals`, `expiring`) | `?filter=all\|mutualReveals\|expiring&cursor=...` | `{ "items": [ChatConversation], "next_cursor": "..." }` |
+| `GET /chats` | List active 1-on-1 conversations (`all`, `mutualReveals`) | `?filter=all\|mutualReveals&cursor=...` | `{ "items": [ChatConversation], "next_cursor": "..." }` |
 | `GET /chats/{chatId}` | Fetch conversation metadata & reveal state | Path: `chatId` | `ChatConversation` (with `revealed_identity: { real_name, branch } \| null`) |
 | `GET /chats/{chatId}/messages` | Paginated message history | `?cursor=...&limit=50` | `{ "items": [ChatMessage], "next_cursor": "..." }` |
 | `POST /chats/{chatId}/messages` | Send text, reply, or uploaded media/voice message | `{ "text": "...", "reply_to_message_id": "m_1" \| null, "media_id": "med_1" \| null, "audio_media_id": "aud_1" \| null }` | `201 Created`: `ChatMessage` |

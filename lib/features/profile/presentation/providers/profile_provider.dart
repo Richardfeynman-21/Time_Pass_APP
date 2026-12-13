@@ -145,7 +145,11 @@ class ProfileNotifier extends Notifier<UserProfileState> {
     required List<String> chips,
     required bool showInConnect,
   }) async {
+    final trimmedPrompt = promptLabel.trim();
     final trimmedAnswer = promptAnswer.trim();
+    if (trimmedPrompt.isEmpty) {
+      return 'Please choose or enter a lead prompt.';
+    }
     if (trimmedAnswer.isEmpty) {
       return 'Please enter your prompt answer.';
     }
@@ -161,7 +165,7 @@ class ProfileNotifier extends Notifier<UserProfileState> {
         '/users/me/deck',
         data: <String, dynamic>{
           'active_deck_id': activeDeckId,
-          'lead_prompt_label': promptLabel,
+          'lead_prompt_label': trimmedPrompt,
           'lead_prompt_answer': trimmedAnswer,
           'vibe_chips': chips,
           'show_deck_in_connect': showInConnect,
@@ -171,7 +175,7 @@ class ProfileNotifier extends Notifier<UserProfileState> {
           ? UserProfileState.fromJson(json)
           : state.copyWith(
               activeDeckId: activeDeckId,
-              leadPromptLabel: promptLabel,
+              leadPromptLabel: trimmedPrompt,
               leadPromptAnswer: trimmedAnswer,
               vibeChips: chips,
               showDeckInConnect: showInConnect,

@@ -210,8 +210,7 @@ class _ConversationTileState extends State<ConversationTile>
                                   semanticLabel:
                                       '${conversation.handle} avatar',
                                 ),
-                                if (conversation.isVerified ||
-                                    !conversation.isExpiring)
+                                if (conversation.isVerified)
                                   Positioned(
                                     right: 0,
                                     bottom: 0,

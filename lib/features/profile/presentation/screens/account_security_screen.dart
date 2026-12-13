@@ -12,6 +12,7 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../../auth/domain/models/auth_models.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../domain/models/profile_models.dart';
 import '../providers/profile_provider.dart';
 import '../widgets/profile_header.dart';
 import '../widgets/profile_shared_widgets.dart';
@@ -29,6 +30,7 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
   late final TextEditingController _handleController;
   late final TextEditingController _currentPasswordController;
   late final TextEditingController _newPasswordController;
+  bool _hasEditedHandle = false;
 
   @override
   void initState() {
@@ -105,6 +107,12 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<UserProfileState>(profileProvider, (previous, next) {
+      if (!_hasEditedHandle && previous?.handle != next.handle) {
+        _handleController.text = next.formattedHandle;
+      }
+    });
+
     final profile = ref.watch(profileProvider);
     final session = ref.watch(sessionProvider);
     final isAlumni = session.verifiedProfile?.mode == AuthPortalMode.alumni;
@@ -245,6 +253,7 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
                               TextField(
                                 controller: _handleController,
                                 maxLength: AuthNotifier.maxHandleLength,
+                                onChanged: (_) => _hasEditedHandle = true,
                                 inputFormatters: <TextInputFormatter>[
                                   FilteringTextInputFormatter.allow(
                                     RegExp(r'[@a-zA-Z0-9_]'),
@@ -306,6 +315,9 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
                               ),
                               const SizedBox(height: AppSpacing.xs),
                               TextFormField(
+                                key: ValueKey<String>(
+                                  'locked_email_${profile.lockedEmail}',
+                                ),
                                 initialValue: profile.lockedEmail,
                                 enabled: false,
                                 readOnly: true,

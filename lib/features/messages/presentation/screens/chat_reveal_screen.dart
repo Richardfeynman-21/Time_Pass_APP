@@ -986,7 +986,7 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
                             ),
                             const SizedBox(height: AppSpacing.xs),
                             Text(
-                              'This conversation may have expired or been closed.',
+                              'This conversation may have been deleted or closed.',
                               style: TextStyle(
                                 fontSize: 14,
                                 color: mutedColor,

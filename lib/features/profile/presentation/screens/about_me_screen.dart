@@ -32,6 +32,8 @@ class _AboutMeScreenState extends ConsumerState<AboutMeScreen> {
   late String _gender;
   late List<String> _interests;
   late RelationshipPreference _relationshipPreference;
+  late final TextEditingController _customInterestController;
+  bool _hasLocalEdits = false;
 
   @override
   void initState() {
@@ -40,21 +42,51 @@ class _AboutMeScreenState extends ConsumerState<AboutMeScreen> {
     _gender = state.gender;
     _interests = List<String>.from(state.interests);
     _relationshipPreference = state.relationshipPreference;
+    _customInterestController = TextEditingController();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(ref.read(deckPresetsProvider.notifier).loadPresets());
     });
   }
 
+  @override
+  void dispose() {
+    _customInterestController.dispose();
+    super.dispose();
+  }
+
   void _toggleInterest(String interest) {
     setState(() {
+      _hasLocalEdits = true;
       if (_interests.contains(interest)) {
         if (_interests.length > 1) {
           _interests.remove(interest);
+        } else {
+          showStitchToast(context, 'Keep at least 1 interest');
         }
       } else if (_interests.length < 6) {
         _interests.add(interest);
+      } else {
+        showStitchToast(context, 'You can pick up to 6 interests');
       }
+    });
+  }
+
+  void _addCustomInterest() {
+    final raw = _customInterestController.text.trim();
+    if (raw.isEmpty) return;
+    if (_interests.any((c) => c.toLowerCase() == raw.toLowerCase())) {
+      _customInterestController.clear();
+      return;
+    }
+    if (_interests.length >= 6) {
+      showStitchToast(context, 'You can pick up to 6 interests');
+      return;
+    }
+    setState(() {
+      _hasLocalEdits = true;
+      _interests.add(raw);
+      _customInterestController.clear();
     });
   }
 
@@ -74,17 +106,30 @@ class _AboutMeScreenState extends ConsumerState<AboutMeScreen> {
       );
       return;
     }
+    _hasLocalEdits = false;
     showStitchToast(context, 'About me saved', icon: Icons.check_circle);
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<UserProfileState>(profileProvider, (previous, next) {
+      if (!_hasLocalEdits && previous != next) {
+        setState(() {
+          _gender = next.gender;
+          _interests = List<String>.from(next.interests);
+          _relationshipPreference = next.relationshipPreference;
+        });
+      }
+    });
+
     final colors = context.trashlyColors;
     final textTheme = Theme.of(context).textTheme;
     final presetsBundle = ref.watch(deckPresetsProvider);
-    final interestPool = presetsBundle.interestPool.isNotEmpty
-        ? presetsBundle.interestPool
-        : _interests;
+    final interestPool = <String>[
+      ...presetsBundle.interestPool,
+      for (final item in _interests)
+        if (!presetsBundle.interestPool.contains(item)) item,
+    ];
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
@@ -125,9 +170,10 @@ class _AboutMeScreenState extends ConsumerState<AboutMeScreen> {
                                   isSelected: _gender == _kGenderOptions[i],
                                   onTap: () {
                                     unawaited(HapticFeedback.selectionClick());
-                                    setState(
-                                      () => _gender = _kGenderOptions[i],
-                                    );
+                                    setState(() {
+                                      _hasLocalEdits = true;
+                                      _gender = _kGenderOptions[i];
+                                    });
                                   },
                                 ),
                               ),
@@ -167,19 +213,72 @@ class _AboutMeScreenState extends ConsumerState<AboutMeScreen> {
                                 ],
                               ),
                               const SizedBox(height: AppSpacing.md),
-                              Wrap(
-                                spacing: AppSpacing.xs,
-                                runSpacing: 0,
-                                children: interestPool
-                                    .map(
-                                      (interest) => ProfileSelectableChip(
-                                        label: interest,
-                                        isSelected:
-                                            _interests.contains(interest),
-                                        onTap: () => _toggleInterest(interest),
+                              if (interestPool.isNotEmpty)
+                                Wrap(
+                                  spacing: AppSpacing.xs,
+                                  runSpacing: 0,
+                                  children: interestPool
+                                      .map(
+                                        (interest) => ProfileSelectableChip(
+                                          label: interest,
+                                          isSelected:
+                                              _interests.contains(interest),
+                                          onTap: () => _toggleInterest(interest),
+                                        ),
+                                      )
+                                      .toList(growable: false),
+                                ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Row(
+                                children: <Widget>[
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _customInterestController,
+                                      maxLength: 24,
+                                      textInputAction: TextInputAction.done,
+                                      onSubmitted: (_) => _addCustomInterest(),
+                                      style: textTheme.bodySmall?.copyWith(
+                                        color: colors.inkPrimary,
                                       ),
-                                    )
-                                    .toList(growable: false),
+                                      decoration: InputDecoration(
+                                        hintText: 'Add a custom interest...',
+                                        isDense: true,
+                                        filled: true,
+                                        fillColor:
+                                            ProfileStyleTokens.subtleSurface(
+                                          context,
+                                        ),
+                                        counterText: '',
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                          horizontal: AppSpacing.md,
+                                          vertical: AppSpacing.sm,
+                                        ),
+                                        enabledBorder: OutlineInputBorder(
+                                          borderRadius: AppRadius.mdAll,
+                                          borderSide: BorderSide(
+                                            color: colors.border,
+                                            width: 1,
+                                          ),
+                                        ),
+                                        focusedBorder: OutlineInputBorder(
+                                          borderRadius: AppRadius.mdAll,
+                                          borderSide: BorderSide(
+                                            color: ProfileStyleTokens.accentSolid(
+                                              context,
+                                            ),
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.xs),
+                                  TextButton(
+                                    onPressed: _addCustomInterest,
+                                    child: const Text('Add'),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
@@ -205,10 +304,11 @@ class _AboutMeScreenState extends ConsumerState<AboutMeScreen> {
                                   title: RelationshipPreference.values[i].label,
                                   isSelected: _relationshipPreference ==
                                       RelationshipPreference.values[i],
-                                  onTap: () => setState(
-                                    () => _relationshipPreference =
-                                        RelationshipPreference.values[i],
-                                  ),
+                                  onTap: () => setState(() {
+                                    _hasLocalEdits = true;
+                                    _relationshipPreference =
+                                        RelationshipPreference.values[i];
+                                  }),
                                 ),
                                 if (i <
                                     RelationshipPreference.values.length - 1)

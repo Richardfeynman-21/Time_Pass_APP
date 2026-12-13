@@ -28,59 +28,76 @@ class ProfileAvatarHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.trashlyColors;
     final accent = ProfileStyleTokens.accentSolid(context);
+    final displayEmoji = emoji.trim().isEmpty ? '☕' : emoji.trim();
 
-    return Semantics(
-      button: true,
-      label: 'Edit profile photo for $handle',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () {
-            unawaited(HapticFeedback.selectionClick());
-            onTapEdit();
-          },
-          customBorder: const CircleBorder(),
-          child: SizedBox(
-            width: 100,
-            height: 100,
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
-              children: <Widget>[
-                Container(
-                  width: 96,
-                  height: 96,
-                  decoration: BoxDecoration(
-                    color: ProfileStyleTokens.subtleSurface(context),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: colors.border, width: 2),
-                  ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+      child: Semantics(
+        button: true,
+        label: 'Edit profile photo for $handle',
+        child: Material(
+          color: Colors.transparent,
+          shape: const CircleBorder(),
+          child: InkWell(
+            onTap: () {
+              unawaited(HapticFeedback.selectionClick());
+              onTapEdit();
+            },
+            customBorder: const CircleBorder(),
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.xs),
+              child: SizedBox(
+                width: 96,
+                height: 96,
+                child: Stack(
+                  clipBehavior: Clip.none,
                   alignment: Alignment.center,
-                  child: Text(
-                    emoji,
-                    style: const TextStyle(fontSize: 40),
-                  ),
-                ),
-                Positioned(
-                  bottom: 0,
-                  right: 0,
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: accent,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: colors.canvas, width: 2),
+                  children: <Widget>[
+                    Container(
+                      width: 96,
+                      height: 96,
+                      decoration: BoxDecoration(
+                        color: ProfileStyleTokens.subtleSurface(context),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: colors.border, width: 2),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        displayEmoji,
+                        textAlign: TextAlign.center,
+                        strutStyle: const StrutStyle(
+                          fontSize: 40,
+                          height: 1.0,
+                          forceStrutHeight: true,
+                        ),
+                        style: const TextStyle(
+                          fontSize: 40,
+                          height: 1.0,
+                        ),
+                      ),
                     ),
-                    alignment: Alignment.center,
-                    child: const Icon(
-                      Icons.photo_camera,
-                      size: 16,
-                      color: AppColors.darkInkPrimary,
+                    Positioned(
+                      bottom: 0,
+                      right: 0,
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: accent,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: colors.canvas, width: 2),
+                        ),
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.photo_camera,
+                          size: 16,
+                          color: AppColors.darkInkPrimary,
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -308,21 +325,80 @@ class ProfileDeckPreviewCard extends StatelessWidget {
                 ),
                 Padding(
                   padding: const EdgeInsets.only(bottom: 14),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: subtle,
+                  child: Material(
+                    color: subtle,
+                    borderRadius: AppRadius.inputAll,
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: onChangeDeck,
                       borderRadius: AppRadius.inputAll,
-                      border: Border.all(color: colors.border, width: 1),
-                    ),
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        Row(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: AppRadius.inputAll,
+                          border: Border.all(color: colors.border, width: 1),
+                        ),
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: <Widget>[
+                            Row(
+                              children: <Widget>[
+                                Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: colors.cardSurface,
+                                    borderRadius: AppRadius.mdAll,
+                                    border: Border.all(
+                                      color: colors.border,
+                                      width: 1,
+                                    ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    preset.emoji,
+                                    style: const TextStyle(fontSize: 18),
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Text(
+                                        preset.title.isEmpty
+                                            ? (profile.activeDeckId.isEmpty
+                                                ? 'No deck selected yet'
+                                                : 'Custom Deck')
+                                            : preset.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.bodyMedium?.copyWith(
+                                          color: colors.inkPrimary,
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 13.5,
+                                        ),
+                                      ),
+                                      Text(
+                                        profile.vibeChips.isEmpty
+                                            ? 'Campus Connect card'
+                                            : '${profile.vibeChips.length} vibe${profile.vibeChips.length == 1 ? '' : 's'} · Campus Connect',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.labelSmall?.copyWith(
+                                          color: colors.inkMuted,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Icon(Icons.style, size: 18, color: accentFg),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
                             Container(
-                              width: 36,
-                              height: 36,
                               decoration: BoxDecoration(
                                 color: colors.cardSurface,
                                 borderRadius: AppRadius.mdAll,
@@ -331,102 +407,72 @@ class ProfileDeckPreviewCard extends StatelessWidget {
                                   width: 1,
                                 ),
                               ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                preset.emoji,
-                                style: const TextStyle(fontSize: 18),
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.xs),
-                            Expanded(
+                              padding: const EdgeInsets.all(AppSpacing.sm),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: <Widget>[
                                   Text(
-                                    preset.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: textTheme.bodyMedium?.copyWith(
-                                      color: colors.inkPrimary,
+                                    (profile.leadPromptLabel.trim().isEmpty
+                                            ? 'Lead prompt'
+                                            : profile.leadPromptLabel)
+                                        .toUpperCase(),
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: accentFg,
                                       fontWeight: FontWeight.w600,
-                                      fontSize: 13.5,
+                                      letterSpacing: 0.6,
                                     ),
                                   ),
+                                  const SizedBox(height: AppSpacing.xxs),
                                   Text(
-                                    '3 prompts · Campus Connect',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: textTheme.labelSmall?.copyWith(
-                                      color: colors.inkMuted,
-                                      fontWeight: FontWeight.w500,
+                                    profile.leadPromptAnswer.trim().isEmpty
+                                        ? 'Tap Edit my deck below to customize your Campus Connect card.'
+                                        : profile.leadPromptAnswer,
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: profile.leadPromptAnswer
+                                              .trim()
+                                              .isEmpty
+                                          ? colors.inkMuted
+                                          : colors.inkPrimary,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                            Icon(Icons.style, size: 18, color: accentFg),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        Container(
-                          decoration: BoxDecoration(
-                            color: colors.cardSurface,
-                            borderRadius: AppRadius.mdAll,
-                            border: Border.all(color: colors.border, width: 1),
-                          ),
-                          padding: const EdgeInsets.all(AppSpacing.sm),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(
-                                profile.leadPromptLabel.toUpperCase(),
-                                style: textTheme.labelSmall?.copyWith(
-                                  color: accentFg,
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: 0.6,
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.xxs),
-                              Text(
-                                profile.leadPromptAnswer,
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: colors.inkPrimary,
-                                ),
+                            if (profile.vibeChips.isNotEmpty) ...<Widget>[
+                              const SizedBox(height: AppSpacing.sm),
+                              Wrap(
+                                spacing: AppSpacing.xs,
+                                runSpacing: AppSpacing.xs,
+                                children: profile.vibeChips
+                                    .map(
+                                      (chip) => Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: AppSpacing.xs,
+                                          vertical: AppSpacing.xxs,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: colors.cardSurface,
+                                          borderRadius: AppRadius.fullAll,
+                                          border: Border.all(
+                                            color: colors.border,
+                                            width: 1,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          chip,
+                                          style: textTheme.labelSmall?.copyWith(
+                                            color: colors.inkMuted,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                    .toList(growable: false),
                               ),
                             ],
-                          ),
+                          ],
                         ),
-                        const SizedBox(height: AppSpacing.sm),
-                        Wrap(
-                          spacing: AppSpacing.xs,
-                          runSpacing: AppSpacing.xs,
-                          children: profile.vibeChips
-                              .map(
-                                (chip) => Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: AppSpacing.xs,
-                                    vertical: AppSpacing.xxs,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: colors.cardSurface,
-                                    borderRadius: AppRadius.fullAll,
-                                    border: Border.all(
-                                      color: colors.border,
-                                      width: 1,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    chip,
-                                    style: textTheme.labelSmall?.copyWith(
-                                      color: colors.inkMuted,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                              )
-                              .toList(growable: false),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -435,8 +481,8 @@ class ProfileDeckPreviewCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.md),
           ProfileCtaButton(
-            label: 'Change deck',
-            icon: Icons.swap_horiz,
+            label: 'Edit my deck',
+            icon: Icons.edit_outlined,
             backgroundColor: colors.inkPrimary,
             foregroundColor: colors.canvas,
             onPressed: onChangeDeck,
