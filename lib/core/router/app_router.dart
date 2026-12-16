@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/auth/presentation/screens/campus_tour_screen.dart';
 import '../../features/auth/presentation/screens/identity_setup_screen.dart';
 import '../../features/auth/presentation/screens/sign_in_screen.dart';
 import '../../features/campus/presentation/screens/official_campus_hub_screen.dart';
@@ -42,10 +43,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     sessionProvider.select((s) => s.status),
     (_, _) => refreshNotifier.value++,
   );
+  ref.listen<bool>(
+    sessionProvider.select((s) => s.showFirstTimeTour),
+    (_, _) => refreshNotifier.value++,
+  );
 
-  final initialStatus = ref.read(sessionProvider).status;
-  final initialLocation = switch (initialStatus) {
-    SessionStatus.authenticated => AppRoutes.feed,
+  final initialSession = ref.read(sessionProvider);
+  final initialLocation = switch (initialSession.status) {
+    SessionStatus.authenticated => initialSession.showFirstTimeTour
+        ? AppRoutes.onboardingTour
+        : AppRoutes.feed,
     SessionStatus.onboarding => AppRoutes.onboardingIdentity,
     SessionStatus.unauthenticated || SessionStatus.unknown => AppRoutes.signIn,
   };
@@ -54,7 +61,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     initialLocation: initialLocation,
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
-      final status = ref.read(sessionProvider).status;
+      final session = ref.read(sessionProvider);
+      final status = session.status;
       if (status == SessionStatus.unknown) {
         return null;
       }
@@ -64,6 +72,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           loc == '/auth/callback' ||
           loc == '/';
       final isOnboarding = loc == AppRoutes.onboardingIdentity;
+      final isTour = loc == AppRoutes.onboardingTour;
 
       if (status == SessionStatus.unauthenticated) {
         return isAuthRoute ? null : AppRoutes.signIn;
@@ -73,8 +82,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ? null
             : AppRoutes.onboardingIdentity;
       }
+      if (status == SessionStatus.authenticated && session.showFirstTimeTour) {
+        return isTour ? null : AppRoutes.onboardingTour;
+      }
       if (status == SessionStatus.authenticated &&
-          (isAuthRoute || isOnboarding)) {
+          (isAuthRoute || isOnboarding || isTour)) {
         return AppRoutes.feed;
       }
       return null;
@@ -165,6 +177,13 @@ GoRouter createAppRouter({
         pageBuilder: (context, state) => _buildTransitionPage(
           state: state,
           child: const IdentitySetupScreen(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.onboardingTour,
+        pageBuilder: (context, state) => _buildTransitionPage(
+          state: state,
+          child: const CampusTourScreen(),
         ),
       ),
       GoRoute(

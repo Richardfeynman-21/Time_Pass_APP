@@ -15,6 +15,7 @@ import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_chrome_visibility.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../../auth/domain/models/auth_models.dart';
+import '../../../auth/presentation/screens/campus_tour_screen.dart';
 import '../../domain/models/my_activity_models.dart';
 import '../../domain/models/profile_models.dart';
 import '../providers/profile_provider.dart';
@@ -592,6 +593,32 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                               onTap: () => unawaited(
                                 showAppearanceSheet(context, ref),
                               ),
+                            ),
+                            ProfileSettingsTile(
+                              icon: Icons.explore_outlined,
+                              title: 'Campus guide',
+                              subtitle:
+                                  'Quick tour of what is where and what options mean',
+                              onTap: () {
+                                ref
+                                    .read(sessionProvider.notifier)
+                                    .startAppTour();
+                                final router = GoRouter.maybeOf(context);
+                                if (router != null) {
+                                  router.go(AppRoutes.onboardingTour);
+                                } else {
+                                  unawaited(
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) =>
+                                            const CampusTourScreen(
+                                          isReplay: true,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
                             ),
                             ProfileSettingsTile(
                               icon: Icons.help_outline,

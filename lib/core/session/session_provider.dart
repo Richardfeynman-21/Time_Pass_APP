@@ -35,6 +35,7 @@ class SessionState {
     this.unreadConnectCount = 0,
     this.activeChatId,
     this.isBootstrapping = false,
+    this.showFirstTimeTour = false,
   });
 
   factory SessionState.fromSeedJson({
@@ -61,6 +62,7 @@ class SessionState {
   final int unreadConnectCount;
   final String? activeChatId;
   final bool isBootstrapping;
+  final bool showFirstTimeTour;
 
   bool get isAuthenticated => status == SessionStatus.authenticated;
 
@@ -90,6 +92,7 @@ class SessionState {
     String? activeChatId,
     bool clearActiveChatId = false,
     bool? isBootstrapping,
+    bool? showFirstTimeTour,
   }) {
     return SessionState(
       status: status ?? this.status,
@@ -101,6 +104,7 @@ class SessionState {
       activeChatId:
           clearActiveChatId ? null : (activeChatId ?? this.activeChatId),
       isBootstrapping: isBootstrapping ?? this.isBootstrapping,
+      showFirstTimeTour: showFirstTimeTour ?? this.showFirstTimeTour,
     );
   }
 }
@@ -108,6 +112,7 @@ class SessionState {
 /// Manages session bootstrap, token lifecycle, WebSocket connection, and FCM registration.
 class SessionNotifier extends Notifier<SessionState> {
   static const String _cachedUserKey = 'trashly_cached_user_v1';
+  static const String _tourSeenPrefix = 'trashly_tour_seen_v1_';
   Future<void>? _bootstrapFuture;
   Future<void>? _logoutFuture;
   Future<void>? _clearSessionFuture;
@@ -263,18 +268,41 @@ class SessionNotifier extends Notifier<SessionState> {
     }
   }
 
-  /// Called after `POST /users/onboarding` succeeds.
+  String _tourKey(String handle) {
+    final normalized = handle.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
+    return '$_tourSeenPrefix${normalized.isEmpty ? 'default' : normalized}';
+  }
+
+  /// Called after `POST /users/onboarding` succeeds for a newly created account.
   Future<void> completeOnboarding(UserProfileState user) async {
+    final prefs = ref.read(sharedPreferencesProvider);
+    final hasSeenTour = prefs?.getBool(_tourKey(user.handle)) ?? false;
     state = state.copyWith(
       status: SessionStatus.authenticated,
       user: user,
       isBootstrapping: false,
+      showFirstTimeTour: !hasSeenTour,
     );
     await _cacheUser(user);
     unawaited(ref.read(realtimeServiceProvider).connect());
     unawaited(
       ref.read(pushNotificationServiceProvider).requestPermissionAndRegisterToken(),
     );
+  }
+
+  /// Opens the interactive Campus Guide walkthrough.
+  void startAppTour() {
+    state = state.copyWith(showFirstTimeTour: true);
+  }
+
+  /// Marks the Campus Guide walkthrough completed for the current account.
+  Future<void> completeAppTour() async {
+    final handle = state.user.handle;
+    state = state.copyWith(showFirstTimeTour: false);
+    final prefs = ref.read(sharedPreferencesProvider);
+    if (prefs != null) {
+      await prefs.setBool(_tourKey(handle), true);
+    }
   }
 
   /// Updates the cached [UserProfileState] across the app after profile edits.

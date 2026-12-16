@@ -7,6 +7,7 @@ import 'package:trashly/core/router/app_routes.dart';
 import 'package:trashly/core/theme/app_colors.dart';
 import 'package:trashly/core/theme/theme_provider.dart';
 import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
+import 'package:trashly/features/auth/presentation/screens/campus_tour_screen.dart';
 import 'package:trashly/features/auth/presentation/screens/identity_setup_screen.dart';
 import 'package:trashly/features/auth/presentation/screens/sign_in_screen.dart';
 import 'package:trashly/features/campus/presentation/screens/official_campus_hub_screen.dart';
@@ -37,6 +38,7 @@ void main() {
     test('defines exact routes and builds parameterized paths', () {
       expect(AppRoutes.signIn, '/sign-in');
       expect(AppRoutes.onboardingIdentity, '/onboarding/identity');
+      expect(AppRoutes.onboardingTour, '/onboarding/tour');
       expect(AppRoutes.feed, '/feed');
       expect(AppRoutes.feedSearch, '/feed/search');
       expect(AppRoutes.createPost, '/create-post');
@@ -70,6 +72,7 @@ void main() {
     final routeCases = <(String path, Type expectedScreen)>[
       (AppRoutes.signIn, SignInScreen),
       (AppRoutes.onboardingIdentity, IdentitySetupScreen),
+      (AppRoutes.onboardingTour, CampusTourScreen),
       (AppRoutes.feed, CampusFeedScreen),
       (AppRoutes.feedSearch, FeedSearchScreen),
       (AppRoutes.createPost, NewPostScreen),
