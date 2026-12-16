@@ -218,9 +218,6 @@ class ApiGoogleOAuthService implements GoogleOAuthService {
           if (profileJson['gender_label'] == null &&
               gender?['formatted_value'] != null)
             'gender_label': gender!['formatted_value'],
-          if (profileJson['granted_scopes'] == null &&
-              payload['granted_scopes'] != null)
-            'granted_scopes': payload['granted_scopes'],
         },
       );
 
@@ -325,7 +322,6 @@ class DemoGoogleOAuthService implements GoogleOAuthService {
         email: demoBackend.verifiedProfileJson['email'] as String? ??
             'student26@student.nitw.ac.in',
         isNitwStudent: true,
-        grantedScopes: const <String>['openid', 'email', 'profile'],
       ),
       user: demoBackend.onboarded
           ? UserProfileState.fromJson(demoBackend.userJson)

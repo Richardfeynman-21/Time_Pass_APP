@@ -8,9 +8,15 @@ import '../../../messages/domain/models/messages_models.dart';
 import '../../../messages/presentation/providers/messages_provider.dart';
 import '../../domain/models/connect_models.dart';
 
-/// Manages Campus Connect deck filtering, swipes, waves, and deck resets via `/connect/*`.
+/// Manages Campus Connect deck filtering, swipes, incoming requests, and deck resets via `/connect/*`.
 class ConnectNotifier extends Notifier<ConnectState> {
   bool _hasAttemptedLoad = false;
+  int _deckLoadSeq = 0;
+  ConnectAudienceFilter? _inFlightDeckFilter;
+  Future<void>? _loadRequestsFuture;
+  final Set<String> _inFlightRequestIds = <String>{};
+  final Set<String> _inFlightProfileIds = <String>{};
+  bool _isResettingDeck = false;
 
   @override
   ConnectState build() => const ConnectState();
@@ -21,8 +27,14 @@ class ConnectNotifier extends Notifier<ConnectState> {
     await loadDeck();
   }
 
-  /// Fetches `GET /connect/deck` and `GET /connect/pulse`.
+  /// Fetches `GET /connect/deck`, `GET /connect/pulse`, and `GET /connect/requests`.
   Future<void> loadDeck() async {
+    final targetFilter = state.selectedFilter;
+    if (state.isLoading && _inFlightDeckFilter == targetFilter) return;
+
+    _hasAttemptedLoad = true;
+    _inFlightDeckFilter = targetFilter;
+    final seq = ++_deckLoadSeq;
     state = state.copyWith(isLoading: true, clearErrorMessage: true);
     final api = ref.read(apiClientProvider);
 
@@ -32,16 +44,20 @@ class ConnectNotifier extends Notifier<ConnectState> {
         api.getJson(
           '/connect/deck',
           queryParameters: <String, dynamic>{
-            'filter': state.selectedFilter.name,
+            'filter': targetFilter.name,
             'limit': 20,
           },
         ),
         api.getJson('/connect/pulse'),
+        api.getJson('/connect/requests').catchError(
+              (_) => const <String, dynamic>{'requests': <dynamic>[]},
+            ),
       ]);
-      if (!ref.mounted) return;
+      if (!ref.mounted || seq != _deckLoadSeq) return;
 
       final deckJson = results[0];
       final pulseJson = results[1];
+      final requestsJson = results[2];
 
       final rawProfiles =
           deckJson['profiles'] as List<dynamic>? ?? const <dynamic>[];
@@ -49,14 +65,17 @@ class ConnectNotifier extends Notifier<ConnectState> {
           .whereType<Map<String, dynamic>>()
           .map(ConnectProfile.fromJson)
           .toList(growable: false);
-      final wavedIds =
-          (deckJson['waved_ids'] as List<dynamic>? ?? const <dynamic>[])
-              .map((e) => e.toString())
-              .toSet();
+      final rawRequests =
+          requestsJson['requests'] as List<dynamic>? ?? const <dynamic>[];
+      final requests = rawRequests
+          .whereType<Map<String, dynamic>>()
+          .map(ConnectRequestItem.fromJson)
+          .where((r) => r.id.isNotEmpty)
+          .toList(growable: false);
 
       state = state.copyWith(
         profiles: profiles,
-        wavedIds: wavedIds,
+        requests: requests,
         passedIds: const <String>{},
         likedIds: const <String>{},
         matchesTonight: (pulseJson['matches_tonight'] as num?)?.toInt() ?? 0,
@@ -65,12 +84,162 @@ class ConnectNotifier extends Notifier<ConnectState> {
         clearErrorMessage: true,
       );
     } on ApiException catch (error) {
+      if (!ref.mounted || seq != _deckLoadSeq) return;
       state = state.copyWith(isLoading: false, errorMessage: error.message);
     } catch (_) {
+      if (!ref.mounted || seq != _deckLoadSeq) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: 'Could not load Campus Connect deck.',
       );
+    } finally {
+      if (seq == _deckLoadSeq) {
+        _inFlightDeckFilter = null;
+      }
+    }
+  }
+
+  /// Fetches incoming like requests via `GET /connect/requests`.
+  Future<void> loadRequests() {
+    final inFlight = _loadRequestsFuture;
+    if (inFlight != null) return inFlight;
+
+    final future = _performLoadRequests();
+    _loadRequestsFuture = future;
+    future.whenComplete(() {
+      if (identical(_loadRequestsFuture, future)) {
+        _loadRequestsFuture = null;
+      }
+    });
+    return future;
+  }
+
+  Future<void> _performLoadRequests() async {
+    state = state.copyWith(isRequestsLoading: true, clearErrorMessage: true);
+    try {
+      final json = await ref.read(apiClientProvider).getJson('/connect/requests');
+      if (!ref.mounted) return;
+      final rawRequests =
+          json['requests'] as List<dynamic>? ?? const <dynamic>[];
+      final requests = rawRequests
+          .whereType<Map<String, dynamic>>()
+          .map(ConnectRequestItem.fromJson)
+          .where((r) => r.id.isNotEmpty)
+          .toList(growable: false);
+      state = state.copyWith(
+        requests: requests,
+        isRequestsLoading: false,
+        clearErrorMessage: true,
+      );
+    } on ApiException catch (error) {
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        isRequestsLoading: false,
+        errorMessage: error.message,
+      );
+    } catch (_) {
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        isRequestsLoading: false,
+        errorMessage: 'Could not load Connect requests.',
+      );
+    }
+  }
+
+  ConnectRequestItem? _findRequest(String requestId) {
+    for (final request in state.requests) {
+      if (request.id == requestId) return request;
+    }
+    return null;
+  }
+
+  /// Accepts an incoming request via `POST /connect/requests/{requestId}/accept`.
+  Future<ConnectLikeResult> acceptRequest(String requestId) async {
+    if (!_inFlightRequestIds.add(requestId)) {
+      return const ConnectLikeResult(profile: null, isMutualMatch: false);
+    }
+    final target = _findRequest(requestId);
+    if (target == null) {
+      _inFlightRequestIds.remove(requestId);
+      return const ConnectLikeResult(profile: null, isMutualMatch: false);
+    }
+
+    final prevRequests = state.requests;
+    state = state.copyWith(
+      requests: prevRequests
+          .where((r) => r.id != requestId)
+          .toList(growable: false),
+      clearLastMatchedHandle: true,
+    );
+
+    try {
+      final response = await ref
+          .read(apiClientProvider)
+          .postJson('/connect/requests/$requestId/accept');
+      if (!ref.mounted) {
+        return ConnectLikeResult(profile: target.profile, isMutualMatch: true);
+      }
+
+      final isMatch = response['is_mutual_match'] as bool? ?? true;
+      final convJson = response['conversation'] as Map<String, dynamic>?;
+      final conversation =
+          convJson != null ? ChatConversation.fromJson(convJson) : null;
+
+      if (isMatch) {
+        state = state.copyWith(
+          lastMatchedHandle: target.profile.handle,
+          matchesTonight: state.matchesTonight + 1,
+        );
+        if (conversation != null) {
+          ref
+              .read(messagesProvider.notifier)
+              .upsertMatchConversation(conversation);
+        }
+      }
+
+      return ConnectLikeResult(
+        profile: target.profile,
+        isMutualMatch: isMatch,
+        conversation: conversation,
+      );
+    } catch (_) {
+      if (ref.mounted) {
+        state = state.copyWith(requests: prevRequests);
+      }
+      return const ConnectLikeResult(profile: null, isMutualMatch: false);
+    } finally {
+      _inFlightRequestIds.remove(requestId);
+    }
+  }
+
+  /// Declines an incoming request via `POST /connect/requests/{requestId}/decline`.
+  Future<ConnectProfile?> declineRequest(String requestId) async {
+    if (!_inFlightRequestIds.add(requestId)) return null;
+    final target = _findRequest(requestId);
+    if (target == null) {
+      _inFlightRequestIds.remove(requestId);
+      return null;
+    }
+
+    final prevRequests = state.requests;
+    state = state.copyWith(
+      requests: prevRequests
+          .where((r) => r.id != requestId)
+          .toList(growable: false),
+    );
+
+    try {
+      await ref
+          .read(apiClientProvider)
+          .postJson('/connect/requests/$requestId/decline');
+      return target.profile;
+    } catch (_) {
+      if (ref.mounted) {
+        state = state.copyWith(requests: prevRequests);
+      }
+      return null;
+    } finally {
+      _inFlightRequestIds.remove(requestId);
     }
   }
 
@@ -88,7 +257,7 @@ class ConnectNotifier extends Notifier<ConnectState> {
   /// Records Pass via `POST /connect/profiles/{profileId}/pass`.
   Future<ConnectProfile?> passActiveProfile() async {
     final active = state.activeProfile;
-    if (active == null) return null;
+    if (active == null || !_inFlightProfileIds.add(active.id)) return null;
 
     final prevPassed = state.passedIds;
     state = state.copyWith(
@@ -102,30 +271,12 @@ class ConnectNotifier extends Notifier<ConnectState> {
           .postJson('/connect/profiles/${active.id}/pass');
       return active;
     } catch (_) {
-      state = state.copyWith(passedIds: prevPassed);
+      if (ref.mounted) {
+        state = state.copyWith(passedIds: prevPassed);
+      }
       return null;
-    }
-  }
-
-  /// Sends a Wave via `POST /connect/profiles/{profileId}/wave`.
-  Future<ConnectProfile?> waveActiveProfile() async {
-    final active = state.activeProfile;
-    if (active == null) return null;
-
-    final prevWaved = state.wavedIds;
-    state = state.copyWith(
-      wavedIds: <String>{...prevWaved, active.id},
-      clearLastMatchedHandle: true,
-    );
-
-    try {
-      await ref
-          .read(apiClientProvider)
-          .postJson('/connect/profiles/${active.id}/wave');
-      return active;
-    } catch (_) {
-      state = state.copyWith(wavedIds: prevWaved);
-      return null;
+    } finally {
+      _inFlightProfileIds.remove(active.id);
     }
   }
 
@@ -133,7 +284,7 @@ class ConnectNotifier extends Notifier<ConnectState> {
   /// Mutual matches are strictly determined by the server response (`is_mutual_match`).
   Future<ConnectLikeResult> likeActiveProfile() async {
     final active = state.activeProfile;
-    if (active == null) {
+    if (active == null || !_inFlightProfileIds.add(active.id)) {
       return const ConnectLikeResult(profile: null, isMutualMatch: false);
     }
 
@@ -147,6 +298,9 @@ class ConnectNotifier extends Notifier<ConnectState> {
       final response = await ref
           .read(apiClientProvider)
           .postJson('/connect/profiles/${active.id}/like');
+      if (!ref.mounted) {
+        return const ConnectLikeResult(profile: null, isMutualMatch: false);
+      }
 
       final isMatch = response['is_mutual_match'] as bool? ?? false;
       final convJson = response['conversation'] as Map<String, dynamic>?;
@@ -168,15 +322,19 @@ class ConnectNotifier extends Notifier<ConnectState> {
         conversation: conversation,
       );
     } catch (_) {
-      state = state.copyWith(likedIds: prevLiked);
+      if (ref.mounted) {
+        state = state.copyWith(likedIds: prevLiked);
+      }
       return const ConnectLikeResult(profile: null, isMutualMatch: false);
+    } finally {
+      _inFlightProfileIds.remove(active.id);
     }
   }
 
   /// Permanently hides the active profile via `POST /connect/profiles/{profileId}/hide`.
   Future<ConnectProfile?> hideActiveProfile() async {
     final active = state.activeProfile;
-    if (active == null) return null;
+    if (active == null || !_inFlightProfileIds.add(active.id)) return null;
 
     final prevHidden = state.hiddenIds;
     state = state.copyWith(
@@ -190,8 +348,12 @@ class ConnectNotifier extends Notifier<ConnectState> {
           .postJson('/connect/profiles/${active.id}/hide');
       return active;
     } catch (_) {
-      state = state.copyWith(hiddenIds: prevHidden);
+      if (ref.mounted) {
+        state = state.copyWith(hiddenIds: prevHidden);
+      }
       return null;
+    } finally {
+      _inFlightProfileIds.remove(active.id);
     }
   }
 
@@ -200,7 +362,7 @@ class ConnectNotifier extends Notifier<ConnectState> {
     String reason = 'inappropriate',
   }) async {
     final active = state.activeProfile;
-    if (active == null) return null;
+    if (active == null || !_inFlightProfileIds.add(active.id)) return null;
 
     final prevReported = state.reportedIds;
     state = state.copyWith(
@@ -215,13 +377,19 @@ class ConnectNotifier extends Notifier<ConnectState> {
       );
       return active;
     } catch (_) {
-      state = state.copyWith(reportedIds: prevReported);
+      if (ref.mounted) {
+        state = state.copyWith(reportedIds: prevReported);
+      }
       return null;
+    } finally {
+      _inFlightProfileIds.remove(active.id);
     }
   }
 
   /// Re-queues previously passed profiles via `POST /connect/deck/reset`.
   Future<void> resetDeck() async {
+    if (_isResettingDeck || state.isLoading) return;
+    _isResettingDeck = true;
     state = state.copyWith(isLoading: true, clearErrorMessage: true);
     try {
       final json = await ref.read(apiClientProvider).postJson('/connect/deck/reset');
@@ -240,12 +408,16 @@ class ConnectNotifier extends Notifier<ConnectState> {
         clearLastMatchedHandle: true,
       );
     } on ApiException catch (error) {
+      if (!ref.mounted) return;
       state = state.copyWith(isLoading: false, errorMessage: error.message);
     } catch (_) {
+      if (!ref.mounted) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: 'Could not reset deck.',
       );
+    } finally {
+      _isResettingDeck = false;
     }
   }
 }

@@ -90,7 +90,7 @@ class LockedIdentityCard extends StatelessWidget {
               builder: (context, constraints) {
                 final scaledFont = MediaQuery.textScalerOf(context).scale(14.0);
                 final stackVertically =
-                    constraints.maxWidth < 260 || scaledFont > 17.5;
+                    constraints.maxWidth < 300 || scaledFont > 16.0;
 
                 final details = Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -133,15 +133,15 @@ class LockedIdentityCard extends StatelessWidget {
                       children: <Widget>[
                         Icon(Icons.lock, size: 13, color: badgeFg),
                         const SizedBox(width: 6),
-                        Text(
-                          resolvedProfile.cohortBadge,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.2,
-                            color: badgeFg,
+                        Flexible(
+                          child: Text(
+                            resolvedProfile.cohortBadge,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.2,
+                              color: badgeFg,
+                            ),
                           ),
                         ),
                       ],
@@ -165,7 +165,15 @@ class LockedIdentityCard extends StatelessWidget {
                   children: <Widget>[
                     Expanded(child: details),
                     const SizedBox(width: AppSpacing.xs),
-                    Flexible(flex: 0, child: lockBadge),
+                    Flexible(
+                      flex: 0,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: constraints.maxWidth * 0.65,
+                        ),
+                        child: lockBadge,
+                      ),
+                    ),
                   ],
                 );
               },
@@ -190,15 +198,6 @@ class LockedIdentityCard extends StatelessWidget {
                 _OAuthDebugRow(
                   label: 'Gender API',
                   value: resolvedProfile.genderDiagnostic!,
-                ),
-              ],
-              if (resolvedProfile.grantedScopes.isNotEmpty) ...<Widget>[
-                const SizedBox(height: AppSpacing.xxs),
-                _OAuthDebugRow(
-                  label: 'Scopes',
-                  value: resolvedProfile.grantedScopes
-                      .map((s) => s.split('/').last)
-                      .join(', '),
                 ),
               ],
               const SizedBox(height: AppSpacing.sm),

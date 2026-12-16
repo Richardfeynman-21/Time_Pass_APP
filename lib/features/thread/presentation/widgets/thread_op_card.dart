@@ -9,12 +9,15 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/trashly_avatar.dart';
 import '../../../../core/widgets/trashly_badge.dart';
-import '../../../../core/widgets/trashly_card.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
+import '../../../../core/widgets/trashly_media_viewer.dart';
+import '../../../../core/widgets/trashly_post_media_preview.dart';
+import '../../../feed/domain/models/feed_models.dart';
 import '../../../feed/presentation/widgets/feed_poll_section.dart';
+import '../../../feed/presentation/widgets/whisper_audio_player.dart';
 import '../../domain/models/thread_models.dart';
 
-/// Original post article card replicating Stitch `02` (Light) & `43` (Dark).
+/// X-style focal original post view for Thread Detail (`/thread/:id`).
 class ThreadOpCard extends StatelessWidget {
   const ThreadOpCard({
     super.key,
@@ -25,6 +28,10 @@ class ThreadOpCard extends StatelessWidget {
     required this.onBookmark,
     this.onMoreOptions,
     this.onVotePoll,
+    this.isAudioPlaying = false,
+    this.audioProgress = 0.0,
+    this.onToggleAudioPlay,
+    this.authorAvatarEmojiOverride,
   });
 
   final ThreadDetail thread;
@@ -34,6 +41,10 @@ class ThreadOpCard extends StatelessWidget {
   final VoidCallback onBookmark;
   final VoidCallback? onMoreOptions;
   final ValueChanged<String>? onVotePoll;
+  final bool isAudioPlaying;
+  final double audioProgress;
+  final VoidCallback? onToggleAudioPlay;
+  final String? authorAvatarEmojiOverride;
 
   @override
   Widget build(BuildContext context) {
@@ -42,202 +53,305 @@ class ThreadOpCard extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final hasImage =
         thread.imageUrl != null && thread.imageUrl!.trim().isNotEmpty;
-
-    final pillBg = isDark
-        ? const Color(0xFF16171A)
-        : AppColors.lightSurfaceContainerLow;
     final avatarBg = isDark
         ? const Color(0xFF222328)
         : AppColors.lightSurfaceContainerHigh;
 
-    return TrashlyCard(
-      borderRadius: AppRadius.card,
-      backgroundColor: colors.cardSurface,
-      borderColor: isDark ? colors.border : AppColors.lightBorderCard,
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          if (thread.isReported || thread.isMuted) ...<Widget>[
-            Wrap(
-              spacing: AppSpacing.xs,
-              runSpacing: AppSpacing.xs,
-              children: <Widget>[
-                if (thread.isReported)
-                  const TrashlyBadge(
-                    label: 'Reported',
-                    tone: TrashlyBadgeTone.warning,
-                    icon: Icons.flag_outlined,
-                  ),
-                if (thread.isMuted)
-                  const TrashlyBadge(
-                    label: 'Muted',
-                    tone: TrashlyBadgeTone.neutral,
-                    icon: Icons.notifications_off_outlined,
-                  ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.sm),
-          ],
+    final metaParts = <String>[
+      if (thread.authorMeta.trim().isNotEmpty) thread.authorMeta.trim(),
+      if (thread.zoneLabel != null && thread.zoneLabel!.trim().isNotEmpty)
+        thread.zoneLabel!.trim(),
+    ];
 
-          // OP Metadata Line
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: <Widget>[
-              TrashlyAvatar(
-                initials: _initialsFromHandle(thread.authorHandle),
-                size: 28,
-                backgroundColor: avatarBg,
-                borderColor: colors.border,
-                semanticLabel: '${thread.authorHandle} avatar',
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              Expanded(
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+    return ColoredBox(
+      color: colors.canvas,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.sm,
+              AppSpacing.sm,
+              0,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                if (thread.isReported || thread.isMuted) ...<Widget>[
+                  Wrap(
+                    spacing: AppSpacing.xs,
+                    runSpacing: AppSpacing.xxs,
+                    children: <Widget>[
+                      if (thread.isReported)
+                        const TrashlyBadge(
+                          label: 'Reported',
+                          tone: TrashlyBadgeTone.warning,
+                          icon: Icons.flag_outlined,
+                        ),
+                      if (thread.isMuted)
+                        const TrashlyBadge(
+                          label: 'Muted',
+                          tone: TrashlyBadgeTone.neutral,
+                          icon: Icons.notifications_off_outlined,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                ],
+
+                // X-style Focal Author Row
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: <Widget>[
-                    Text(
-                      thread.authorHandle,
-                      style: textTheme.titleSmall?.copyWith(
-                        color: colors.inkPrimary,
-                        fontWeight: FontWeight.w600,
+                    TrashlyAvatar(
+                      imageUrl: thread.authorAvatarUrl,
+                      emoji:
+                          authorAvatarEmojiOverride ?? thread.authorAvatarEmoji,
+                      initials: _initialsFromHandle(thread.authorHandle),
+                      size: 38,
+                      backgroundColor: avatarBg,
+                      borderColor: colors.border,
+                      semanticLabel: '${thread.authorHandle} avatar',
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 2,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: <Widget>[
+                              Text(
+                                thread.authorHandle,
+                                style: textTheme.titleSmall?.copyWith(
+                                  color: colors.inkPrimary,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              if (thread.authorBadge != null &&
+                                  thread.authorBadge!.trim().isNotEmpty)
+                                TrashlyBadge(
+                                  label: thread.authorBadge!,
+                                  tone: TrashlyBadgeTone.purple,
+                                ),
+                              if (thread.kind == FeedPostKind.whisperAudio)
+                                TrashlyBadge(
+                                  label:
+                                      'Whisper · ${thread.audioDurationLabel ?? '0:18'}',
+                                  icon: Icons.mic_none,
+                                  tone: TrashlyBadgeTone.purple,
+                                ),
+                            ],
+                          ),
+                          if (metaParts.isNotEmpty) ...<Widget>[
+                            const SizedBox(height: 1),
+                            Text(
+                              metaParts.join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.labelSmall?.copyWith(
+                                color: colors.inkMuted,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                    Text(
-                      '· ${thread.authorMeta}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.labelSmall?.copyWith(
-                        color: colors.inkMuted,
-                      ),
-                    ),
-                    if (thread.authorBadge != null)
-                      TrashlyBadge(
-                        label: thread.authorBadge!,
-                        icon: Icons.bedtime_outlined,
-                        tone: TrashlyBadgeTone.purple,
+                    if (onMoreOptions != null)
+                      TrashlyIconButton(
+                        icon: Icons.more_horiz,
+                        semanticLabel: 'Thread options',
+                        iconColor: colors.inkMuted,
+                        visualSize: 34,
+                        iconSize: 19,
+                        onPressed: onMoreOptions,
                       ),
                   ],
                 ),
-              ),
-              if (onMoreOptions != null)
-                TrashlyIconButton(
-                  icon: Icons.more_horiz,
-                  semanticLabel: 'Thread options',
-                  backgroundColor: pillBg,
-                  iconColor: colors.inkPrimary,
-                  visualSize: 32,
-                  iconSize: 18,
-                  onPressed: onMoreOptions,
+
+                const SizedBox(height: 8),
+
+                // Focal Post Headline & Body Copy (deduplicated if same lead text)
+                Builder(
+                  builder: (context) {
+                    final display = resolvePostDisplayContent(
+                      thread.title,
+                      thread.body,
+                    );
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        if (display.title.isNotEmpty) ...<Widget>[
+                          Padding(
+                            padding: const EdgeInsets.only(right: AppSpacing.xs),
+                            child: Text(
+                              display.title,
+                              style: textTheme.titleMedium?.copyWith(
+                                color: colors.inkPrimary,
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.w700,
+                                height: 1.24,
+                                letterSpacing: -0.25,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                        ],
+                        if (display.body.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(right: AppSpacing.xs),
+                            child: Text(
+                              display.body,
+                              style: textTheme.bodyMedium?.copyWith(
+                                color: colors.inkPrimary,
+                                fontSize: 14.5,
+                                height: 1.38,
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
                 ),
-            ],
-          ),
 
-          const SizedBox(height: AppSpacing.sm),
-
-          // Post Headline
-          Text(
-            thread.title,
-            style: textTheme.headlineSmall?.copyWith(
-              color: colors.inkPrimary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-
-          const SizedBox(height: AppSpacing.xs),
-
-          // Post Body Copy
-          Text(
-            thread.body,
-            style: textTheme.bodyMedium?.copyWith(
-              color: colors.inkPrimary,
-              height: 1.5,
-            ),
-          ),
-
-          // Attached Snapshot
-          if (hasImage) ...<Widget>[
-            const SizedBox(height: AppSpacing.md),
-            _ThreadMediaPreview(
-              imageUrl: thread.imageUrl!.trim(),
-              caption: thread.imageCaption,
-            ),
-          ],
-
-          if (thread.poll != null) ...<Widget>[
-            const SizedBox(height: AppSpacing.md),
-            FeedPollSection(
-              poll: thread.poll!,
-              onVoteOption: onVotePoll,
-            ),
-          ],
-
-          if (thread.tags.isNotEmpty) ...<Widget>[
-            const SizedBox(height: AppSpacing.sm),
-            Wrap(
-              spacing: AppSpacing.xs,
-              runSpacing: AppSpacing.xs,
-              children: <Widget>[
-                for (final tag in thread.tags)
-                  TrashlyBadge(
-                    label: tag,
-                    tone: TrashlyBadgeTone.neutral,
+                // Attached Snapshot
+                if (hasImage) ...<Widget>[
+                  const SizedBox(height: 8),
+                  Padding(
+                    padding: const EdgeInsets.only(right: AppSpacing.xs),
+                    child: _ThreadMediaPreview(
+                      imageUrls: thread.imageUrls.isNotEmpty
+                          ? thread.imageUrls
+                          : <String>[thread.imageUrl!.trim()],
+                      caption: thread.imageCaption,
+                      postContext: MediaViewerPostContext(
+                        authorHandle: thread.authorHandle,
+                        authorMeta: thread.authorMeta,
+                        bodyText: thread.body,
+                        score: thread.score,
+                        isLiked: thread.userVote == ThreadVoteDirection.up,
+                        commentCount: thread.totalResponses,
+                        isBookmarked: thread.isBookmarked,
+                        onLike: onUpvote,
+                        onBookmark: onBookmark,
+                        onShare: onShare,
+                      ),
+                    ),
                   ),
+                ],
+
+                // Audio Whisper Player (when thread is an audio whisper)
+                if (thread.hasAudio) ...<Widget>[
+                  const SizedBox(height: 8),
+                  Padding(
+                    padding: const EdgeInsets.only(right: AppSpacing.xs),
+                    child: WhisperAudioPlayer(
+                      durationLabel: thread.audioDurationLabel ?? '0:18',
+                      waveformBars: thread.waveformBars,
+                      isPlaying: isAudioPlaying,
+                      progress: audioProgress,
+                      voiceMask: thread.voiceMask,
+                      onTogglePlay: onToggleAudioPlay ?? () {},
+                      compact: true,
+                    ),
+                  ),
+                ],
+
+                // Interactive Poll
+                if (thread.poll != null) ...<Widget>[
+                  const SizedBox(height: 8),
+                  Padding(
+                    padding: const EdgeInsets.only(right: AppSpacing.xs),
+                    child: FeedPollSection(
+                      poll: thread.poll!,
+                      onVoteOption: onVotePoll,
+                    ),
+                  ),
+                ],
+
+                // Guess Who Clues
+                if (thread.clues.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: <Widget>[
+                      for (final clue in thread.clues)
+                        TrashlyBadge(
+                          label: clue,
+                          tone: TrashlyBadgeTone.warning,
+                        ),
+                    ],
+                  ),
+                ],
+
+                // Tags
+                if (thread.tags.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: <Widget>[
+                      for (final tag in thread.tags)
+                        TrashlyBadge(
+                          label: tag,
+                          tone: TrashlyBadgeTone.neutral,
+                        ),
+                    ],
+                  ),
+                ],
+
+                const SizedBox(height: 6),
               ],
             ),
-          ],
+          ),
 
-          const SizedBox(height: AppSpacing.md),
-
-          // Interactive Engagement Telemetry Bar
+          // X-Style Engagement Divider & Action Strip
+          Divider(height: 1, thickness: 1, color: colors.divider),
           SizedBox(
             width: double.infinity,
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: AppSpacing.xs,
-              runSpacing: AppSpacing.xs,
-              children: <Widget>[
-                _ThreadVoteStepper(
-                  score: thread.score,
-                  userVote: thread.userVote,
-                  pillBg: pillBg,
-                  onUpvote: onUpvote,
-                  onDownvote: onDownvote,
-                ),
-                Wrap(
-                  spacing: AppSpacing.xs,
-                  runSpacing: AppSpacing.xxs,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: <Widget>[
-                    _ResponseCountPill(
-                      count: thread.totalResponses,
-                      pillBg: pillBg,
-                    ),
-                    _SharePillButton(
-                      pillBg: pillBg,
-                      onPressed: onShare,
-                    ),
-                    TrashlyIconButton(
-                      icon: thread.isBookmarked
-                          ? Icons.bookmark
-                          : Icons.bookmark_border,
-                      semanticLabel: 'Bookmark thread',
-                      backgroundColor: pillBg,
-                      iconColor: thread.isBookmarked
-                          ? (isDark ? AppColors.darkRose : colors.primaryAction)
-                          : colors.inkMuted,
-                      iconSize: 18,
-                      visualSize: 34,
-                      onPressed: onBookmark,
-                    ),
-                  ],
-                ),
-              ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: 2,
+              ),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 4,
+                runSpacing: 2,
+                children: <Widget>[
+                  _ThreadVoteStepper(
+                    score: thread.score,
+                    userVote: thread.userVote,
+                    onUpvote: onUpvote,
+                    onDownvote: onDownvote,
+                  ),
+                  _ResponseCountLabel(count: thread.totalResponses),
+                  TrashlyIconButton(
+                    icon: thread.isBookmarked
+                        ? Icons.bookmark
+                        : Icons.bookmark_border,
+                    semanticLabel: 'Bookmark thread',
+                    iconColor: thread.isBookmarked
+                        ? (isDark ? AppColors.darkRose : colors.accentBlue)
+                        : colors.inkMuted,
+                    iconSize: 19,
+                    visualSize: 36,
+                    onPressed: onBookmark,
+                  ),
+                  _ShareActionButton(onPressed: onShare),
+                ],
+              ),
             ),
           ),
+          Divider(height: 1, thickness: 1, color: colors.divider),
         ],
       ),
     );
@@ -258,80 +372,45 @@ class ThreadOpCard extends StatelessWidget {
 
 class _ThreadMediaPreview extends StatelessWidget {
   const _ThreadMediaPreview({
-    required this.imageUrl,
+    required this.imageUrls,
     this.caption,
+    this.postContext,
   });
 
-  final String imageUrl;
+  final List<String> imageUrls;
   final String? caption;
+  final MediaViewerPostContext? postContext;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.trashlyColors;
-    final textTheme = Theme.of(context).textTheme;
-
-    return ClipRRect(
-      borderRadius: AppRadius.mdAll,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: colors.surfacePill,
-          borderRadius: AppRadius.mdAll,
-          border: Border.all(color: colors.border, width: 1),
-        ),
-        child: SizedBox(
-          height: 176,
-          width: double.infinity,
-          child: Stack(
-            fit: StackFit.expand,
-            children: <Widget>[
-              Image.network(
-                imageUrl,
-                fit: BoxFit.cover,
-                cacheWidth: 800,
-                errorBuilder: (_, _, _) => Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Icon(
-                          Icons.image_outlined,
-                          size: 32,
-                          color: colors.inkMuted,
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          caption ?? 'Campus snapshot unavailable offline',
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: colors.inkMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+    final media = TrashlyPostMediaPreview(
+      imageUrls: imageUrls,
+      caption: caption,
+      postContext: postContext,
+      offlineFallbackLabel: 'Campus snapshot unavailable offline',
+    );
+    if (caption == null || caption!.trim().isEmpty) {
+      return media;
+    }
+    return Stack(
+      children: <Widget>[
+        media,
+        Positioned(
+          left: AppSpacing.sm,
+          right: AppSpacing.sm,
+          bottom: AppSpacing.sm,
+          child: IgnorePointer(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TrashlyBadge(
+                label: caption!,
+                icon: Icons.location_on_outlined,
+                tone: TrashlyBadgeTone.neutral,
               ),
-              if (caption != null && caption!.trim().isNotEmpty)
-                Positioned(
-                  left: AppSpacing.sm,
-                  right: AppSpacing.sm,
-                  bottom: AppSpacing.sm,
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: TrashlyBadge(
-                      label: caption!,
-                      icon: Icons.location_on_outlined,
-                      tone: TrashlyBadgeTone.neutral,
-                    ),
-                  ),
-                ),
-            ],
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -340,14 +419,12 @@ class _ThreadVoteStepper extends StatelessWidget {
   const _ThreadVoteStepper({
     required this.score,
     required this.userVote,
-    required this.pillBg,
     required this.onUpvote,
     required this.onDownvote,
   });
 
   final int score;
   final ThreadVoteDirection userVote;
-  final Color pillBg;
   final VoidCallback onUpvote;
   final VoidCallback onDownvote;
 
@@ -359,99 +436,85 @@ class _ThreadVoteStepper extends StatelessWidget {
     final isUp = userVote == ThreadVoteDirection.up;
     final isDown = userVote == ThreadVoteDirection.down;
 
-    final activeUpBg = isDark
-        ? AppColors.darkRose.withValues(alpha: 0.22)
-        : colors.accentBlueTint;
     final activeUpColor = isDark ? AppColors.darkRose : colors.accentBlue;
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: pillBg,
-        borderRadius: AppRadius.fullAll,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          TrashlyIconButton(
-            icon: Icons.north,
-            semanticLabel: 'Upvote thread',
-            visualSize: 32,
-            iconSize: 18,
-            iconColor: isUp ? activeUpColor : colors.inkPrimary,
-            backgroundColor: isUp ? activeUpBg : null,
-            onPressed: onUpvote,
-          ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 28),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 160),
-                child: Text(
-                  '$score',
-                  key: ValueKey<int>(score),
-                  textAlign: TextAlign.center,
-                  style: AppTypography.tabular(
-                    textTheme.labelLarge ??
-                        const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                  ).copyWith(color: colors.inkPrimary),
-                ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        TrashlyIconButton(
+          icon: Icons.north,
+          semanticLabel: 'Upvote thread',
+          visualSize: 34,
+          iconSize: 18,
+          iconColor: isUp ? activeUpColor : colors.inkMuted,
+          backgroundColor:
+              isUp ? activeUpColor.withValues(alpha: 0.14) : null,
+          onPressed: onUpvote,
+        ),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 22),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 160),
+            child: Text(
+              '$score',
+              key: ValueKey<int>(score),
+              textAlign: TextAlign.center,
+              style: AppTypography.tabular(
+                textTheme.labelLarge ??
+                    const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+              ).copyWith(
+                color: isUp
+                    ? activeUpColor
+                    : (isDown ? colors.accentRed : colors.inkPrimary),
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
-          TrashlyIconButton(
-            icon: Icons.south,
-            semanticLabel: 'Downvote thread',
-            visualSize: 32,
-            iconSize: 18,
-            iconColor: isDown ? colors.accentRed : colors.inkMuted,
-            backgroundColor: isDown ? colors.accentRedTint : null,
-            onPressed: onDownvote,
-          ),
-        ],
-      ),
+        ),
+        TrashlyIconButton(
+          icon: Icons.south,
+          semanticLabel: 'Downvote thread',
+          visualSize: 34,
+          iconSize: 18,
+          iconColor: isDown ? colors.accentRed : colors.inkMuted,
+          backgroundColor: isDown ? colors.accentRedTint : null,
+          onPressed: onDownvote,
+        ),
+      ],
     );
   }
 }
 
-class _ResponseCountPill extends StatelessWidget {
-  const _ResponseCountPill({
-    required this.count,
-    required this.pillBg,
-  });
+class _ResponseCountLabel extends StatelessWidget {
+  const _ResponseCountLabel({required this.count});
 
   final int count;
-  final Color pillBg;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.trashlyColors;
     final textTheme = Theme.of(context).textTheme;
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: pillBg,
-        borderRadius: AppRadius.fullAll,
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           Icon(
-            Icons.chat_bubble,
-            size: 16,
-            color: colors.inkPrimary,
+            Icons.chat_bubble_outline,
+            size: 17,
+            color: colors.inkMuted,
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 5),
           Text(
             '$count',
             style: AppTypography.tabular(
               textTheme.labelMedium ??
-                  const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-            ).copyWith(color: colors.inkPrimary),
+                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ).copyWith(color: colors.inkMuted, fontWeight: FontWeight.w600),
           ),
         ],
       ),
@@ -459,19 +522,14 @@ class _ResponseCountPill extends StatelessWidget {
   }
 }
 
-class _SharePillButton extends StatelessWidget {
-  const _SharePillButton({
-    required this.pillBg,
-    required this.onPressed,
-  });
+class _ShareActionButton extends StatelessWidget {
+  const _ShareActionButton({required this.onPressed});
 
-  final Color pillBg;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.trashlyColors;
-    final textTheme = Theme.of(context).textTheme;
 
     return Tooltip(
       message: 'Share thread',
@@ -497,35 +555,10 @@ class _SharePillButton extends StatelessWidget {
               child: Center(
                 widthFactor: 1.0,
                 heightFactor: 1.0,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: pillBg,
-                    borderRadius: AppRadius.fullAll,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(
-                        Icons.share,
-                        size: 16,
-                        color: colors.inkPrimary,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Share',
-                        style: (textTheme.labelMedium ??
-                                const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                ))
-                            .copyWith(color: colors.inkPrimary),
-                      ),
-                    ],
-                  ),
+                child: Icon(
+                  Icons.share,
+                  size: 18,
+                  color: colors.inkMuted,
                 ),
               ),
             ),

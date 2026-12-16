@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trashly/core/router/app_routes.dart';
-import 'package:trashly/core/widgets/trashly_card.dart';
+import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
 
 import '../helpers/e2e_environment.dart';
 import '../helpers/error_guard.dart';
@@ -10,6 +10,10 @@ import '../helpers/rebrand_audit.dart';
 import '../helpers/test_harness.dart';
 import '../helpers/touch_target_verifier.dart';
 import '../helpers/viewport_matrix.dart';
+
+Finder _findConversationTile() => find.byWidgetPredicate(
+      (w) => w.runtimeType.toString() == 'ConversationTile',
+    );
 
 Finder? _findBodyVerticalScrollable() {
   final candidates = find
@@ -122,13 +126,16 @@ void main() {
           expectNoLegacyBrandOrAiSlop(tester);
 
           expect(find.textContaining('Messages'), findsWidgets);
-          expect(find.textContaining('Active'), findsWidgets);
-
-          expect(find.textContaining('All'), findsWidgets);
-          expect(find.textContaining('Mutual'), findsWidgets);
+          expect(find.textContaining('Sparks Match Deck'), findsOneWidget);
+          expect(
+            find.textContaining('24 people active on campus now'),
+            findsOneWidget,
+          );
+          expect(find.text('NEW SPARKS'), findsOneWidget);
+          expect(find.text('CHATS'), findsOneWidget);
 
           expect(find.textContaining('@coffee_at_2am'), findsWidgets);
-          await _scrollIntoView(tester, find.textContaining('@neon_cipher'));
+          await _scrollIntoView(tester, find.textContaining('@botanics_dept'));
           await _scrollIntoView(tester, find.textContaining('@night_owl_404'));
 
           expect(
@@ -138,9 +145,9 @@ void main() {
             findsWidgets,
           );
 
-          final navBar = find.byType(NavigationBar);
+          final navBar = find.byType(StitchFloatingNavBar);
           expect(navBar, findsOneWidget);
-          expect(tester.widget<NavigationBar>(navBar).selectedIndex, 4);
+          expect(tester.widget<StitchFloatingNavBar>(navBar).selectedIndex, 3);
           expectNoDeadInteractiveButtons(tester);
         });
       },
@@ -155,23 +162,35 @@ void main() {
             initialLocation: AppRoutes.messages,
           );
 
-          final mutualChip = find.textContaining('Mutual').first;
-          await _scrollIntoView(tester, mutualChip);
-          await tester.tap(mutualChip);
+          final searchField = find.byType(TextField);
+          expect(searchField, findsOneWidget);
+          await tester.enterText(searchField, 'Kabir');
           await pumpAndSettleBounded(tester);
 
           expect(find.textContaining('@campus_vinyl'), findsWidgets);
-          expect(find.textContaining('Identity Revealed:'), findsWidgets);
-          expect(find.textContaining('@coffee_at_2am'), findsNothing);
-          expect(find.textContaining('@neon_cipher'), findsNothing);
+          expect(find.textContaining("Kabir V. (EEE '25)"), findsWidgets);
+          expect(
+            find.descendant(
+              of: _findConversationTile(),
+              matching: find.textContaining('@coffee_at_2am'),
+            ),
+            findsNothing,
+          );
+          expect(find.textContaining('@botanics_dept'), findsNothing);
 
-          final allChip = find.textContaining('All').first;
-          await _scrollIntoView(tester, allChip);
-          await tester.tap(allChip);
+          final clearBtn = find.byIcon(Icons.close);
+          expect(clearBtn, findsOneWidget);
+          await tester.tap(clearBtn);
           await pumpAndSettleBounded(tester);
 
-          expect(find.textContaining('@coffee_at_2am'), findsWidgets);
-          await _scrollIntoView(tester, find.textContaining('@neon_cipher'));
+          expect(
+            find.descendant(
+              of: _findConversationTile(),
+              matching: find.textContaining('@coffee_at_2am'),
+            ),
+            findsWidgets,
+          );
+          await _scrollIntoView(tester, find.textContaining('@botanics_dept'));
         });
       },
     );
@@ -185,7 +204,12 @@ void main() {
             initialLocation: AppRoutes.messages,
           );
 
-          final row = find.textContaining('@coffee_at_2am').first;
+          final row = find
+              .descendant(
+                of: _findConversationTile(),
+                matching: find.textContaining('@coffee_at_2am'),
+              )
+              .first;
           await _scrollIntoView(tester, row);
           await tester.tap(row);
           await pumpAndSettleBounded(tester);
@@ -232,35 +256,31 @@ void main() {
             initialLocation: AppRoutes.messages,
           );
 
-          final row = find.textContaining('@coffee_at_2am').first;
+          final row = find
+              .descendant(
+                of: _findConversationTile(),
+                matching: find.textContaining('@coffee_at_2am'),
+              )
+              .first;
           await _scrollIntoView(tester, row);
 
           final coffeeCardBefore = find.ancestor(
             of: row,
-            matching: find.byType(TrashlyCard),
+            matching: _findConversationTile(),
           );
           expect(coffeeCardBefore, findsWidgets);
           final unreadBadgeBefore = find.descendant(
             of: coffeeCardBefore.first,
-            matching: find.byWidgetPredicate((w) {
-              if (w is Text) {
-                final raw = (w.data ?? w.textSpan?.toPlainText() ?? '').trim();
-                return RegExp(r'^\d+$').hasMatch(raw);
-              }
-              return false;
-            }),
+            matching: find.byWidgetPredicate(
+              (w) => w is Semantics && w.properties.label == 'Unread',
+            ),
           );
           expect(
             unreadBadgeBefore,
             findsOneWidget,
             reason:
-                '@coffee_at_2am row must show a numeric unread count badge before opening.',
+                '@coffee_at_2am row must show an unread badge before opening.',
           );
-          final beforeText = (unreadBadgeBefore.evaluate().first.widget as Text)
-                  .data ??
-              '';
-          final unreadBefore = int.parse(beforeText.trim());
-          expect(unreadBefore, greaterThan(0));
 
           await tester.tap(row);
           await pumpAndSettleBounded(tester);
@@ -294,37 +314,26 @@ void main() {
             router.routeInformationProvider.value.uri.path,
             AppRoutes.messages,
           );
-          final rowAfter = find.textContaining('@coffee_at_2am').first;
+          final rowAfter = find
+              .descendant(
+                of: _findConversationTile(),
+                matching: find.textContaining('@coffee_at_2am'),
+              )
+              .first;
           await _scrollIntoView(tester, rowAfter);
 
           final coffeeCardAfter = find.ancestor(
             of: rowAfter,
-            matching: find.byType(TrashlyCard),
+            matching: _findConversationTile(),
           );
           expect(coffeeCardAfter, findsWidgets);
           final unreadBadgeAfter = find.descendant(
             of: coffeeCardAfter.first,
-            matching: find.byWidgetPredicate((w) {
-              if (w is Text) {
-                final raw = (w.data ?? w.textSpan?.toPlainText() ?? '').trim();
-                return RegExp(r'^\d+$').hasMatch(raw);
-              }
-              return false;
-            }),
+            matching: find.byWidgetPredicate(
+              (w) => w is Semantics && w.properties.label == 'Unread',
+            ),
           );
-          if (unreadBadgeAfter.evaluate().isNotEmpty) {
-            final afterText =
-                (unreadBadgeAfter.evaluate().first.widget as Text).data ?? '0';
-            final unreadAfter = int.parse(afterText.trim());
-            expect(
-              unreadAfter,
-              lessThan(unreadBefore),
-              reason:
-                  'Unread badge count must clear or decrement after opening the thread.',
-            );
-          } else {
-            expect(unreadBadgeAfter, findsNothing);
-          }
+          expect(unreadBadgeAfter, findsNothing);
         });
       },
     );
@@ -350,66 +359,30 @@ void main() {
       'F10_T2_empty_filter_state_shows_helpful_placeholder',
       (tester) async {
         await guardFlutterErrors(tester, () async {
-          final router = await pumpTrashlyApp(
+          await pumpTrashlyApp(
             tester,
             initialLocation: AppRoutes.messages,
           );
 
-          // Leave the sole mutually-revealed conversation (@campus_vinyl) so the
-          // Mutual Reveals bucket genuinely becomes empty via the UI.
-          final mutualChip = find.textContaining('Mutual').first;
-          await _scrollIntoView(tester, mutualChip);
-          await tester.tap(mutualChip);
+          await tester.enterText(find.byType(TextField), 'zzzz_no_match');
           await pumpAndSettleBounded(tester);
 
-          final vinylRow = find.textContaining('@campus_vinyl').first;
-          await _scrollIntoView(tester, vinylRow);
-          await tester.tap(vinylRow);
-          await pumpAndSettleBounded(tester);
+          expect(_findConversationTile(), findsNothing);
+          expect(find.text('No matching conversations'), findsOneWidget);
+          expect(find.text('Try another handle or keyword.'), findsOneWidget);
 
-          expect(
-            RegExp(r'^/chat/.+/reveal$').hasMatch(
-              router.routeInformationProvider.value.uri.path,
-            ),
-            isTrue,
-          );
-
-          final moreBtn = find.byWidgetPredicate(
-            (w) =>
-                w is Icon &&
-                (w.icon == Icons.more_vert || w.icon == Icons.more_horiz),
-          );
-          expect(moreBtn, findsWidgets);
-          await tester.tap(moreBtn.first);
-          await pumpAndSettleBounded(tester);
-
-          final leaveOption = find.textContaining('Leave Chat').first;
-          await tester.tap(leaveOption);
+          final clearBtn = find.text('Clear search');
+          expect(clearBtn, findsOneWidget);
+          await tester.tap(clearBtn);
           await pumpAndSettleBounded(tester);
 
           expect(
-            router.routeInformationProvider.value.uri.path,
-            AppRoutes.messages,
-          );
-
-          expect(find.textContaining('@'), findsNothing);
-          expect(
-            find.textContaining(
-              RegExp(
-                'no conversations|empty|nothing|quiet|start',
-                caseSensitive: false,
-              ),
+            find.descendant(
+              of: _findConversationTile(),
+              matching: find.textContaining('@coffee_at_2am'),
             ),
             findsWidgets,
           );
-          expect(find.text('No conversations in this filter'), findsOneWidget);
-
-          final showAllBtn = find.text('Show All Chats');
-          expect(showAllBtn, findsOneWidget);
-          await tester.tap(showAllBtn);
-          await pumpAndSettleBounded(tester);
-
-          expect(find.textContaining('@coffee_at_2am'), findsWidgets);
           expectNoDeadInteractiveButtons(tester);
         });
       },
@@ -437,30 +410,34 @@ void main() {
       'F10_T2_text_scaler_130_percent_and_tablet_600x960',
       (tester) async {
         await guardFlutterErrors(tester, () async {
-          await verifyWithLargeTextScale(tester, () async {
-            for (final viewport in const <Size>[
-              Viewports.smallAndroid,
-              Viewports.tabletAndroid,
-            ]) {
+          for (final (viewport, scale) in const <(Size, double)>[
+            (Viewports.smallAndroid, 1.3),
+            (Viewports.smallAndroid, 1.5),
+            (Viewports.tabletAndroid, 1.3),
+          ]) {
+            await verifyWithLargeTextScale(tester, scale: scale, () async {
               await pumpTrashlyApp(
                 tester,
                 initialLocation: AppRoutes.messages,
                 viewport: viewport,
-                textScale: 1.3,
+                textScale: scale,
               );
 
               expectSafeAreaRespected(tester);
               await _scrollIntoView(
                 tester,
-                find.textContaining('@coffee_at_2am'),
+                find.descendant(
+                  of: _findConversationTile(),
+                  matching: find.textContaining('@coffee_at_2am'),
+                ),
               );
               if (viewport.width < 600.0) {
-                expect(find.byType(NavigationBar), findsOneWidget);
+                expect(find.byType(StitchFloatingNavBar), findsOneWidget);
               } else {
                 expect(find.byType(NavigationRail), findsOneWidget);
               }
-            }
-          });
+            });
+          }
         });
       },
     );

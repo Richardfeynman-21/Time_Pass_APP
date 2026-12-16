@@ -13,6 +13,7 @@ import '../../../../core/widgets/trashly_avatar.dart';
 import '../../../../core/widgets/trashly_button.dart';
 import '../../../../core/widgets/trashly_card.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
+import '../../../../core/widgets/trashly_skeleton.dart';
 import '../../domain/models/confession_models.dart';
 import '../providers/confession_provider.dart';
 
@@ -113,34 +114,37 @@ class _GuessesScreenState extends ConsumerState<GuessesScreen> {
             child: SafeArea(
               top: false,
               child: item == null
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(AppSpacing.xl),
-                        child: _isLoading
-                            ? const CircularProgressIndicator()
-                            : Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  Text(
-                                    _errorMessage ?? 'Confession not found',
-                                    textAlign: TextAlign.center,
-                                    style: textTheme.titleMedium?.copyWith(
-                                      color: colors.inkPrimary,
-                                    ),
+                  ? (_isLoading
+                      ? const SingleChildScrollView(
+                          padding: EdgeInsets.all(AppSpacing.md),
+                          child: TrashlyConfessionsSkeleton(itemCount: 2),
+                        )
+                      : Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(AppSpacing.xl),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Text(
+                                  _errorMessage ?? 'Confession not found',
+                                  textAlign: TextAlign.center,
+                                  style: textTheme.titleMedium?.copyWith(
+                                    color: colors.inkPrimary,
                                   ),
-                                  const SizedBox(height: AppSpacing.md),
-                                  TrashlyButton(
-                                    label: _errorMessage != null
-                                        ? 'Retry'
-                                        : 'Back to Confessions',
-                                    onPressed: _errorMessage != null
-                                        ? () => unawaited(_fetchDetail())
-                                        : () => _handleBack(context),
-                                  ),
-                                ],
-                              ),
-                      ),
-                    )
+                                ),
+                                const SizedBox(height: AppSpacing.md),
+                                TrashlyButton(
+                                  label: _errorMessage != null
+                                      ? 'Retry'
+                                      : 'Back to Confessions',
+                                  onPressed: _errorMessage != null
+                                      ? () => unawaited(_fetchDetail())
+                                      : () => _handleBack(context),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ))
                   : LayoutBuilder(
                       builder: (context, constraints) {
                         final horizontalPadding = constraints.maxWidth >= 720

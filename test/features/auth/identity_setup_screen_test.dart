@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:trashly/core/router/app_routes.dart';
 import 'package:trashly/core/session/session_provider.dart';
 import 'package:trashly/core/theme/app_theme.dart';
-import 'package:trashly/core/widgets/trashly_button.dart';
 import 'package:trashly/core/widgets/trashly_icon_button.dart';
 import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
 import 'package:trashly/features/auth/domain/models/auth_models.dart';
@@ -84,12 +83,18 @@ Future<void> _pumpIdentitySetup(
   await tester.pumpAndSettle();
 }
 
+Finder _enterCampusButtonFinder() => find.ancestor(
+      of: find.text('Enter Campus'),
+      matching: find.byType(InkWell),
+    ).first;
+
 void main() {
   group('IdentitySetupScreen', () {
     for (final viewport in <Size>[
       const Size(360, 640),
       const Size(412, 915),
       const Size(600, 960),
+      const Size(768, 1024),
     ]) {
       for (final mode in <ThemeMode>[ThemeMode.light, ThemeMode.dark]) {
         testWidgets(
@@ -127,12 +132,12 @@ void main() {
       expect(find.byType(SafeArea), findsWidgets);
       final backRect = tester.getRect(
         find.ancestor(
-          of: find.byIcon(Icons.arrow_back),
+          of: find.byIcon(Icons.arrow_back_ios_new),
           matching: find.byType(TrashlyIconButton),
         ),
       );
       final toggleRect = tester.getRect(find.byType(TrashlyThemeToggleButton));
-      final ctaRect = tester.getRect(find.byType(TrashlyButton));
+      final ctaRect = tester.getRect(_enterCampusButtonFinder());
 
       expect(backRect.top, greaterThanOrEqualTo(24));
       expect(toggleRect.top, greaterThanOrEqualTo(24));
@@ -143,6 +148,13 @@ void main() {
     testWidgets(
         'handles 1.3x/1.5x text scale and simulated keyboard viewInsets without overflow or occlusion',
         (tester) async {
+      await _pumpIdentitySetup(
+        tester,
+        viewport: const Size(360, 640),
+        textScaler: const TextScaler.linear(1.3),
+      );
+      expect(tester.takeException(), isNull);
+
       await _pumpIdentitySetup(
         tester,
         viewport: const Size(360, 640),
@@ -158,7 +170,7 @@ void main() {
       );
 
       final fieldFinder = find.byType(TextField);
-      final ctaFinder = find.byType(TrashlyButton);
+      final ctaFinder = _enterCampusButtonFinder();
       await tester.ensureVisible(fieldFinder);
       await tester.pumpAndSettle();
       expect(tester.getRect(fieldFinder).bottom, lessThanOrEqualTo(340));
@@ -202,7 +214,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Too short'), findsOneWidget);
       expect(
-        tester.widget<TrashlyButton>(find.byType(TrashlyButton)).onPressed,
+        tester.widget<InkWell>(_enterCampusButtonFinder()).onTap,
         isNull,
       );
 
@@ -212,7 +224,7 @@ void main() {
       expect(find.text('Too short'), findsOneWidget);
       expect(find.text('Available'), findsNothing);
       expect(
-        tester.widget<TrashlyButton>(find.byType(TrashlyButton)).onPressed,
+        tester.widget<InkWell>(_enterCampusButtonFinder()).onTap,
         isNull,
       );
 
@@ -221,7 +233,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Available'), findsOneWidget);
       expect(
-        tester.widget<TrashlyButton>(find.byType(TrashlyButton)).onPressed,
+        tester.widget<InkWell>(_enterCampusButtonFinder()).onTap,
         isNotNull,
       );
 
@@ -230,7 +242,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Taken'), findsOneWidget);
       expect(
-        tester.widget<TrashlyButton>(find.byType(TrashlyButton)).onPressed,
+        tester.widget<InkWell>(_enterCampusButtonFinder()).onTap,
         isNull,
       );
 
@@ -242,7 +254,7 @@ void main() {
       expect(currentText.length, 20);
       expect(find.text('Available'), findsOneWidget);
       expect(
-        tester.widget<TrashlyButton>(find.byType(TrashlyButton)).onPressed,
+        tester.widget<InkWell>(_enterCampusButtonFinder()).onTap,
         isNotNull,
       );
     });
@@ -255,10 +267,6 @@ void main() {
       final initialText = field().controller!.text;
       expect(initialText, 'campus_owl_26');
 
-      await tester.tap(find.text('Regenerate'));
-      await tester.pumpAndSettle();
-      expect(field().controller!.text, isNot(equals(initialText)));
-
       for (final chipHandle in <String>[
         'silent_spark',
         'mess_critic',
@@ -270,6 +278,12 @@ void main() {
         expect(field().controller!.text, chipHandle);
         expect(find.text('Available'), findsOneWidget);
       }
+
+      final beforeRegenerate = field().controller!.text;
+      await tester.tap(find.text('Regenerate'));
+      await tester.pumpAndSettle();
+      expect(field().controller!.text, isNot(equals(beforeRegenerate)));
+      expect(find.text('Available'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -278,7 +292,7 @@ void main() {
       await _pumpIdentitySetup(tester, viewport: const Size(412, 915));
 
       final backButtonFinder = find.ancestor(
-        of: find.byIcon(Icons.arrow_back),
+        of: find.byIcon(Icons.arrow_back_ios_new),
         matching: find.byType(TrashlyIconButton),
       );
       final backSize = tester.getSize(backButtonFinder);
@@ -313,7 +327,7 @@ void main() {
         expect(chipSize.width, greaterThanOrEqualTo(48));
       }
 
-      final ctaSize = tester.getSize(find.byType(TrashlyButton));
+      final ctaSize = tester.getSize(_enterCampusButtonFinder());
       expect(ctaSize.height, greaterThanOrEqualTo(48));
     });
 
@@ -378,7 +392,7 @@ void main() {
 
       router.go(AppRoutes.onboardingIdentity);
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.tap(find.byIcon(Icons.arrow_back_ios_new));
       await tester.pumpAndSettle();
       expect(find.text('Sign In Route'), findsOneWidget);
       expect(tester.takeException(), isNull);

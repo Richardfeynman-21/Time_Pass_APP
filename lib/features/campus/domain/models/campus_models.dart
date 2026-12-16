@@ -45,20 +45,119 @@ class CampusEvent {
   final String? headshotUrl;
 
   factory CampusEvent.fromJson(Map<String, dynamic> json) {
+    String readStr(List<String> keys, [String fallback = '']) {
+      for (final key in keys) {
+        final raw = json[key];
+        if (raw == null) continue;
+        if (raw is Map) {
+          final nested = (raw['name'] ?? raw['title'] ?? raw['label'])
+              ?.toString()
+              .trim();
+          if (nested != null && nested.isNotEmpty) return nested;
+        }
+        final text = raw.toString().trim();
+        if (text.isNotEmpty) return text;
+      }
+      return fallback;
+    }
+
+    String? readOptStr(List<String> keys) {
+      final text = readStr(keys);
+      return text.isEmpty ? null : text;
+    }
+
+    int readInt(List<String> keys) {
+      for (final key in keys) {
+        final raw = json[key];
+        if (raw is num) return raw.toInt();
+        if (raw is String) {
+          final parsed = int.tryParse(raw.trim());
+          if (parsed != null) return parsed;
+        }
+      }
+      return 0;
+    }
+
+    bool readBool(List<String> keys, bool fallback) {
+      for (final key in keys) {
+        final raw = json[key];
+        if (raw is bool) return raw;
+        if (raw is String) {
+          if (raw.toLowerCase() == 'true') return true;
+          if (raw.toLowerCase() == 'false') return false;
+        }
+      }
+      return fallback;
+    }
+
+    final venue = readStr(const <String>[
+      'venue_time_line',
+      'venueTimeLine',
+      'venue_time',
+      'location',
+      'venue',
+    ]);
+    final timeStr = readStr(const <String>['time_label', 'time', 'starts_at']);
+    final venueTimeLine = (venue.isNotEmpty &&
+            timeStr.isNotEmpty &&
+            !venue.contains(timeStr))
+        ? '$venue · $timeStr'
+        : (venue.isNotEmpty ? venue : timeStr);
+
     return CampusEvent(
-      id: json['id']?.toString() ?? '',
-      organizer: json['organizer'] as String? ?? '',
-      isVerifiedOrganizer: json['is_verified_organizer'] as bool? ?? true,
-      categoryTag: json['category_tag'] as String? ?? '',
-      statusLabel: json['status_label'] as String?,
-      dateLabel: json['date_label'] as String? ?? '',
-      title: json['title'] as String? ?? '',
-      venueTimeLine: json['venue_time_line'] as String? ?? '',
-      subtitle: json['subtitle'] as String?,
-      attendeeCount: (json['attendee_count'] as num?)?.toInt() ?? 0,
-      attendeeVerb: json['attendee_verb'] as String? ?? 'going',
-      coverImageUrl: json['cover_image_url'] as String?,
-      headshotUrl: json['headshot_url'] as String?,
+      id: readStr(const <String>['id', 'event_id']),
+      organizer: readStr(
+        const <String>[
+          'organizer',
+          'organizer_name',
+          'club_name',
+          'host',
+          'department',
+        ],
+        'Campus Administration',
+      ),
+      isVerifiedOrganizer: readBool(
+        const <String>['is_verified_organizer', 'isVerifiedOrganizer', 'is_verified'],
+        true,
+      ),
+      categoryTag: readStr(
+        const <String>['category_tag', 'categoryTag', 'category', 'tag'],
+        'Campus Event',
+      ),
+      statusLabel: readOptStr(
+        const <String>['status_label', 'statusLabel', 'status'],
+      ),
+      dateLabel: readStr(
+        const <String>['date_label', 'dateLabel', 'event_date', 'date'],
+      ),
+      title: readStr(const <String>['title', 'name']),
+      venueTimeLine: venueTimeLine,
+      subtitle: readOptStr(
+        const <String>['subtitle', 'description', 'summary'],
+      ),
+      attendeeCount: readInt(
+        const <String>[
+          'attendee_count',
+          'attendeeCount',
+          'rsvp_count',
+          'interested_count',
+        ],
+      ),
+      attendeeVerb: readStr(
+        const <String>['attendee_verb', 'attendeeVerb'],
+        'going',
+      ),
+      coverImageUrl: readOptStr(
+        const <String>[
+          'cover_image_url',
+          'coverImageUrl',
+          'image_url',
+          'banner_url',
+        ],
+      ),
+      headshotUrl: readOptStr(
+        const <String>['headshot_url', 'headshotUrl', 'speaker_image_url'],
+      ),
     );
   }
 
@@ -228,6 +327,7 @@ class CampusState {
     required this.opportunities,
     this.savedOpportunityIds = const <String>{},
     this.isLoading = false,
+    this.hasInitialized = false,
     this.errorMessage,
   });
 
@@ -238,6 +338,7 @@ class CampusState {
   final List<CampusOpportunity> opportunities;
   final Set<String> savedOpportunityIds;
   final bool isLoading;
+  final bool hasInitialized;
   final String? errorMessage;
 
   bool isEventReminded(String eventId) => remindedEventIds.contains(eventId);
@@ -253,6 +354,7 @@ class CampusState {
     List<CampusOpportunity>? opportunities,
     Set<String>? savedOpportunityIds,
     bool? isLoading,
+    bool? hasInitialized,
     String? errorMessage,
     bool clearErrorMessage = false,
   }) {
@@ -264,6 +366,7 @@ class CampusState {
       opportunities: opportunities ?? this.opportunities,
       savedOpportunityIds: savedOpportunityIds ?? this.savedOpportunityIds,
       isLoading: isLoading ?? this.isLoading,
+      hasInitialized: hasInitialized ?? this.hasInitialized,
       errorMessage:
           clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
     );

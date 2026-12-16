@@ -61,6 +61,9 @@ class ApiClient {
   /// Clean [Dio] instance without Authorization headers (for direct R2 PUTs).
   Dio get rawDio => _rawDio;
 
+  /// Returns the persisted access token for authenticated media streams.
+  Future<String?> readAccessToken() => _tokenStorage.readAccessToken();
+
   set onSessionExpired(VoidCallback? callback) {
     _onSessionExpired = callback;
   }
@@ -105,9 +108,6 @@ class ApiClient {
           handler.next(retryError);
           return;
         }
-      } else {
-        await _tokenStorage.clearTokens();
-        _onSessionExpired?.call();
       }
     }
 
@@ -123,11 +123,17 @@ class ApiClient {
     final completer = Completer<bool>();
     _refreshCompleter = completer;
 
+    Future<bool> failRefresh() async {
+      await _tokenStorage.clearTokens();
+      _onSessionExpired?.call();
+      completer.complete(false);
+      return false;
+    }
+
     try {
       final refreshToken = await _tokenStorage.readRefreshToken();
       if (refreshToken == null || refreshToken.isEmpty) {
-        completer.complete(false);
-        return false;
+        return await failRefresh();
       }
 
       final response = await _rawDio.post<Map<String, dynamic>>(
@@ -148,8 +154,7 @@ class ApiClient {
           newAccess.isEmpty ||
           newRefresh == null ||
           newRefresh.isEmpty) {
-        completer.complete(false);
-        return false;
+        return await failRefresh();
       }
 
       await _tokenStorage.saveTokens(
@@ -158,8 +163,7 @@ class ApiClient {
       completer.complete(true);
       return true;
     } catch (_) {
-      completer.complete(false);
-      return false;
+      return await failRefresh();
     } finally {
       _refreshCompleter = null;
     }
@@ -229,6 +233,60 @@ class ApiClient {
         ));
   }
 
+  /// Downloads raw binary bytes (e.g. whisper audio), authenticating only
+  /// same-origin requests and dropping Authorization headers on cross-origin
+  /// redirects (such as 302s to pre-signed R2/S3 URLs).
+  Future<({List<int> bytes, String? contentType})> downloadBytes(
+    String url, {
+    bool withAuth = false,
+    int maxRedirects = 4,
+  }) async {
+    var currentUrl = url;
+    var sendAuth = withAuth;
+
+    for (var hop = 0; hop <= maxRedirects; hop++) {
+      final client = sendAuth ? _dio : _rawDio;
+      final response = await client.get<List<int>>(
+        currentUrl,
+        options: Options(
+          responseType: ResponseType.bytes,
+          followRedirects: false,
+          extra: <String, dynamic>{'skipAuth': !sendAuth},
+          validateStatus: (status) =>
+              status != null && status >= 200 && status < 400,
+        ),
+      );
+
+      final status = response.statusCode ?? 200;
+      if (status >= 300 && status < 400) {
+        final location = response.headers.value('location');
+        if (location == null || location.trim().isEmpty) {
+          throw const ApiException(
+            code: 'INVALID_RESPONSE',
+            message: 'Redirect response missing Location header.',
+          );
+        }
+        final prevUri = Uri.parse(currentUrl);
+        final nextUri = prevUri.resolveUri(Uri.parse(location.trim()));
+        final sameOrigin = nextUri.scheme == prevUri.scheme &&
+            nextUri.host == prevUri.host &&
+            nextUri.port == prevUri.port;
+        sendAuth = sendAuth && sameOrigin;
+        currentUrl = nextUri.toString();
+        continue;
+      }
+
+      final bytes = response.data ?? const <int>[];
+      final contentType = response.headers.value(Headers.contentTypeHeader);
+      return (bytes: bytes, contentType: contentType);
+    }
+
+    throw const ApiException(
+      code: 'TOO_MANY_REDIRECTS',
+      message: 'Too many redirects while downloading media.',
+    );
+  }
+
   Future<Map<String, dynamic>> _send(
     Future<Response<dynamic>> Function() call,
   ) async {
@@ -240,6 +298,9 @@ class ApiClient {
       }
       if (body is Map<String, dynamic>) {
         return body;
+      }
+      if (body is List<dynamic>) {
+        return <String, dynamic>{'items': body};
       }
       throw const ApiException(
         code: 'INVALID_RESPONSE',

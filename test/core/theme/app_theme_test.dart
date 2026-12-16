@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:trashly/core/session/session_provider.dart';
 import 'package:trashly/core/theme/app_colors.dart';
 import 'package:trashly/core/theme/app_radius.dart';
 import 'package:trashly/core/theme/app_spacing.dart';
@@ -11,7 +13,7 @@ import 'package:trashly/core/theme/theme_provider.dart';
 void main() {
   group('AppColors & TrashlyColors', () {
     test('light palette tokens match TrashlyEditorialLight hex specs', () {
-      expect(AppColors.lightCanvas, const Color(0xFFFCFCFA));
+      expect(AppColors.lightCanvas, const Color(0xFFF3F5FB));
       expect(AppColors.lightSurface, const Color(0xFFFFFFFF));
       expect(AppColors.lightSurfaceRecessed, const Color(0xFFF6F7F8));
       expect(AppColors.lightSurfaceControl, const Color(0xFFF1F3F5));
@@ -141,21 +143,50 @@ void main() {
   });
 
   group('themeModeProvider', () {
-    test('defaults to light and toggles cleanly between light and dark', () {
-      final container = ProviderContainer();
+    test(
+        'defaults to system theme, persists user override, and reverts cleanly to system',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+
+      final container = ProviderContainer(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      );
       addTearDown(container.dispose);
 
-      expect(container.read(themeModeProvider), ThemeMode.light);
+      // Default is system theme when user has not explicitly changed it.
+      expect(container.read(themeModeProvider), ThemeMode.system);
 
-      container.read(themeModeProvider.notifier).toggle();
+      // Toggling from system with light platform brightness picks dark and persists it.
+      container.read(themeModeProvider.notifier).toggle(Brightness.light);
       expect(container.read(themeModeProvider), ThemeMode.dark);
 
-      container.read(themeModeProvider.notifier).toggle();
-      expect(container.read(themeModeProvider), ThemeMode.light);
+      // New container reads persisted user-specified dark theme.
+      final restoredContainer = ProviderContainer(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      );
+      addTearDown(restoredContainer.dispose);
+      expect(restoredContainer.read(themeModeProvider), ThemeMode.dark);
 
-      container.read(themeModeProvider.notifier).setThemeMode(ThemeMode.system);
-      container.read(themeModeProvider.notifier).toggle(Brightness.dark);
-      expect(container.read(themeModeProvider), ThemeMode.light);
+      // Toggling again switches to light and persists it.
+      restoredContainer.read(themeModeProvider.notifier).toggle();
+      expect(restoredContainer.read(themeModeProvider), ThemeMode.light);
+
+      // Setting back to system clears override so system theme is used again.
+      restoredContainer
+          .read(themeModeProvider.notifier)
+          .setThemeMode(ThemeMode.system);
+      expect(restoredContainer.read(themeModeProvider), ThemeMode.system);
+
+      final resetContainer = ProviderContainer(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+      );
+      addTearDown(resetContainer.dispose);
+      expect(resetContainer.read(themeModeProvider), ThemeMode.system);
+
+      // Toggling from system with dark platform brightness picks light.
+      resetContainer.read(themeModeProvider.notifier).toggle(Brightness.dark);
+      expect(resetContainer.read(themeModeProvider), ThemeMode.light);
     });
   });
 }

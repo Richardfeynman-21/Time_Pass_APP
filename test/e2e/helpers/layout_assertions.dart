@@ -13,6 +13,7 @@ import 'test_harness.dart';
 void expectSafeAreaRespected(WidgetTester tester) {
   final hasSafeArea = find.byType(SafeArea).evaluate().isNotEmpty;
   final hasShellChrome = find.byType(TrashlyShellScaffold).evaluate().isNotEmpty ||
+      find.byType(StitchFloatingNavBar).evaluate().isNotEmpty ||
       find.byType(AppBar).evaluate().isNotEmpty ||
       find.byType(NavigationBar).evaluate().isNotEmpty;
 

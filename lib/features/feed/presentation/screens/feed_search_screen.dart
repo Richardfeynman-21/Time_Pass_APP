@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/router/app_routes.dart';
+import '../../../../core/session/session_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -13,6 +14,7 @@ import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_button.dart';
 import '../../../../core/widgets/trashly_card.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
+import '../../../../core/widgets/trashly_skeleton.dart';
 import '../../../../core/widgets/trashly_text_field.dart';
 import '../../../confessions/presentation/providers/confession_provider.dart';
 import '../../../confessions/presentation/screens/guesses_screen.dart';
@@ -132,6 +134,7 @@ class _FeedSearchScreenState extends ConsumerState<FeedSearchScreen> {
     unawaited(
       showModalBottomSheet<void>(
         context: context,
+        useRootNavigator: true,
         isScrollControlled: true,
         useSafeArea: true,
         builder: (_) {
@@ -153,6 +156,7 @@ class _FeedSearchScreenState extends ConsumerState<FeedSearchScreen> {
     unawaited(
       showModalBottomSheet<void>(
         context: context,
+        useRootNavigator: true,
         useSafeArea: true,
         builder: (sheetContext) {
           return SafeArea(
@@ -234,6 +238,7 @@ class _FeedSearchScreenState extends ConsumerState<FeedSearchScreen> {
     unawaited(
       showModalBottomSheet<void>(
         context: context,
+        useRootNavigator: true,
         useSafeArea: true,
         builder: (sheetContext) {
           return SafeArea(
@@ -389,7 +394,7 @@ class _FeedSearchScreenState extends ConsumerState<FeedSearchScreen> {
               ),
               child: TrashlyTextField(
                 controller: _searchController,
-                hintText: 'Search threads, movies, topics…',
+                hintText: 'Search threads, polls, topics…',
                 prefixIcon: Icon(Icons.search, color: colors.inkMuted),
                 showClearButton: true,
                 textInputAction: TextInputAction.search,
@@ -530,7 +535,15 @@ class _SearchResultsView extends ConsumerWidget {
     final textTheme = Theme.of(context).textTheme;
 
     if (isLoading && results.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.screenMargin,
+          AppSpacing.xs,
+          AppSpacing.screenMargin,
+          AppSpacing.xl,
+        ),
+        child: TrashlyFeedSkeleton(compact: true),
+      );
     }
 
     if (results.isEmpty) {
@@ -597,12 +610,26 @@ class _SearchResultsView extends ConsumerWidget {
         }
         final post = results[index - 1];
         final notifier = ref.read(feedProvider.notifier);
+        final currentUserHandle = ref.watch(
+          sessionProvider.select((s) => s.formattedHandle),
+        );
+        final currentUserEmoji = ref.watch(
+          sessionProvider.select((s) => s.user.avatarEmoji),
+        );
+        final resolvedEmoji = post.resolvedAuthorEmoji(
+          currentUserHandle: currentUserHandle,
+          currentUserAvatarEmoji: currentUserEmoji,
+        );
         final activeWhisperPostId = ref.watch(
           feedProvider.select((s) => s.activeWhisperPostId),
+        );
+        final activeWhisperProgress = ref.watch(
+          feedProvider.select((s) => s.activeWhisperProgress),
         );
         return switch (post.kind) {
           FeedPostKind.standard => FeedPostCard(
               post: post,
+              authorAvatarEmojiOverride: resolvedEmoji,
               onTap: () => onOpenThread(post.id),
               onUpvote: () =>
                   unawaited(notifier.toggleVote(post.id, VoteDirection.up)),
@@ -617,6 +644,7 @@ class _SearchResultsView extends ConsumerWidget {
             ),
           FeedPostKind.guessWho => FeedGuessWhoCard(
               post: post,
+              authorAvatarEmojiOverride: resolvedEmoji,
               onTap: () => onOpenConfession(
                 post.targetConfessionId ?? post.id,
               ),
@@ -634,9 +662,17 @@ class _SearchResultsView extends ConsumerWidget {
             ),
           FeedPostKind.whisperAudio => FeedWhisperAudioCard(
               post: post,
+              authorAvatarEmojiOverride: resolvedEmoji,
               isPlaying: activeWhisperPostId == post.id,
+              progress:
+                  activeWhisperPostId == post.id ? activeWhisperProgress : 0.0,
               onTap: () => onOpenThread(post.id),
-              onTogglePlay: () => unawaited(notifier.toggleWhisperPlayback(post.id)),
+              onTogglePlay: () => unawaited(() async {
+                final err = await notifier.toggleWhisperPlayback(post.id);
+                if (err != null && context.mounted) {
+                  showStitchToast(context, err, icon: Icons.error_outline);
+                }
+              }()),
               onUpvote: () =>
                   unawaited(notifier.toggleVote(post.id, VoteDirection.up)),
               onDownvote: () =>

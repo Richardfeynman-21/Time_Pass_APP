@@ -210,7 +210,7 @@ class _ChatComposerBarState extends State<ChatComposerBar> {
                           borderRadius: AppRadius.fullAll,
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(
-                              minWidth: 40,
+                              minWidth: AppSpacing.minTouchTarget,
                               minHeight: AppSpacing.minTouchTarget,
                             ),
                             child: Center(
@@ -394,7 +394,7 @@ class _ComposerMediaIcon extends StatelessWidget {
           borderRadius: AppRadius.fullAll,
           child: ConstrainedBox(
             constraints: const BoxConstraints(
-              minWidth: 36,
+              minWidth: AppSpacing.minTouchTarget,
               minHeight: AppSpacing.minTouchTarget,
             ),
             child: Center(

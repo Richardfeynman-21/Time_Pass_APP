@@ -34,11 +34,11 @@ flutter run --dart-define=DEMO_AUTH=true
 
 ### Run Against a Backend Server
 
-By default, `API_BASE_URL` points to `http://localhost:8000/api/v1` and `WS_BASE_URL` is derived from it (`/ws/realtime`).
+By default, `API_BASE_URL` points to `http://localhost:8000/api/v1` in debug/profile builds and `https://api.trashly.me/api/v1` in release builds, and `WS_BASE_URL` is derived from it (`/ws/realtime`).
 
 ```bash
 # Against a remote/LAN backend:
-flutter run --dart-define=API_BASE_URL=https://api.trashly.app/api/v1
+flutter run --dart-define=API_BASE_URL=https://api.trashly.me/api/v1
 
 # Or for local ADB testing on port 8000:
 adb reverse tcp:8000 tcp:8000

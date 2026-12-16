@@ -262,7 +262,7 @@ class _IdentitySetupScreenState extends ConsumerState<IdentitySetupScreen> {
                                         CrossAxisAlignment.start,
                                     children: <Widget>[
                                       Text(
-                                        'Zero-Knowledge Architecture',
+                                        'Anonymous Campus Privacy',
                                         style: theme.textTheme.titleSmall
                                             ?.copyWith(
                                           fontSize: 14,
@@ -272,7 +272,7 @@ class _IdentitySetupScreenState extends ConsumerState<IdentitySetupScreen> {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        'Your cryptographic campus token verifies your status without revealing who you are.',
+                                        'Your NITW login verifies you belong on campus without ever storing or showing your real name or email.',
                                         style: theme.textTheme.bodySmall
                                             ?.copyWith(
                                           fontSize: 13,

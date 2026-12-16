@@ -3,13 +3,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trashly/core/router/app_routes.dart';
+import 'package:trashly/core/session/session_provider.dart';
+import 'package:trashly/core/theme/app_colors.dart';
 import 'package:trashly/core/theme/app_spacing.dart';
 import 'package:trashly/core/theme/app_theme.dart';
 import 'package:trashly/core/widgets/trashly_button.dart';
+import 'package:trashly/core/widgets/trashly_chrome_visibility.dart';
 import 'package:trashly/core/widgets/trashly_icon_button.dart';
 import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
 import 'package:trashly/features/feed/presentation/screens/campus_feed_screen.dart';
 import 'package:trashly/features/feed/presentation/widgets/feed_filter_strip.dart';
+import 'package:trashly/features/profile/domain/models/profile_models.dart';
 
 import '../../helpers/fake_api_client.dart';
 
@@ -107,17 +111,17 @@ void main() {
             embeddedInShell: true,
           );
 
-          expect(find.text('Campus'), findsWidgets);
-          expect(find.text('Live'), findsOneWidget);
+          expect(find.text('Campus Feed'), findsOneWidget);
+          expect(find.byIcon(Icons.search), findsOneWidget);
           expect(find.byType(FloatingActionButton), findsOneWidget);
-          expect(find.byType(AppBar), findsOneWidget);
+          expect(find.byType(AppBar), findsNothing);
 
           if (viewport.width < 600) {
-            expect(find.byType(NavigationBar), findsOneWidget);
+            expect(find.byType(StitchFloatingNavBar), findsOneWidget);
             expect(find.byType(NavigationRail), findsNothing);
           } else {
             expect(find.byType(NavigationRail), findsOneWidget);
-            expect(find.byType(NavigationBar), findsNothing);
+            expect(find.byType(StitchFloatingNavBar), findsNothing);
           }
 
           _assertNoLegacyBrandOrSlop(tester);
@@ -137,13 +141,13 @@ void main() {
           embeddedInShell: true,
         );
 
-        expect(find.text('Campus'), findsWidgets);
+        expect(find.text('Campus Feed'), findsOneWidget);
         expect(find.text('All'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
     });
 
-    testWidgets('standalone mode includes SafeArea and single AppBar',
+    testWidgets('standalone mode includes SafeArea and custom header without shell nav',
         (tester) async {
       await _pumpFeed(
         tester,
@@ -152,8 +156,9 @@ void main() {
       );
 
       expect(find.byType(SafeArea), findsWidgets);
-      expect(find.byType(AppBar), findsOneWidget);
-      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.text('Campus Feed'), findsOneWidget);
+      expect(find.byType(AppBar), findsNothing);
+      expect(find.byType(StitchFloatingNavBar), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -204,7 +209,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Confessions'));
       await tester.pumpAndSettle();
-      expect(find.text('@quantum_drifter'), findsOneWidget);
+      expect(find.text('@anonymous'), findsOneWidget);
       expect(find.text('@velvet_chai'), findsNothing);
 
       await tester.scrollUntilVisible(
@@ -216,7 +221,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Whisper'));
       await tester.pumpAndSettle();
-      expect(find.text('@echo_campus'), findsOneWidget);
+      expect(find.text('@silent_circuit'), findsOneWidget);
 
       await tester.scrollUntilVisible(
         find.text('All'),
@@ -230,26 +235,22 @@ void main() {
       expect(find.text('@velvet_chai'), findsOneWidget);
     });
 
-    testWidgets('upvote and downvote toggle tabular score 142 -> 143 -> 142 -> 141',
+    testWidgets('like toggle updates tabular score 142 -> 143 -> 142',
         (tester) async {
       await _pumpFeed(tester, embeddedInShell: true);
 
       expect(find.text('142'), findsOneWidget);
 
-      await tester.ensureVisible(find.byIcon(Icons.arrow_upward).first);
+      await tester.ensureVisible(find.byIcon(Icons.favorite_border).first);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.arrow_upward).first);
+      await tester.tap(find.byIcon(Icons.favorite_border).first);
       await tester.pumpAndSettle();
       expect(find.text('143'), findsOneWidget);
 
-      await tester.tap(find.byIcon(Icons.arrow_upward).first);
+      await tester.tap(find.byIcon(Icons.favorite).first);
       await tester.pumpAndSettle();
       expect(find.text('142'), findsOneWidget);
-
-      await tester.tap(find.byIcon(Icons.arrow_downward).first);
-      await tester.pumpAndSettle();
-      expect(find.text('141'), findsOneWidget);
     });
 
     testWidgets('inline Whisper card toggles play/pause state offline',
@@ -265,6 +266,8 @@ void main() {
         120,
         scrollable: filterScrollable,
       );
+      await tester.ensureVisible(find.text('Whisper'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Whisper'));
       await tester.pumpAndSettle();
 
@@ -275,7 +278,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byIcon(Icons.pause), findsOneWidget);
-      expect(find.text('Playing · 0:22'), findsOneWidget);
+      expect(find.text('Playing · 0:18'), findsOneWidget);
 
       await tester.tap(find.byIcon(Icons.pause));
       await tester.pumpAndSettle();
@@ -283,7 +286,7 @@ void main() {
     });
 
     testWidgets(
-        'compose FAB opens keyboard-safe sheet, validates empty body, and publishes post',
+        'compose FAB opens keyboard-safe composer, guards empty post, and publishes post',
         (tester) async {
       await _pumpFeed(
         tester,
@@ -294,34 +297,31 @@ void main() {
       await tester.tap(find.byType(FloatingActionButton));
       await tester.pumpAndSettle();
 
-      expect(find.text('New Campus Post'), findsOneWidget);
+      expect(find.text('New Post'), findsOneWidget);
 
-      // Simulate 300dp soft keyboard inset while sheet is open.
+      // Simulate 300dp soft keyboard inset while composer is open.
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      // Empty publish should show validation error and stay open.
-      await tester.ensureVisible(find.text('Publish to Feed'));
-      await tester.tap(find.text('Publish to Feed'));
+      // Empty publish should keep composer open because Post button is disabled.
+      await tester.ensureVisible(find.text('Post'));
+      await tester.tap(find.text('Post'));
       await tester.pumpAndSettle();
-      expect(
-        find.text('Write a message before publishing to the feed.'),
-        findsOneWidget,
-      );
+      expect(find.text('New Post'), findsOneWidget);
 
-      // Fill title & body and publish.
-      final fields = find.byType(TextFormField);
-      await tester.enterText(fields.at(0), 'Midnight Samosa Drop');
+      // Fill body (first line becomes title) and publish.
+      final field = find.byType(TextField).first;
       await tester.enterText(
-        fields.at(1),
-        'Fresh batch just arrived at the night canteen!',
+        field,
+        'Midnight Samosa Drop\nFresh batch just arrived at the night canteen!',
       );
-      await tester.ensureVisible(find.text('Publish to Feed'));
-      await tester.tap(find.text('Publish to Feed'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Post'));
+      await tester.tap(find.text('Post'));
       await tester.pumpAndSettle();
 
-      expect(find.text('New Campus Post'), findsNothing);
+      expect(find.text('New Post'), findsNothing);
       expect(find.text('Midnight Samosa Drop'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -353,8 +353,10 @@ void main() {
       );
       addTearDown(router.dispose);
 
+      final backend = TestBackendBundle();
       await tester.pumpWidget(
         ProviderScope(
+          overrides: backend.overrides,
           child: MaterialApp.router(
             theme: TrashlyTheme.light,
             routerConfig: router,
@@ -373,7 +375,7 @@ void main() {
 
       // Tapping first card navigates to /thread/1
       await tester.tap(
-        find.text('Unpopular opinion: 1.8K mess dosa beats every food court stall'),
+        find.text('Interstellar IMAX re-release meetup at Warangal?'),
       );
       await tester.pumpAndSettle();
       expect(find.text('Thread Route 1'), findsOneWidget);
@@ -392,6 +394,147 @@ void main() {
       await tester.tap(find.text('Submit Guess'));
       await tester.pumpAndSettle();
       expect(find.text('Confessions Route'), findsOneWidget);
+    });
+
+    testWidgets(
+        'uses Polls filter (no Movies), right-aligned profile icon, red compose FAB, and auto-hides header + filters on scroll',
+        (tester) async {
+      await _pumpFeed(
+        tester,
+        viewport: const Size(412, 720),
+        themeMode: ThemeMode.light,
+        embeddedInShell: true,
+      );
+
+      // Filters strip has Polls and does not show Movies.
+      expect(
+        find.descendant(
+          of: find.byType(FeedFilterStrip),
+          matching: find.text('Polls'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(FeedFilterStrip),
+          matching: find.text('Movies'),
+        ),
+        findsNothing,
+      );
+
+      // Profile button sits to the right of both 'Campus Feed' title and Search icon.
+      final titleRect = tester.getRect(find.text('Campus Feed'));
+      final searchRect = tester.getRect(find.byIcon(Icons.search));
+      final profileRect = tester.getRect(find.byType(StitchProfileHeaderButton));
+      expect(profileRect.center.dx, greaterThan(titleRect.right));
+      expect(profileRect.center.dx, greaterThan(searchRect.center.dx));
+
+      // Compose FAB is Trashly brand red in light mode.
+      final fab = tester.widget<FloatingActionButton>(
+        find.byType(FloatingActionButton),
+      );
+      expect(fab.backgroundColor, AppColors.lightBrandRed);
+
+      // Initially both header logo bar and filter strip are visible inside TrashlyAutoHideHeader.
+      final headerFinder = find.byType(TrashlyAutoHideHeader);
+      expect(headerFinder, findsOneWidget);
+      final initialHeaderHeight = tester.getSize(headerFinder).height;
+      expect(initialHeaderHeight, greaterThan(90));
+      expect(tester.getSize(find.byType(FeedFilterStrip)).height, greaterThan(0));
+
+      // Drag down gradually without hitting maxScrollExtent end-reveal: hides BOTH logo bar and filter strip.
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -140));
+      await tester.pumpAndSettle(const Duration(milliseconds: 350));
+
+      expect(tester.getSize(headerFinder).height, lessThanOrEqualTo(0.5));
+
+      // Progressive liquid gradient blur uses stacked BackdropFilter tiers above scroll content.
+      expect(find.byType(BackdropFilter), findsAtLeastNWidgets(4));
+
+      // Scrolling back up reveals both again.
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 120));
+      await tester.pumpAndSettle(const Duration(milliseconds: 350));
+
+      expect(tester.getSize(headerFinder).height, greaterThan(90));
+    });
+
+    testWidgets(
+        'collapsed top gradient blur matches exact status-bar/notch height',
+        (tester) async {
+      tester.view.padding = const FakeViewPadding(top: 44);
+      addTearDown(tester.view.resetPadding);
+
+      await _pumpFeed(
+        tester,
+        viewport: const Size(412, 720),
+        themeMode: ThemeMode.light,
+        embeddedInShell: true,
+      );
+
+      // Drag down to auto-hide logo bar and filter strip.
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -140));
+      await tester.pumpAndSettle(const Duration(milliseconds: 350));
+
+      // Top-bar BackdropFilter tiers (ignoring the bottom floating nav bar's BackdropFilter)
+      // must expand cleanly to the 10 micro-increment tiers strictly inside 44dp notch height.
+      final topBlurHeights = find
+          .byType(BackdropFilter)
+          .evaluate()
+          .map((e) => tester.getRect(find.byWidget(e.widget)))
+          .where((rect) => rect.top < 100)
+          .map((rect) => rect.height)
+          .toList();
+      expect(topBlurHeights.length, 10);
+      expect(topBlurHeights.reduce((a, b) => a > b ? a : b), closeTo(44.0, 0.5));
+    });
+
+    testWidgets(
+        'displays current user avatar emoji on composer and their non-anonymous posts',
+        (tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final backend = TestBackendBundle();
+      backend.adapter.posts.insert(0, <String, dynamic>{
+        'id': 'own_post_no_emoji',
+        'kind': 'standard',
+        'author_handle': '@campus_owl_26',
+        'time_ago': '1m ago',
+        'title': 'My own post without explicit emoji field',
+        'body': 'Avatar should fall back to session user avatarEmoji.',
+        'score': 1,
+        'user_vote': 'up',
+        'comment_count': 0,
+        'is_bookmarked': false,
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: backend.overrides,
+          child: MaterialApp(
+            theme: TrashlyTheme.light,
+            home: const CampusFeedScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Hydrate sessionProvider with the user's profile (avatarEmoji: '🦉', handle: 'campus_owl_26').
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(CampusFeedScreen)),
+      );
+      container.read(sessionProvider.notifier).updateUser(
+            UserProfileState.fromJson(backend.adapter.userJson),
+          );
+      await tester.pumpAndSettle();
+
+      // Shown in inline composer row + on the user's own post card (2 occurrences).
+      expect(find.text('🦉'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
     });
   });
 }

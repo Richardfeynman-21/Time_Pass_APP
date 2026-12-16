@@ -38,13 +38,47 @@ class AuthNotifier extends Notifier<AuthState> {
 
   Timer? _checkDebounceTimer;
   int _checkSequence = 0;
+  Future<void>? _suggestionsFuture;
+  bool _isRegenerating = false;
+  bool _isSubmittingAlumni = false;
 
   @override
   AuthState build() {
     ref.onDispose(() {
       _checkDebounceTimer?.cancel();
     });
-    final session = ref.watch(sessionProvider);
+    ref.listen<(SessionStatus, VerifiedCampusProfile?, String)>(
+      sessionProvider.select(
+        (s) => (s.status, s.verifiedProfile, s.user.handle),
+      ),
+      (previous, next) {
+        final (status, verified, handle) = next;
+        final isAuthed = status == SessionStatus.authenticated ||
+            status == SessionStatus.onboarding;
+        if (status == SessionStatus.unauthenticated) {
+          state = AuthState(
+            selectedMode: state.selectedMode,
+            isSigningIn: false,
+            isAuthenticated: false,
+            verifiedProfile: null,
+            handle: '',
+            availability: HandleAvailability.tooShort,
+            quickPickHandles: const <String>[],
+          );
+          return;
+        }
+        state = state.copyWith(
+          selectedMode: verified?.mode ?? state.selectedMode,
+          isAuthenticated: isAuthed,
+          verifiedProfile: verified ?? state.verifiedProfile,
+          handle: state.handle.isEmpty && handle.isNotEmpty ? handle : null,
+          availability: state.handle.isEmpty && handle.isNotEmpty
+              ? validateHandleSyntax(handle)
+              : null,
+        );
+      },
+    );
+    final session = ref.read(sessionProvider);
     final currentHandle = session.user.handle;
     return AuthState(
       selectedMode: session.verifiedProfile?.mode ?? AuthPortalMode.student,
@@ -200,12 +234,26 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 
   /// Loads live handle suggestions via `GET /users/handles/suggestions?count=4`.
-  Future<void> loadHandleSuggestions({bool pickFirstIfEmpty = true}) async {
+  Future<void> loadHandleSuggestions({bool pickFirstIfEmpty = true}) {
+    final active = _suggestionsFuture;
+    if (active != null) return active;
+
+    final future =
+        _loadHandleSuggestionsImpl(pickFirstIfEmpty: pickFirstIfEmpty)
+            .whenComplete(() {
+      _suggestionsFuture = null;
+    });
+    _suggestionsFuture = future;
+    return future;
+  }
+
+  Future<void> _loadHandleSuggestionsImpl({bool pickFirstIfEmpty = true}) async {
     try {
       final payload = await ref.read(apiClientProvider).getJson(
         '/users/handles/suggestions',
         queryParameters: <String, dynamic>{'count': 4},
       );
+      if (!ref.mounted) return;
       final rawHandles =
           payload['handles'] as List<dynamic>? ?? const <dynamic>[];
       final suggestions = rawHandles
@@ -241,12 +289,15 @@ class AuthNotifier extends Notifier<AuthState> {
   /// Fetches fresh server suggestions via `GET /users/handles/suggestions`
   /// and rotates to an available handle.
   Future<void> regenerateHandle() async {
+    if (_isRegenerating) return;
+    _isRegenerating = true;
     _checkDebounceTimer?.cancel();
     try {
       final payload = await ref.read(apiClientProvider).getJson(
         '/users/handles/suggestions',
         queryParameters: <String, dynamic>{'count': 4},
       );
+      if (!ref.mounted) return;
       final rawHandles =
           payload['handles'] as List<dynamic>? ?? const <dynamic>[];
       final suggestions = rawHandles
@@ -269,8 +320,12 @@ class AuthNotifier extends Notifier<AuthState> {
         clearErrorMessage: true,
       );
     } on ApiException catch (error) {
+      if (!ref.mounted) return;
       state = state.copyWith(errorMessage: error.message);
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _isRegenerating = false;
+    }
   }
 
   /// Persists chosen handle via `POST /users/onboarding`.
@@ -342,6 +397,8 @@ class AuthNotifier extends Notifier<AuthState> {
     String? graduationYear,
     String? rollNumber,
   }) async {
+    if (_isSubmittingAlumni) return null;
+    _isSubmittingAlumni = true;
     try {
       final formMap = <String, dynamic>{
         if (graduationYear != null && graduationYear.trim().isNotEmpty)
@@ -362,6 +419,8 @@ class AuthNotifier extends Notifier<AuthState> {
       return null;
     } catch (_) {
       return null;
+    } finally {
+      _isSubmittingAlumni = false;
     }
   }
 }

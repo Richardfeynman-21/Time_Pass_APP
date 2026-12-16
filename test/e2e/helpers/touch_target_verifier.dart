@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:trashly/core/widgets/trashly_avatar.dart';
 import 'package:trashly/core/widgets/trashly_button.dart';
 import 'package:trashly/core/widgets/trashly_icon_button.dart';
+import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
 
 /// Audits all visible, hit-testable interactive controls on screen for a
 /// minimum `[minSize] x [minSize]` dp touch target (default `48.0 x 48.0`),
@@ -90,6 +91,7 @@ void expectMinimumTouchTargets(
           w is ListTile ||
           w is NavigationBar ||
           w is NavigationRail ||
+          w is StitchFloatingNavBar ||
           w is Switch ||
           w is Checkbox ||
           w is Radio<dynamic> ||

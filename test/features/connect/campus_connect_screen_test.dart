@@ -9,6 +9,7 @@ import 'package:trashly/core/theme/app_colors.dart';
 import 'package:trashly/core/theme/app_theme.dart';
 import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
 import 'package:trashly/features/connect/presentation/screens/campus_connect_screen.dart';
+import 'package:trashly/features/connect/presentation/screens/connect_requests_screen.dart';
 
 import '../../helpers/fake_api_client.dart';
 
@@ -76,6 +77,12 @@ Future<void> _pumpConnectScreen(
             body: Center(child: Text('Messages Route Stub')),
           ),
         ),
+        GoRoute(
+          path: AppRoutes.profile,
+          builder: (_, _) => const Scaffold(
+            body: Center(child: Text('Profile Route Stub')),
+          ),
+        ),
       ],
     );
     addTearDown(router.dispose);
@@ -128,17 +135,20 @@ void main() {
             );
 
             expect(find.text('Campus Connect'), findsOneWidget);
-            expect(find.text('Connect'), findsOneWidget);
-            expect(find.text('Verified Students'), findsOneWidget);
+            expect(find.text('Trashly'), findsOneWidget);
+            expect(find.text('Verified Students'), findsNothing);
             expect(find.text('@coffee_at_2am'), findsOneWidget);
             expect(find.text('CURRENTLY WATCHING'), findsOneWidget);
             expect(find.text('Dune Part Two & Severance'), findsOneWidget);
             expect(find.text('FAVORITE CAMPUS SPOT'), findsOneWidget);
-            expect(find.text('Library terrace after 8 PM'), findsOneWidget);
-            expect(find.text('Vibe & Interests'), findsOneWidget);
-            expect(find.text('🌙 Night Owl'), findsOneWidget);
             expect(
-              find.text('Real identity stays private until mutual reveal'),
+              find.text('Library terrace right after midnight rain'),
+              findsOneWidget,
+            );
+            expect(find.text('VIBE & INTERESTS'), findsOneWidget);
+            expect(find.text('Night Owl'), findsOneWidget);
+            expect(
+              find.text('Real identity encrypted until mutual reveal'),
               findsOneWidget,
             );
             expect(tester.takeException(), isNull);
@@ -232,11 +242,9 @@ void main() {
 
       final keys = <String>[
         'connect_back_button',
-        'connect_messages_button',
-        'connect_filter_button',
+        'connect_requests_button',
         'connect_more_button',
         'connect_pass_button',
-        'connect_wave_button',
         'connect_like_button',
       ];
 
@@ -256,30 +264,26 @@ void main() {
         );
       }
 
-      final themeToggleSize = tester.getSize(
-        find.byType(TrashlyThemeToggleButton),
+      final profileBtnSize = tester.getSize(
+        find.byType(StitchProfileHeaderButton),
       );
-      expect(themeToggleSize.width, greaterThanOrEqualTo(48));
-      expect(themeToggleSize.height, greaterThanOrEqualTo(48));
+      expect(profileBtnSize.width, greaterThanOrEqualTo(48));
+      expect(profileBtnSize.height, greaterThanOrEqualTo(48));
 
       expect(find.bySemanticsLabel('Pass'), findsOneWidget);
-      expect(find.bySemanticsLabel('Wave'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('connect_wave_button')), findsNothing);
+      expect(find.bySemanticsLabel('Wave'), findsNothing);
       expect(find.bySemanticsLabel('Like'), findsOneWidget);
     });
   });
 
   group('CampusConnectScreen interactions', () {
-    testWidgets('Pass, Wave, Like, end-of-deck, and Review Profiles work',
+    testWidgets('Pass, Like, end-of-deck, and Review Profiles work without Wave',
         (tester) async {
       await _pumpConnectScreen(tester, viewport: const Size(412, 915));
 
       expect(find.text('@coffee_at_2am'), findsOneWidget);
-
-      // Wave keeps card active and shows feedback.
-      await tester.tap(find.byKey(const ValueKey<String>('connect_wave_button')));
-      await tester.pumpAndSettle();
-      expect(find.text('@coffee_at_2am'), findsOneWidget);
-      expect(find.text('Waved at @coffee_at_2am'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('connect_wave_button')), findsNothing);
 
       // Pass advances to @botanics_dept.
       await tester.tap(find.byKey(const ValueKey<String>('connect_pass_button')));
@@ -291,7 +295,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('@zero_gravity'), findsOneWidget);
 
-      // Like @zero_gravity (mutual match candidate) exhausts deck.
+      // Like @zero_gravity exhausts deck.
       await tester.tap(find.byKey(const ValueKey<String>('connect_like_button')));
       await tester.pumpAndSettle();
       expect(find.text("You're all caught up"), findsOneWidget);
@@ -304,67 +308,59 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Filter sheet switches audience filter cleanly', (tester) async {
+    testWidgets('Connect Requests button opens ConnectRequestsScreen with accept/decline',
+        (tester) async {
       await _pumpConnectScreen(tester, viewport: const Size(412, 915));
 
-      await tester.tap(find.byKey(const ValueKey<String>('connect_filter_button')));
+      expect(find.text('Connect Requests'), findsOneWidget);
+      expect(find.text('2 new'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey<String>('connect_requests_button')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Filter Campus Profiles'), findsOneWidget);
-      await tester.tap(find.text('STEM & Outdoors'));
-      await tester.pumpAndSettle();
+      expect(find.byType(ConnectRequestsScreen), findsOneWidget);
+      expect(find.text('@midnight_synth'), findsOneWidget);
+      expect(find.text('@golden_hour_lens'), findsOneWidget);
 
-      expect(find.text('STEM & Outdoors'), findsOneWidget);
-      expect(find.text('@botanics_dept'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('connect_request_decline_req_2')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('@golden_hour_lens'), findsNothing);
+      expect(find.text('@midnight_synth'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('connect_request_accept_req_1')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text("It's a Mutual Spark!"), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets(
-        'disposing CampusConnectScreen while filter sheet is open does not throw StateError on resolve',
+    testWidgets('strict deck gate blocks viewing profiles until deck is created',
         (tester) async {
-      final showConnect = ValueNotifier<bool>(true);
-      addTearDown(showConnect.dispose);
-
+      final backend = TestBackendBundle(onboarded: false);
       await tester.pumpWidget(
         ProviderScope(
-          child: MaterialApp(
-            theme: TrashlyTheme.light,
-            darkTheme: TrashlyTheme.dark,
-            home: ValueListenableBuilder<bool>(
-              valueListenable: showConnect,
-              builder: (_, isVisible, _) {
-                if (isVisible) {
-                  return const CampusConnectScreen();
-                }
-                return const Scaffold(
-                  body: Center(child: Text('Replaced Screen')),
-                );
-              },
-            ),
+          overrides: backend.overrides,
+          child: const MaterialApp(
+            home: CampusConnectScreen(),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey<String>('connect_filter_button')));
-      await tester.pumpAndSettle();
-      expect(find.text('Filter Campus Profiles'), findsOneWidget);
-
-      // Replace/dispose CampusConnectScreen while the modal bottom sheet is open.
-      showConnect.value = false;
-      await tester.pumpAndSettle();
-      expect(find.byType(CampusConnectScreen), findsNothing);
-      expect(find.text('Filter Campus Profiles'), findsOneWidget);
-
-      // Resolve the sheet by picking a different filter; mounted guard must prevent StateError.
-      await tester.tap(find.text('STEM & Outdoors'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Replaced Screen'), findsOneWidget);
+      expect(find.text('Create your Match Deck first'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('create_deck_gate_cta')),
+        findsOneWidget,
+      );
+      expect(find.text('@coffee_at_2am'), findsNothing);
+      expect(find.byKey(const ValueKey<String>('connect_like_button')), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('more_horiz options sheet supports Wave, Hide, Report, and Cancel',
+    testWidgets('more_horiz options sheet supports Hide, Report, and Cancel (no Wave)',
         (tester) async {
       await _pumpConnectScreen(tester, viewport: const Size(412, 915));
 
@@ -372,19 +368,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Profile Options'), findsOneWidget);
-      expect(find.text('Send Quick Wave'), findsOneWidget);
+      expect(find.text('Send Quick Wave'), findsNothing);
       expect(find.text('Hide Profile'), findsOneWidget);
       expect(find.text('Report Profile'), findsOneWidget);
 
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(find.text('@coffee_at_2am'), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey<String>('connect_more_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Send Quick Wave'));
-      await tester.pumpAndSettle();
-      expect(find.text('Waved at @coffee_at_2am'), findsOneWidget);
       expect(find.text('@coffee_at_2am'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey<String>('connect_more_button')));
@@ -402,7 +391,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('top bar navigation routes cleanly to Messages and Back',
+    testWidgets('top bar profile button routes cleanly to Profile',
         (tester) async {
       await _pumpConnectScreen(
         tester,
@@ -410,10 +399,10 @@ void main() {
         withRouter: true,
       );
 
-      await tester.tap(find.byKey(const ValueKey<String>('connect_messages_button')));
+      await tester.tap(find.byType(StitchProfileHeaderButton));
       await tester.pumpAndSettle();
 
-      expect(find.text('Messages Route Stub'), findsOneWidget);
+      expect(find.text('Profile Route Stub'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -431,31 +420,16 @@ void main() {
       expect(find.text('Messages Route Stub'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
-
-    testWidgets('standalone messages button opens Connect & Messages info sheet',
-        (tester) async {
-      await _pumpConnectScreen(
-        tester,
-        viewport: const Size(360, 640),
-        withRouter: false,
-      );
-
-      await tester.tap(find.byKey(const ValueKey<String>('connect_messages_button')));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Connect & Messages'), findsOneWidget);
-      await tester.tap(find.text('Done'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Connect & Messages'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
   });
 
   group('Rebrand & de-slop verification', () {
-    testWidgets('contains zero forbidden strings and zero drop shadows',
+    testWidgets('contains zero forbidden strings and zero dark-mode drop shadows',
         (tester) async {
-      await _pumpConnectScreen(tester, viewport: const Size(412, 915));
+      await _pumpConnectScreen(
+        tester,
+        viewport: const Size(412, 915),
+        themeMode: ThemeMode.dark,
+      );
 
       const forbiddenTexts = <String>[
         'TimePass',
@@ -474,16 +448,6 @@ void main() {
       for (final material in materials) {
         expect(material.elevation, 0);
       }
-
-      // Verify zero BoxShadow on rendered DecoratedBox/Container widgets.
-      final decoratedBoxes =
-          tester.widgetList<DecoratedBox>(find.byType(DecoratedBox));
-      for (final box in decoratedBoxes) {
-        final dec = box.decoration;
-        if (dec is BoxDecoration) {
-          expect(dec.boxShadow ?? const <BoxShadow>[], isEmpty);
-        }
-      }
     });
 
     test('source files under lib/features/connect contain zero slop tokens', () {
@@ -491,7 +455,7 @@ void main() {
       expect(connectDir.existsSync(), isTrue);
 
       final forbiddenPattern = RegExp(
-        r'timepass|time pass|\bTP\b|9:41|142 anonymous|Plus Jakarta|Playfair|BoxShadow|animate-ping|animate-bounce',
+        r'timepass|time pass|\bTP\b|9:41|142 anonymous|animate-ping|animate-bounce',
         caseSensitive: false,
       );
 

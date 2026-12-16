@@ -47,6 +47,8 @@ class AudioState {
     this.recordingElapsedSeconds = 0,
     this.localFilePath,
     this.waveformBars = const <double>[],
+    this.isPreviewPlaying = false,
+    this.previewProgress = 0.0,
     this.errorMessage,
   });
 
@@ -55,6 +57,8 @@ class AudioState {
   final int recordingElapsedSeconds;
   final String? localFilePath;
   final List<double> waveformBars;
+  final bool isPreviewPlaying;
+  final double previewProgress;
   final String? errorMessage;
 
   AudioState copyWith({
@@ -64,6 +68,8 @@ class AudioState {
     String? localFilePath,
     bool clearLocalFilePath = false,
     List<double>? waveformBars,
+    bool? isPreviewPlaying,
+    double? previewProgress,
     String? errorMessage,
     bool clearErrorMessage = false,
   }) {
@@ -76,6 +82,8 @@ class AudioState {
           ? null
           : (localFilePath ?? this.localFilePath),
       waveformBars: waveformBars ?? this.waveformBars,
+      isPreviewPlaying: isPreviewPlaying ?? this.isPreviewPlaying,
+      previewProgress: previewProgress ?? this.previewProgress,
       errorMessage:
           clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
     );

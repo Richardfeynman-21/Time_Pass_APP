@@ -8,8 +8,7 @@ import 'package:trashly/core/router/app_routes.dart';
 import 'package:trashly/core/session/session_provider.dart';
 import 'package:trashly/core/theme/app_colors.dart';
 import 'package:trashly/core/theme/theme_provider.dart';
-import 'package:trashly/features/auth/domain/models/auth_models.dart';
-import 'package:trashly/features/profile/domain/models/profile_models.dart';
+import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
 import 'package:trashly/main.dart';
 
 import '../../helpers/fake_api_client.dart';
@@ -83,23 +82,19 @@ Future<GoRouter> pumpTrashlyApp(
       initialLocation == AppRoutes.onboardingIdentity;
   final backend = TestBackendBundle(authenticated: !isAuthRoute);
   final seededSession = isAuthRoute
-      ? SessionState(
+      ? SessionState.fromSeedJson(
           status: initialLocation == AppRoutes.onboardingIdentity
               ? SessionStatus.onboarding
               : SessionStatus.unauthenticated,
-          verifiedProfile: VerifiedCampusProfile.fromJson(
-            backend.adapter.verifiedProfileJson,
-          ),
-          user: initialLocation == AppRoutes.onboardingIdentity
-              ? const UserProfileState.empty().copyWith(handle: 'campus_owl_26')
-              : const UserProfileState.empty(),
+          verifiedProfileJson: backend.adapter.verifiedProfileJson,
+          userJson: initialLocation == AppRoutes.onboardingIdentity
+              ? const <String, dynamic>{'handle': 'campus_owl_26'}
+              : null,
         )
-      : SessionState(
+      : SessionState.fromSeedJson(
           status: SessionStatus.authenticated,
-          user: UserProfileState.fromJson(backend.adapter.userJson),
-          verifiedProfile: VerifiedCampusProfile.fromJson(
-            backend.adapter.verifiedProfileJson,
-          ),
+          userJson: backend.adapter.userJson,
+          verifiedProfileJson: backend.adapter.verifiedProfileJson,
           unreadConnectCount: 1,
         );
 
@@ -172,14 +167,17 @@ void expectThemeApplied(
 }
 
 /// Taps a primary shell destination by [label], adapting between
-/// [NavigationBar] (`width < 600`) and [NavigationRail] (`width >= 600`).
+/// [StitchFloatingNavBar] (`width < 600`) and [NavigationRail] (`width >= 600`).
 Future<void> tapShellDestination(WidgetTester tester, String label) async {
   final dpr = tester.view.devicePixelRatio;
-  final width = tester.view.physicalSize.width / (dpr == 0 ? 1.0 : dpr);
+  final size = tester.view.physicalSize / (dpr == 0 ? 1.0 : dpr);
+  final width = size.width;
+  final height = size.height;
 
-  final Finder navFinder = width < 600.0 &&
-          find.byType(NavigationBar).evaluate().isNotEmpty
-      ? find.byType(NavigationBar)
+  final bool useCompactNav = width < 600.0 &&
+      find.byType(StitchFloatingNavBar).evaluate().isNotEmpty;
+  final Finder navFinder = useCompactNav
+      ? find.byType(StitchFloatingNavBar)
       : find.byType(NavigationRail);
 
   expect(
@@ -190,13 +188,28 @@ Future<void> tapShellDestination(WidgetTester tester, String label) async {
 
   final destination = find.descendant(
     of: navFinder,
-    matching: find.text(label),
+    matching: useCompactNav
+        ? find.bySemanticsLabel(label)
+        : find.text(label),
   );
   expect(
     destination,
     findsOneWidget,
     reason: 'Shell destination "$label" should exist in $navFinder.',
   );
+
+  if (useCompactNav) {
+    final center = tester.getCenter(destination);
+    if (center.dy >= height || center.dy < 0) {
+      final verticalScrollables = find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      );
+      if (verticalScrollables.evaluate().isNotEmpty) {
+        await tester.drag(verticalScrollables.first, const Offset(0, 180));
+        await pumpAndSettleBounded(tester);
+      }
+    }
+  }
 
   await tester.ensureVisible(destination);
   await tester.tap(destination);

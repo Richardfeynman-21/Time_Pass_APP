@@ -35,6 +35,7 @@ Future<void> _showProfileSheet({
 }) {
   return showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
@@ -97,7 +98,11 @@ Future<void> _showProfileSheet({
                         iconColor: colors.inkMuted,
                         visualSize: 36,
                         iconSize: 20,
-                        onPressed: () => Navigator.of(sheetContext).pop(),
+                        onPressed: () {
+                          if (sheetContext.mounted) {
+                            Navigator.of(sheetContext).pop();
+                          }
+                        },
                       ),
                     ],
                   ),
@@ -119,123 +124,172 @@ Future<void> showAvatarPickerSheet(
   WidgetRef ref,
   String currentEmoji,
 ) {
-  var selected = currentEmoji;
   return _showProfileSheet(
     context: context,
     title: 'Profile photo',
-    builder: (sheetContext) {
-      return StatefulBuilder(
-        builder: (context, setState) {
-          final colors = context.trashlyColors;
-          final textTheme = Theme.of(context).textTheme;
-          final accent = ProfileStyleTokens.accentSolid(context);
-          final subtle = ProfileStyleTokens.subtleSurface(context);
+    builder: (_) => _AvatarPickerSheetBody(initialEmoji: currentEmoji),
+  );
+}
 
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  const spacing = AppSpacing.xs;
-                  final itemWidth =
-                      ((constraints.maxWidth - (spacing * 2)) / 3).floorToDouble();
-                  return Wrap(
-                    spacing: spacing,
-                    runSpacing: spacing,
-                    children: _kAvatarChoices.map((choice) {
-                      final isSelected = selected == choice.emoji;
-                      return SizedBox(
-                        width: itemWidth,
-                        child: Material(
-                          color: subtle,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: AppRadius.inputAll,
-                            side: BorderSide(
-                              color: isSelected ? accent : colors.border,
-                              width: isSelected ? 2 : 1,
-                            ),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            onTap: () {
-                              unawaited(HapticFeedback.selectionClick());
-                              setState(() => selected = choice.emoji);
-                            },
-                            borderRadius: AppRadius.inputAll,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.xs,
-                                vertical: AppSpacing.md,
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  Container(
-                                    width: 48,
-                                    height: 48,
-                                    decoration: BoxDecoration(
-                                      color: colors.cardSurface,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      choice.emoji,
-                                      style: const TextStyle(fontSize: 22),
-                                    ),
-                                  ),
-                                  const SizedBox(height: AppSpacing.xs),
-                                  Text(
-                                    choice.label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: textTheme.labelSmall?.copyWith(
-                                      color: colors.inkPrimary,
-                                      fontWeight: isSelected
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(growable: false),
-                  );
-                },
-              ),
-              const SizedBox(height: AppSpacing.md),
-              ProfileCtaButton(
-                label: 'Save',
-                onPressed: () => unawaited(() async {
-                  final error = await ref
-                      .read(profileProvider.notifier)
-                      .updateAvatarEmoji(selected);
-                  if (!context.mounted) return;
-                  if (error != null) {
-                    showStitchToast(
-                      context,
-                      error,
-                      icon: Icons.error_outline,
-                      iconColor: context.trashlyColors.error,
-                    );
-                    return;
-                  }
-                  Navigator.of(sheetContext).pop();
-                  showStitchToast(
-                    context,
-                    'Profile photo saved',
-                    icon: Icons.check_circle,
-                  );
-                }()),
-              ),
-            ],
-          );
-        },
+class _AvatarPickerSheetBody extends ConsumerStatefulWidget {
+  const _AvatarPickerSheetBody({required this.initialEmoji});
+
+  final String initialEmoji;
+
+  @override
+  ConsumerState<_AvatarPickerSheetBody> createState() =>
+      _AvatarPickerSheetBodyState();
+}
+
+class _AvatarPickerSheetBodyState
+    extends ConsumerState<_AvatarPickerSheetBody> {
+  late String _selected;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.initialEmoji;
+  }
+
+  Future<void> _save() async {
+    if (_isSaving) return;
+    setState(() => _isSaving = true);
+    final error =
+        await ref.read(profileProvider.notifier).updateAvatarEmoji(_selected);
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+    if (error != null) {
+      showStitchToast(
+        context,
+        error,
+        icon: Icons.error_outline,
+        iconColor: context.trashlyColors.error,
       );
-    },
+      return;
+    }
+    Navigator.of(context).pop();
+    showStitchToast(
+      context,
+      'Profile photo saved',
+      icon: Icons.check_circle,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.trashlyColors;
+    final textTheme = Theme.of(context).textTheme;
+    final accent = ProfileStyleTokens.accentSolid(context);
+    final subtle = ProfileStyleTokens.subtleSurface(context);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        LayoutBuilder(
+          builder: (context, constraints) {
+            const spacing = AppSpacing.xs;
+            final itemWidth =
+                ((constraints.maxWidth - (spacing * 2)) / 3).floorToDouble();
+            return Wrap(
+              spacing: spacing,
+              runSpacing: spacing,
+              children: _kAvatarChoices.map((choice) {
+                final isSelected = _selected == choice.emoji;
+                return SizedBox(
+                  width: itemWidth,
+                  child: Material(
+                    color: subtle,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: AppRadius.inputAll,
+                      side: BorderSide(
+                        color: isSelected ? accent : colors.border,
+                        width: isSelected ? 2 : 1,
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () {
+                        unawaited(HapticFeedback.selectionClick());
+                        setState(() => _selected = choice.emoji);
+                      },
+                      borderRadius: AppRadius.inputAll,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.xs,
+                          vertical: AppSpacing.md,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: colors.cardSurface,
+                                shape: BoxShape.circle,
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                choice.emoji,
+                                style: const TextStyle(fontSize: 22),
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(
+                              choice.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.labelSmall?.copyWith(
+                                color: colors.inkPrimary,
+                                fontWeight: isSelected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(growable: false),
+            );
+          },
+        ),
+        const SizedBox(height: AppSpacing.md),
+        ProfileCtaButton(
+          label: 'Save',
+          onPressed: _isSaving ? null : () => unawaited(_save()),
+        ),
+      ],
+    );
+  }
+}
+
+InputDecoration _sheetTextFieldDecoration(
+  BuildContext context, {
+  String? hintText,
+}) {
+  final colors = context.trashlyColors;
+  final accent = ProfileStyleTokens.accentSolid(context);
+  return InputDecoration(
+    hintText: hintText,
+    filled: true,
+    fillColor: ProfileStyleTokens.subtleSurface(context),
+    border: OutlineInputBorder(
+      borderRadius: AppRadius.inputAll,
+      borderSide: BorderSide(color: colors.border, width: 1),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: AppRadius.inputAll,
+      borderSide: BorderSide(color: colors.border, width: 1),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: AppRadius.inputAll,
+      borderSide: BorderSide(color: accent, width: 1.5),
+    ),
   );
 }
 
@@ -244,82 +298,97 @@ Future<void> showEditBioSheet(
   BuildContext context,
   WidgetRef ref,
   String currentBio,
-) async {
-  final controller = TextEditingController(text: currentBio);
-  await _showProfileSheet(
+) {
+  return _showProfileSheet(
     context: context,
     title: 'Edit bio',
-    builder: (sheetContext) {
-      final colors = sheetContext.trashlyColors;
-      final textTheme = Theme.of(sheetContext).textTheme;
-      final accent = ProfileStyleTokens.accentSolid(sheetContext);
-
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Text(
-            'Short bio',
-            style: textTheme.labelMedium?.copyWith(color: colors.inkMuted),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          TextField(
-            controller: controller,
-            maxLines: 3,
-            maxLength: 120,
-            autofocus: true,
-            style: textTheme.bodySmall?.copyWith(color: colors.inkPrimary),
-            decoration: InputDecoration(
-              filled: true,
-              fillColor: ProfileStyleTokens.subtleSurface(sheetContext),
-              border: OutlineInputBorder(
-                borderRadius: AppRadius.inputAll,
-                borderSide: BorderSide(color: colors.border, width: 1),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: AppRadius.inputAll,
-                borderSide: BorderSide(color: colors.border, width: 1),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: AppRadius.inputAll,
-                borderSide: BorderSide(color: accent, width: 1.5),
-              ),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          ProfileCtaButton(
-            label: 'Save',
-            onPressed: () => unawaited(() async {
-              final next = controller.text.trim();
-              if (next.isEmpty) {
-                Navigator.of(sheetContext).pop();
-                return;
-              }
-              final error =
-                  await ref.read(profileProvider.notifier).updateBio(next);
-              if (!context.mounted) return;
-              if (error != null) {
-                showStitchToast(
-                  context,
-                  error,
-                  icon: Icons.error_outline,
-                  iconColor: context.trashlyColors.error,
-                );
-                return;
-              }
-              Navigator.of(sheetContext).pop();
-              showStitchToast(
-                context,
-                'Bio saved',
-                icon: Icons.check_circle,
-              );
-            }()),
-          ),
-        ],
-      );
-    },
+    builder: (_) => _EditBioSheetBody(initialBio: currentBio),
   );
-  controller.dispose();
+}
+
+class _EditBioSheetBody extends ConsumerStatefulWidget {
+  const _EditBioSheetBody({required this.initialBio});
+
+  final String initialBio;
+
+  @override
+  ConsumerState<_EditBioSheetBody> createState() => _EditBioSheetBodyState();
+}
+
+class _EditBioSheetBodyState extends ConsumerState<_EditBioSheetBody> {
+  late final TextEditingController _controller;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialBio);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_isSaving) return;
+    final next = _controller.text.trim();
+    if (next.isEmpty) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() => _isSaving = true);
+    final error = await ref.read(profileProvider.notifier).updateBio(next);
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+    if (error != null) {
+      showStitchToast(
+        context,
+        error,
+        icon: Icons.error_outline,
+        iconColor: context.trashlyColors.error,
+      );
+      return;
+    }
+    Navigator.of(context).pop();
+    showStitchToast(
+      context,
+      'Bio saved',
+      icon: Icons.check_circle,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.trashlyColors;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          'Short bio',
+          style: textTheme.labelMedium?.copyWith(color: colors.inkMuted),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        TextField(
+          controller: _controller,
+          maxLines: 3,
+          maxLength: 120,
+          autofocus: true,
+          style: textTheme.bodySmall?.copyWith(color: colors.inkPrimary),
+          decoration: _sheetTextFieldDecoration(context),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        ProfileCtaButton(
+          label: 'Save',
+          onPressed: _isSaving ? null : () => unawaited(_save()),
+        ),
+      ],
+    );
+  }
 }
 
 /// Opens the Notifications preference bottom sheet.
@@ -330,284 +399,274 @@ Future<void> showNotificationsSheet(
   required bool initialMessages,
   required bool initialConfessions,
 }) {
-  var matches = initialMatches;
-  var messages = initialMessages;
-  var confessions = initialConfessions;
-
   return _showProfileSheet(
     context: context,
     title: 'Notifications',
-    builder: (sheetContext) {
-      return StatefulBuilder(
-        builder: (context, setState) {
-          final subtle = ProfileStyleTokens.subtleSurface(context);
-
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: subtle,
-                  borderRadius: AppRadius.inputAll,
-                ),
-                child: ProfileSwitchRow(
-                  title: 'New campus matches',
-                  value: matches,
-                  onChanged: (v) => setState(() => matches = v),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: subtle,
-                  borderRadius: AppRadius.inputAll,
-                ),
-                child: ProfileSwitchRow(
-                  title: 'Direct messages & reveals',
-                  value: messages,
-                  onChanged: (v) => setState(() => messages = v),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: subtle,
-                  borderRadius: AppRadius.inputAll,
-                ),
-                child: ProfileSwitchRow(
-                  title: 'Confession replies',
-                  value: confessions,
-                  onChanged: (v) => setState(() => confessions = v),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              ProfileCtaButton(
-                label: 'Save',
-                onPressed: () => unawaited(() async {
-                  final error = await ref
-                      .read(profileProvider.notifier)
-                      .updateNotifications(
-                        matches: matches,
-                        messages: messages,
-                        confessions: confessions,
-                      );
-                  if (!context.mounted) return;
-                  if (error != null) {
-                    showStitchToast(
-                      context,
-                      error,
-                      icon: Icons.error_outline,
-                      iconColor: context.trashlyColors.error,
-                    );
-                    return;
-                  }
-                  Navigator.of(sheetContext).pop();
-                  showStitchToast(
-                    context,
-                    'Notification preferences saved',
-                    icon: Icons.check_circle,
-                  );
-                }()),
-              ),
-            ],
-          );
-        },
-      );
-    },
+    builder: (_) => _NotificationsSheetBody(
+      initialMatches: initialMatches,
+      initialMessages: initialMessages,
+      initialConfessions: initialConfessions,
+    ),
   );
+}
+
+class _NotificationsSheetBody extends ConsumerStatefulWidget {
+  const _NotificationsSheetBody({
+    required this.initialMatches,
+    required this.initialMessages,
+    required this.initialConfessions,
+  });
+
+  final bool initialMatches;
+  final bool initialMessages;
+  final bool initialConfessions;
+
+  @override
+  ConsumerState<_NotificationsSheetBody> createState() =>
+      _NotificationsSheetBodyState();
+}
+
+class _NotificationsSheetBodyState
+    extends ConsumerState<_NotificationsSheetBody> {
+  late bool _matches;
+  late bool _messages;
+  late bool _confessions;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _matches = widget.initialMatches;
+    _messages = widget.initialMessages;
+    _confessions = widget.initialConfessions;
+  }
+
+  Future<void> _save() async {
+    if (_isSaving) return;
+    setState(() => _isSaving = true);
+    final error = await ref.read(profileProvider.notifier).updateNotifications(
+          matches: _matches,
+          messages: _messages,
+          confessions: _confessions,
+        );
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+    if (error != null) {
+      showStitchToast(
+        context,
+        error,
+        icon: Icons.error_outline,
+        iconColor: context.trashlyColors.error,
+      );
+      return;
+    }
+    Navigator.of(context).pop();
+    showStitchToast(
+      context,
+      'Notification preferences saved',
+      icon: Icons.check_circle,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final subtle = ProfileStyleTokens.subtleSurface(context);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: subtle,
+            borderRadius: AppRadius.inputAll,
+          ),
+          child: ProfileSwitchRow(
+            title: 'New campus matches',
+            value: _matches,
+            onChanged: (v) => setState(() => _matches = v),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: subtle,
+            borderRadius: AppRadius.inputAll,
+          ),
+          child: ProfileSwitchRow(
+            title: 'Direct messages & reveals',
+            value: _messages,
+            onChanged: (v) => setState(() => _messages = v),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: subtle,
+            borderRadius: AppRadius.inputAll,
+          ),
+          child: ProfileSwitchRow(
+            title: 'Confession replies',
+            value: _confessions,
+            onChanged: (v) => setState(() => _confessions = v),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        ProfileCtaButton(
+          label: 'Save',
+          onPressed: _isSaving ? null : () => unawaited(_save()),
+        ),
+      ],
+    );
+  }
 }
 
 /// Opens the Appearance bottom sheet toggling [themeModeProvider].
 Future<void> showAppearanceSheet(BuildContext context, WidgetRef ref) {
-  final currentDark = Theme.of(context).brightness == Brightness.dark;
-  var pendingDark = currentDark;
-
+  final currentMode = ref.read(themeModeProvider);
   return _showProfileSheet(
     context: context,
     title: 'Appearance',
-    builder: (sheetContext) {
-      return StatefulBuilder(
-        builder: (context, setState) {
-          final colors = context.trashlyColors;
-          final textTheme = Theme.of(context).textTheme;
-          final accent = ProfileStyleTokens.accentSolid(context);
-          final subtle = ProfileStyleTokens.subtleSurface(context);
-
-          Widget buildModeCard({
-            required String label,
-            required IconData icon,
-            required bool selected,
-            required VoidCallback onTap,
-          }) {
-            return Expanded(
-              child: Material(
-                color: subtle,
-                shape: RoundedRectangleBorder(
-                  borderRadius: AppRadius.inputAll,
-                  side: BorderSide(
-                    color: selected ? accent : colors.border,
-                    width: selected ? 2 : 1,
-                  ),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () {
-                    unawaited(HapticFeedback.selectionClick());
-                    onTap();
-                  },
-                  borderRadius: AppRadius.inputAll,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 84),
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: <Widget>[
-                          Icon(icon, size: 24, color: colors.inkPrimary),
-                          const SizedBox(height: AppSpacing.xs),
-                          Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.bodyMedium?.copyWith(
-                              color: colors.inkPrimary,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            );
-          }
-
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  buildModeCard(
-                    label: 'Light',
-                    icon: Icons.light_mode_outlined,
-                    selected: !pendingDark,
-                    onTap: () => setState(() => pendingDark = false),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  buildModeCard(
-                    label: 'AMOLED Dark',
-                    icon: Icons.dark_mode_outlined,
-                    selected: pendingDark,
-                    onTap: () => setState(() => pendingDark = true),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
-              ProfileCtaButton(
-                label: 'Save',
-                onPressed: () {
-                  ref.read(themeModeProvider.notifier).setThemeMode(
-                        pendingDark ? ThemeMode.dark : ThemeMode.light,
-                      );
-                  Navigator.of(sheetContext).pop();
-                  showStitchToast(
-                    context,
-                    'Appearance saved',
-                    icon: Icons.check_circle,
-                  );
-                },
-              ),
-            ],
-          );
-        },
-      );
-    },
+    builder: (_) => _AppearanceSheetBody(initialMode: currentMode),
   );
 }
 
-/// Opens the Help & feedback bottom sheet.
-Future<void> showHelpFeedbackSheet(BuildContext context) async {
-  final controller = TextEditingController();
-  await _showProfileSheet(
-    context: context,
-    title: 'Help & feedback',
-    builder: (sheetContext) {
-      final colors = sheetContext.trashlyColors;
-      final textTheme = Theme.of(sheetContext).textTheme;
-      final accent = ProfileStyleTokens.accentSolid(sheetContext);
+class _AppearanceSheetBody extends ConsumerStatefulWidget {
+  const _AppearanceSheetBody({required this.initialMode});
 
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Text(
-            'Send feedback to Trashly campus team',
-            style: textTheme.labelMedium?.copyWith(color: colors.inkMuted),
+  final ThemeMode initialMode;
+
+  @override
+  ConsumerState<_AppearanceSheetBody> createState() =>
+      _AppearanceSheetBodyState();
+}
+
+class _AppearanceSheetBodyState extends ConsumerState<_AppearanceSheetBody> {
+  late ThemeMode _pendingMode;
+
+  @override
+  void initState() {
+    super.initState();
+    _pendingMode = widget.initialMode;
+  }
+
+  Widget _buildModeCard({
+    required BuildContext context,
+    required String label,
+    required IconData icon,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final colors = context.trashlyColors;
+    final textTheme = Theme.of(context).textTheme;
+    final accent = ProfileStyleTokens.accentSolid(context);
+    final subtle = ProfileStyleTokens.subtleSurface(context);
+
+    return Expanded(
+      child: Material(
+        color: subtle,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.inputAll,
+          side: BorderSide(
+            color: selected ? accent : colors.border,
+            width: selected ? 2 : 1,
           ),
-          const SizedBox(height: AppSpacing.xs),
-          TextField(
-            controller: controller,
-            maxLines: 3,
-            style: textTheme.bodySmall?.copyWith(color: colors.inkPrimary),
-            decoration: InputDecoration(
-              hintText: 'Tell us what could be better...',
-              filled: true,
-              fillColor: ProfileStyleTokens.subtleSurface(sheetContext),
-              border: OutlineInputBorder(
-                borderRadius: AppRadius.inputAll,
-                borderSide: BorderSide(color: colors.border, width: 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            unawaited(HapticFeedback.selectionClick());
+            onTap();
+          },
+          borderRadius: AppRadius.inputAll,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 84),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xs,
+                vertical: AppSpacing.md,
               ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: AppRadius.inputAll,
-                borderSide: BorderSide(color: colors.border, width: 1),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: AppRadius.inputAll,
-                borderSide: BorderSide(color: accent, width: 1.5),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  Icon(icon, size: 22, color: colors.inkPrimary),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: colors.inkPrimary,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
-          const SizedBox(height: AppSpacing.md),
-          ProfileCtaButton(
-            label: 'Save & Send',
-            onPressed: () => unawaited(() async {
-              final container = ProviderScope.containerOf(context, listen: false);
-              final error = await container
-                  .read(profileProvider.notifier)
-                  .submitFeedback(controller.text);
-              if (!context.mounted) return;
-              if (error != null) {
-                showStitchToast(
-                  context,
-                  error,
-                  icon: Icons.error_outline,
-                  iconColor: context.trashlyColors.error,
-                );
-                return;
-              }
-              Navigator.of(sheetContext).pop();
-              showStitchToast(
-                context,
-                'Feedback sent',
-                icon: Icons.check_circle,
-              );
-            }()),
-          ),
-        ],
-      );
-    },
-  );
-  controller.dispose();
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            _buildModeCard(
+              context: context,
+              label: 'System',
+              icon: Icons.brightness_auto_outlined,
+              selected: _pendingMode == ThemeMode.system,
+              onTap: () => setState(() => _pendingMode = ThemeMode.system),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            _buildModeCard(
+              context: context,
+              label: 'Light',
+              icon: Icons.light_mode_outlined,
+              selected: _pendingMode == ThemeMode.light,
+              onTap: () => setState(() => _pendingMode = ThemeMode.light),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            _buildModeCard(
+              context: context,
+              label: 'AMOLED',
+              icon: Icons.dark_mode_outlined,
+              selected: _pendingMode == ThemeMode.dark,
+              onTap: () => setState(() => _pendingMode = ThemeMode.dark),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
+        ProfileCtaButton(
+          label: 'Save',
+          onPressed: () {
+            ref.read(themeModeProvider.notifier).setThemeMode(_pendingMode);
+            if (!mounted) return;
+            Navigator.of(context).pop();
+            showStitchToast(
+              context,
+              'Appearance saved',
+              icon: Icons.check_circle,
+            );
+          },
+        ),
+      ],
+    );
+  }
 }
 
 /// Opens the `Delete your account?` Stitch confirmation dialog.
 Future<bool> showDeleteAccountDialog(BuildContext context) async {
   final confirmed = await showDialog<bool>(
     context: context,
+    useRootNavigator: true,
     barrierDismissible: true,
     builder: (dialogContext) {
       final colors = dialogContext.trashlyColors;
@@ -624,7 +683,7 @@ Future<bool> showDeleteAccountDialog(BuildContext context) async {
         insetPadding: const EdgeInsets.all(AppSpacing.md),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 360),
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(AppSpacing.xl),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -665,7 +724,11 @@ Future<bool> showDeleteAccountDialog(BuildContext context) async {
                   label: 'Delete my account',
                   backgroundColor: colors.error,
                   foregroundColor: AppColors.darkInkPrimary,
-                  onPressed: () => Navigator.of(dialogContext).pop(true),
+                  onPressed: () {
+                    if (dialogContext.mounted) {
+                      Navigator.of(dialogContext).pop(true);
+                    }
+                  },
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 ConstrainedBox(
@@ -678,14 +741,25 @@ Future<bool> showDeleteAccountDialog(BuildContext context) async {
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
-                      onTap: () => Navigator.of(dialogContext).pop(false),
+                      onTap: () {
+                        if (dialogContext.mounted) {
+                          Navigator.of(dialogContext).pop(false);
+                        }
+                      },
                       borderRadius: AppRadius.inputAll,
-                      child: Center(
-                        child: Text(
-                          'Keep account',
-                          style: textTheme.labelLarge?.copyWith(
-                            color: colors.inkPrimary,
-                            fontWeight: FontWeight.w600,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.md,
+                          vertical: AppSpacing.sm,
+                        ),
+                        child: Center(
+                          child: Text(
+                            'Keep account',
+                            textAlign: TextAlign.center,
+                            style: textTheme.labelLarge?.copyWith(
+                              color: colors.inkPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ),

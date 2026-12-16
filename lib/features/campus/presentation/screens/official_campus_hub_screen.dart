@@ -6,11 +6,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/trashly_button.dart';
 import '../../../../core/widgets/trashly_card.dart';
 import '../../../../core/widgets/trashly_chrome_visibility.dart';
 import '../../../../core/widgets/trashly_logo.dart';
 import '../../../../core/widgets/trashly_pulse_dot.dart';
 import '../../../../core/widgets/trashly_shell_scaffold.dart';
+import '../../../../core/widgets/trashly_skeleton.dart';
 import '../../domain/models/campus_models.dart';
 import '../providers/campus_provider.dart';
 import '../widgets/ask_alumni_tab.dart';
@@ -32,7 +34,9 @@ class OfficialCampusHubScreen extends ConsumerStatefulWidget {
 
 class _OfficialCampusHubScreenState
     extends ConsumerState<OfficialCampusHubScreen> {
-  final ScrollController _scrollController = ScrollController();
+  final ScrollController _eventsScrollController = ScrollController();
+  final ScrollController _askAlumniScrollController = ScrollController();
+  final ScrollController _opportunitiesScrollController = ScrollController();
 
   @override
   void initState() {
@@ -46,7 +50,9 @@ class _OfficialCampusHubScreenState
 
   @override
   void dispose() {
-    _scrollController.dispose();
+    _eventsScrollController.dispose();
+    _askAlumniScrollController.dispose();
+    _opportunitiesScrollController.dispose();
     super.dispose();
   }
 
@@ -62,135 +68,133 @@ class _OfficialCampusHubScreenState
     final bottomContentPadding =
         (viewportWidth < 600.0 ? 112.0 : AppSpacing.xl) + bottomInset;
 
-    ref.listen<CampusHubTab>(
-      campusProvider.select((s) => s.activeTab),
-      (previous, next) {
-        if (previous != next && _scrollController.hasClients) {
-          _scrollController.jumpTo(0);
-        }
-      },
-    );
-
     return Scaffold(
       resizeToAvoidBottomInset: true,
       backgroundColor: colors.canvas,
       body: SafeArea(
         bottom: false,
         child: TrashlyAutoHideChromeHost(
-          child: Column(
-            children: <Widget>[
-              _OfficialHubHeader(
-                activeTab: state.activeTab,
-                onTabSelected: notifier.selectTab,
-                maxWidth: viewportWidth >= 600 ? 680 : double.infinity,
-              ),
-            Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
+          child: Consumer(
+            builder: (chromeContext, childRef, _) {
+              childRef.listen<CampusHubTab>(
+                campusProvider.select((s) => s.activeTab),
+                (previous, next) {
+                  if (previous != next) {
+                    TrashlyChromeVisibilityScope.maybeOf(chromeContext)?.show();
+                  }
+                },
+              );
+              return Column(
+                children: <Widget>[
+                  _OfficialHubHeader(
+                    activeTab: state.activeTab,
+                    onTabSelected: notifier.selectTab,
                     maxWidth: viewportWidth >= 600 ? 680 : double.infinity,
                   ),
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 200),
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeInCubic,
-                    child: switch (state.activeTab) {
-                      CampusHubTab.events => RefreshIndicator(
-                          key: const ValueKey<CampusHubTab>(
-                            CampusHubTab.events,
-                          ),
-                          onRefresh: notifier.loadAll,
-                          child: ListView(
-                            controller: _scrollController,
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            padding: EdgeInsets.fromLTRB(
-                              AppSpacing.md,
-                              AppSpacing.md,
-                              AppSpacing.md,
-                              bottomContentPadding,
-                            ),
-                            children: <Widget>[
-                              if (state.isLoading && state.events.isEmpty)
-                                const Padding(
-                                  padding: EdgeInsets.symmetric(
-                                    vertical: AppSpacing.xxl,
-                                  ),
-                                  child: Center(
-                                    child: CircularProgressIndicator(),
-                                  ),
-                                )
-                              else
-                                _EventsTabBody(
-                                  events: state.events,
-                                  isEventReminded: state.isEventReminded,
-                                  onToggleReminder: (id) => unawaited(
-                                    notifier.toggleEventReminder(id),
-                                  ),
-                                  onOpenAskAlumni: () =>
-                                      notifier.selectTab(CampusHubTab.askAlumni),
-                                ),
-                            ],
-                          ),
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth:
+                              viewportWidth >= 600 ? 680 : double.infinity,
                         ),
-                      CampusHubTab.askAlumni => AskAlumniTab(
-                          key: const ValueKey<CampusHubTab>(
-                            CampusHubTab.askAlumni,
-                          ),
-                          questions: state.questions,
-                          isOnWishlist: isOnWishlist,
-                          bottomPadding: bottomContentPadding,
-                          onJoinWishlist: () =>
-                              unawaited(wishlistNotifier.joinWishlist()),
-                          onOpenComposer: () {
-                            unawaited(
-                              showAskAlumniComposerSheet(
-                                context: context,
-                                onSubmit: notifier.submitAlumniQuestion,
+                        child: IndexedStack(
+                          index: state.activeTab.index,
+                          children: <Widget>[
+                            TickerMode(
+                              enabled: state.activeTab == CampusHubTab.events,
+                              child: RefreshIndicator(
+                                onRefresh: notifier.loadAll,
+                                child: ListView(
+                                  controller: _eventsScrollController,
+                                  physics:
+                                      const AlwaysScrollableScrollPhysics(),
+                                  padding: EdgeInsets.fromLTRB(
+                                    AppSpacing.md,
+                                    AppSpacing.md,
+                                    AppSpacing.md,
+                                    bottomContentPadding,
+                                  ),
+                                  children: <Widget>[
+                                    if (state.isLoading && state.events.isEmpty)
+                                      const TrashlyCampusHubSkeleton()
+                                    else
+                                      _EventsTabBody(
+                                        events: state.events,
+                                        errorMessage: state.errorMessage,
+                                        isEventReminded: state.isEventReminded,
+                                        onToggleReminder: (id) => unawaited(
+                                          notifier.toggleEventReminder(id),
+                                        ),
+                                        onRetry: () =>
+                                            unawaited(notifier.loadAll()),
+                                        onOpenAskAlumni: () => notifier
+                                            .selectTab(CampusHubTab.askAlumni),
+                                      ),
+                                  ],
+                                ),
                               ),
-                            );
-                          },
-                        ),
-                      CampusHubTab.opportunities => RefreshIndicator(
-                          key: const ValueKey<CampusHubTab>(
-                            CampusHubTab.opportunities,
-                          ),
-                          onRefresh: notifier.loadAll,
-                          child: ListView(
-                            controller: _scrollController,
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            padding: EdgeInsets.fromLTRB(
-                              AppSpacing.md,
-                              AppSpacing.md,
-                              AppSpacing.md,
-                              bottomContentPadding,
                             ),
-                            children: <Widget>[
-                              if (state.isLoading && state.opportunities.isEmpty)
-                                const Padding(
-                                  padding: EdgeInsets.symmetric(
-                                    vertical: AppSpacing.xxl,
+                            TickerMode(
+                              enabled:
+                                  state.activeTab == CampusHubTab.askAlumni,
+                              child: AskAlumniTab(
+                                questions: state.questions,
+                                scrollController: _askAlumniScrollController,
+                                isOnWishlist: isOnWishlist,
+                                bottomPadding: bottomContentPadding,
+                                onJoinWishlist: () =>
+                                    unawaited(wishlistNotifier.joinWishlist()),
+                                onOpenComposer: () {
+                                  unawaited(
+                                    showAskAlumniComposerSheet(
+                                      context: context,
+                                      onSubmit: notifier.submitAlumniQuestion,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                            TickerMode(
+                              enabled:
+                                  state.activeTab == CampusHubTab.opportunities,
+                              child: RefreshIndicator(
+                                onRefresh: notifier.loadAll,
+                                child: ListView(
+                                  controller: _opportunitiesScrollController,
+                                  physics:
+                                      const AlwaysScrollableScrollPhysics(),
+                                  padding: EdgeInsets.fromLTRB(
+                                    AppSpacing.md,
+                                    AppSpacing.md,
+                                    AppSpacing.md,
+                                    bottomContentPadding,
                                   ),
-                                  child: Center(
-                                    child: CircularProgressIndicator(),
-                                  ),
-                                )
-                              else
-                                OpportunitiesTab(
-                                  opportunities: state.opportunities,
-                                  savedOpportunityIds: state.savedOpportunityIds,
-                                  onToggleSave: (id) => unawaited(
-                                    notifier.toggleSavedOpportunity(id),
-                                  ),
+                                  children: <Widget>[
+                                    if (state.isLoading &&
+                                        state.opportunities.isEmpty)
+                                      const TrashlyCampusHubSkeleton()
+                                    else
+                                      OpportunitiesTab(
+                                        opportunities: state.opportunities,
+                                        savedOpportunityIds:
+                                            state.savedOpportunityIds,
+                                        onToggleSave: (id) => unawaited(
+                                          notifier.toggleSavedOpportunity(id),
+                                        ),
+                                      ),
+                                  ],
                                 ),
-                            ],
-                          ),
+                              ),
+                            ),
+                          ],
                         ),
-                    },
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ),
-          ],
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -217,9 +221,24 @@ class _OfficialHubHeader extends StatelessWidget {
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.canvas.withValues(alpha: 0.95),
+        color: isDark ? colors.canvas.withValues(alpha: 0.95) : null,
+        gradient: isDark
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: <Color>[
+                  AppColors.lightBlueSoft,
+                  colors.surface,
+                ],
+              ),
         border: Border(
-          bottom: BorderSide(color: colors.border, width: 1),
+          bottom: BorderSide(
+            color: isDark
+                ? colors.border
+                : AppColors.lightBlue.withValues(alpha: 0.16),
+            width: 1,
+          ),
         ),
       ),
       child: Center(
@@ -246,7 +265,7 @@ class _OfficialHubHeader extends StatelessWidget {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: <Widget>[
-                                const TrashlyLogoMark(size: 28),
+                                const TrashlyLogoMark(size: 36),
                                 const SizedBox(width: AppSpacing.xs),
                                 Flexible(
                                   child: Text(
@@ -306,14 +325,18 @@ class _OfficialHubHeader extends StatelessWidget {
 class _EventsTabBody extends StatelessWidget {
   const _EventsTabBody({
     required this.events,
+    this.errorMessage,
     required this.isEventReminded,
     required this.onToggleReminder,
+    required this.onRetry,
     required this.onOpenAskAlumni,
   });
 
   final List<CampusEvent> events;
+  final String? errorMessage;
   final bool Function(String eventId) isEventReminded;
   final ValueChanged<String> onToggleReminder;
+  final VoidCallback onRetry;
   final VoidCallback onOpenAskAlumni;
 
   @override
@@ -331,18 +354,29 @@ class _EventsTabBody extends StatelessWidget {
             child: Column(
               children: <Widget>[
                 Icon(
-                  Icons.event_note_outlined,
+                  errorMessage != null
+                      ? Icons.cloud_off_outlined
+                      : Icons.event_note_outlined,
                   size: 32,
                   color: colors.inkMuted,
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  'No upcoming campus events',
+                  errorMessage ?? 'No upcoming campus events',
                   textAlign: TextAlign.center,
                   style: textTheme.titleSmall?.copyWith(
                     color: colors.inkPrimary,
                   ),
                 ),
+                if (errorMessage != null) ...<Widget>[
+                  const SizedBox(height: AppSpacing.md),
+                  TrashlyButton(
+                    label: 'Retry',
+                    size: TrashlyButtonSize.compact,
+                    leadingIcon: Icons.refresh,
+                    onPressed: onRetry,
+                  ),
+                ],
               ],
             ),
           )

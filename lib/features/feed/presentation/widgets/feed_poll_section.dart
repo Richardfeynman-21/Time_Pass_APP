@@ -4,12 +4,11 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../domain/models/feed_models.dart';
 
-/// Interactive structured poll section rendered inside feed/thread cards.
+/// Interactive X-style structured poll section rendered inside feed and thread views.
 class FeedPollSection extends StatelessWidget {
   const FeedPollSection({
     super.key,
@@ -27,61 +26,64 @@ class FeedPollSection extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final accent = isDark ? AppColors.darkRose : AppColors.lightBlueAccent;
     final total = poll.totalVotes;
-    final hasVoted = poll.userVotedOptionId != null &&
-        poll.userVotedOptionId!.isNotEmpty;
+    final hasVoted =
+        poll.userVotedOptionId != null && poll.userVotedOptionId!.isNotEmpty;
 
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      decoration: BoxDecoration(
-        color: colors.surfaceRecessed,
-        borderRadius: AppRadius.mdAll,
-        border: Border.all(color: colors.border, width: 1),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          if (poll.question != null && poll.question!.trim().isNotEmpty) ...<Widget>[
-            Text(
-              poll.question!,
-              style: textTheme.labelLarge?.copyWith(color: colors.inkPrimary),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (poll.question != null && poll.question!.trim().isNotEmpty) ...<Widget>[
+          Text(
+            poll.question!,
+            style: textTheme.labelLarge?.copyWith(
+              color: colors.inkPrimary,
+              fontWeight: FontWeight.w600,
             ),
-            const SizedBox(height: AppSpacing.xs),
-          ],
-          for (var i = 0; i < poll.options.length; i++) ...<Widget>[
-            _PollOptionRow(
-              option: poll.options[i],
-              totalVotes: total,
-              isSelected: poll.userVotedOptionId == poll.options[i].id,
-              showResults: hasVoted,
-              accent: accent,
-              onTap: onVoteOption == null
-                  ? null
-                  : () {
-                      unawaited(HapticFeedback.selectionClick());
-                      onVoteOption!(poll.options[i].id);
-                    },
+          ),
+          const SizedBox(height: 4),
+        ],
+        for (var i = 0; i < poll.options.length; i++) ...<Widget>[
+          _PollOptionRow(
+            option: poll.options[i],
+            totalVotes: total,
+            isSelected: poll.userVotedOptionId == poll.options[i].id,
+            showResults: hasVoted,
+            accent: accent,
+            onTap: onVoteOption == null
+                ? null
+                : () {
+                    unawaited(HapticFeedback.selectionClick());
+                    onVoteOption!(poll.options[i].id);
+                  },
+          ),
+          if (i < poll.options.length - 1) const SizedBox(height: 4),
+        ],
+        const SizedBox(height: 4),
+        Row(
+          children: <Widget>[
+            Flexible(
+              child: Text(
+                '$total ${total == 1 ? 'vote' : 'votes'}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.tabular(
+                  textTheme.labelSmall ?? const TextStyle(fontSize: 12),
+                ).copyWith(color: colors.inkMuted),
+              ),
             ),
-            if (i < poll.options.length - 1)
-              const SizedBox(height: AppSpacing.xxs),
-          ],
-          const SizedBox(height: AppSpacing.xs),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: <Widget>[
-              Flexible(
-                child: Text(
-                  '$total ${total == 1 ? 'vote' : 'votes'}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.tabular(
-                    textTheme.labelSmall ?? const TextStyle(fontSize: 11),
-                  ).copyWith(color: colors.inkMuted),
+            if (hasVoted) ...<Widget>[
+              Text(
+                ' · Voted',
+                style: textTheme.labelSmall?.copyWith(
+                  color: accent,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
-          ),
-        ],
-      ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -107,72 +109,108 @@ class _PollOptionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.trashlyColors;
     final textTheme = Theme.of(context).textTheme;
-    final ratio = totalVotes > 0 ? (option.votes / totalVotes).clamp(0.0, 1.0) : 0.0;
+    final ratio =
+        totalVotes > 0 ? (option.votes / totalVotes).clamp(0.0, 1.0) : 0.0;
     final percentLabel = '${(ratio * 100).round()}%';
+    final radius = BorderRadius.circular(10);
 
     return Material(
-      color: colors.cardSurface,
-      borderRadius: AppRadius.smAll,
+      color: showResults ? colors.surfaceRecessed : Colors.transparent,
+      elevation: 0,
+      borderRadius: radius,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        borderRadius: AppRadius.smAll,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 40),
-          decoration: BoxDecoration(
-            borderRadius: AppRadius.smAll,
-            border: Border.all(
-              color: isSelected ? accent : colors.border,
-              width: isSelected ? 1.5 : 1,
-            ),
+        borderRadius: radius,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: AppSpacing.minTouchTarget,
           ),
-          child: Stack(
-            children: <Widget>[
-              if (showResults)
-                Positioned.fill(
-                  child: FractionallySizedBox(
-                    alignment: Alignment.centerLeft,
-                    widthFactor: ratio,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: accent.withValues(alpha: isSelected ? 0.18 : 0.08),
-                      ),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              border: Border.all(
+                color: isSelected
+                    ? accent
+                    : (showResults ? colors.border : accent.withValues(alpha: 0.45)),
+                width: isSelected ? 1.5 : 1,
+              ),
+            ),
+            child: Stack(
+              alignment: Alignment.centerLeft,
+              children: <Widget>[
+                if (showResults)
+                  Positioned.fill(
+                    child: TweenAnimationBuilder<double>(
+                      duration: const Duration(milliseconds: 280),
+                      curve: Curves.easeOutCubic,
+                      tween: Tween<double>(begin: 0, end: ratio),
+                      builder: (context, value, _) {
+                        return FractionallySizedBox(
+                          alignment: Alignment.centerLeft,
+                          widthFactor: value,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: accent.withValues(
+                                alpha: isSelected ? 0.22 : 0.09,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
-                ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: 9,
-                ),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        option.text,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: colors.inkPrimary,
-                          fontWeight:
-                              isSelected ? FontWeight.w600 : FontWeight.w500,
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: 11,
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Row(
+                          children: <Widget>[
+                            Flexible(
+                              child: Text(
+                                option.text,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: colors.inkPrimary,
+                                  fontSize: 13.5,
+                                  fontWeight: isSelected || !showResults
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            if (isSelected) ...<Widget>[
+                              const SizedBox(width: 6),
+                              Icon(
+                                Icons.check_circle,
+                                size: 15,
+                                color: accent,
+                              ),
+                            ],
+                          ],
                         ),
                       ),
-                    ),
-                    if (showResults) ...<Widget>[
-                      const SizedBox(width: AppSpacing.xs),
-                      Text(
-                        percentLabel,
-                        style: AppTypography.tabular(
-                          textTheme.labelSmall ?? const TextStyle(fontSize: 11),
-                        ).copyWith(
-                          color: isSelected ? accent : colors.inkMuted,
-                          fontWeight: FontWeight.w600,
+                      if (showResults) ...<Widget>[
+                        const SizedBox(width: AppSpacing.xs),
+                        Text(
+                          percentLabel,
+                          style: AppTypography.tabular(
+                            textTheme.labelMedium ??
+                                const TextStyle(fontSize: 12),
+                          ).copyWith(
+                            color: isSelected ? accent : colors.inkPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

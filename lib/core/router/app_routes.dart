@@ -13,6 +13,7 @@ abstract final class AppRoutes {
   static String confessionGuessesPath(String id) => '/confessions/$id/guesses';
   static const String campus = '/campus';
   static const String connect = '/connect';
+  static const String connectRequests = '/connect/requests';
   static const String messages = '/messages';
   static const String chatReveal = '/chat/:id/reveal';
   static String chatRevealPath(String id) => '/chat/$id/reveal';
@@ -21,4 +22,8 @@ abstract final class AppRoutes {
   static const String profileAccount = '/profile/account';
   static const String profilePrivacy = '/profile/privacy';
   static const String profileAbout = '/profile/about';
+  static const String profileHelp = '/profile/help';
+  static const String profileActivity = '/profile/activity';
+  static String profileActivityPath({String filter = 'all'}) =>
+      '/profile/activity?filter=$filter';
 }

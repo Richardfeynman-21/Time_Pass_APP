@@ -1,9 +1,13 @@
+import 'dart:async' show unawaited;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/trashly_avatar.dart';
+import '../../../../core/widgets/trashly_icon_button.dart';
+import '../../../../core/widgets/trashly_media_viewer.dart';
 import '../../domain/models/messages_models.dart';
 
 /// Stitch chat bubble supporting received/sent styling, blue-gradient outbound
@@ -21,6 +25,9 @@ class ChatBubble extends StatelessWidget {
     this.reactionEmoji,
     this.showSeenReceipt = false,
     this.onLongPress,
+    this.isAudioPlaying = false,
+    this.audioProgress = 0.0,
+    this.onToggleAudio,
   });
 
   final ChatMessage message;
@@ -33,6 +40,9 @@ class ChatBubble extends StatelessWidget {
   final String? reactionEmoji;
   final bool showSeenReceipt;
   final VoidCallback? onLongPress;
+  final bool isAudioPlaying;
+  final double audioProgress;
+  final VoidCallback? onToggleAudio;
 
   @override
   Widget build(BuildContext context) {
@@ -136,43 +146,41 @@ class ChatBubble extends StatelessWidget {
                 ],
                 if (message.mediaUrl != null &&
                     message.mediaUrl!.trim().isNotEmpty) ...<Widget>[
-                  ClipRRect(
-                    borderRadius: AppRadius.mdAll,
-                    child: Image.network(
-                      message.mediaUrl!,
-                      width: maxBubbleWidth - 28,
-                      height: 160,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const Icon(
-                        Icons.broken_image_outlined,
-                        size: 28,
+                  GestureDetector(
+                    onTap: () => unawaited(
+                      showTrashlyMediaViewer(
+                        context,
+                        items: <MediaViewerItem>[
+                          MediaViewerItem.network(message.mediaUrl!.trim()),
+                        ],
+                      ),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: AppRadius.mdAll,
+                      child: Image.network(
+                        message.mediaUrl!,
+                        width: maxBubbleWidth - 28,
+                        height: 160,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const Icon(
+                          Icons.broken_image_outlined,
+                          size: 28,
+                        ),
                       ),
                     ),
                   ),
                   if (message.text.trim().isNotEmpty) const SizedBox(height: 6),
                 ],
-                if (message.audioUrl != null &&
-                    message.audioUrl!.trim().isNotEmpty) ...<Widget>[
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(
-                        Icons.graphic_eq,
-                        size: 18,
-                        color: isOutbound ? Colors.white : receivedInk,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Voice note (${message.audioDurationLabel ?? '0:05'})',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: isOutbound ? Colors.white : receivedInk,
-                        ),
-                      ),
-                    ],
+                if (message.hasAudio) ...<Widget>[
+                  _ChatVoiceNotePlayer(
+                    durationLabel: message.audioDurationLabel ?? '0:05',
+                    isOutbound: isOutbound,
+                    inkColor: isOutbound ? Colors.white : receivedInk,
+                    isPlaying: isAudioPlaying,
+                    progress: audioProgress,
+                    onTogglePlay: onToggleAudio,
                   ),
-                  if (message.text.trim().isNotEmpty) const SizedBox(height: 4),
+                  if (message.text.trim().isNotEmpty) const SizedBox(height: 6),
                 ],
                 if (message.text.trim().isNotEmpty)
                   Text(
@@ -276,6 +284,92 @@ class ChatBubble extends StatelessWidget {
           Flexible(child: bubble),
         ],
       ),
+    );
+  }
+}
+
+class _ChatVoiceNotePlayer extends StatelessWidget {
+  const _ChatVoiceNotePlayer({
+    required this.durationLabel,
+    required this.isOutbound,
+    required this.inkColor,
+    required this.isPlaying,
+    required this.progress,
+    this.onTogglePlay,
+  });
+
+  final String durationLabel;
+  final bool isOutbound;
+  final Color inkColor;
+  final bool isPlaying;
+  final double progress;
+  final VoidCallback? onTogglePlay;
+
+  @override
+  Widget build(BuildContext context) {
+    final pillColor = isOutbound
+        ? Colors.white.withValues(alpha: 0.22)
+        : inkColor.withValues(alpha: 0.12);
+    final trackColor = isOutbound
+        ? Colors.white.withValues(alpha: 0.28)
+        : inkColor.withValues(alpha: 0.18);
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        TrashlyIconButton(
+          icon: isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+          semanticLabel: isPlaying ? 'Pause voice note' : 'Play voice note',
+          visualSize: 38,
+          iconSize: 22,
+          backgroundColor: pillColor,
+          iconColor: inkColor,
+          onPressed: onTogglePlay,
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(Icons.graphic_eq, size: 15, color: inkColor),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      isPlaying
+                          ? 'Playing · $durationLabel'
+                          : 'Voice note ($durationLabel)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: inkColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              SizedBox(
+                width: 120,
+                height: 3,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: LinearProgressIndicator(
+                    value: isPlaying ? progress.clamp(0.0, 1.0) : 0.0,
+                    backgroundColor: trackColor,
+                    valueColor: AlwaysStoppedAnimation<Color>(inkColor),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

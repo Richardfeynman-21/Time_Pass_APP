@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trashly/core/router/app_routes.dart';
-import 'package:trashly/features/messages/presentation/widgets/chat_bubble.dart';
+import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
 
 import '../helpers/e2e_environment.dart';
 import '../helpers/error_guard.dart';
@@ -19,6 +19,7 @@ const List<String> _kAllCanonicalRoutes = <String>[
   AppRoutes.createPost,
   '/thread/1',
   AppRoutes.confessions,
+  AppRoutes.confessionNew,
   AppRoutes.campus,
   AppRoutes.connect,
   AppRoutes.messages,
@@ -58,11 +59,14 @@ Finder _findFirstMatchingText(List<String> candidates) {
 Finder _findBackControl() {
   for (final candidate in <Finder>[
     find.byType(BackButton),
+    find.byKey(const ValueKey<String>('connect_back_button')),
+    find.byKey(const ValueKey<String>('chat_back_button')),
     find.byTooltip('Back'),
-    find.bySemanticsLabel('Back'),
+    find.bySemanticsLabel(RegExp(r'^Back\b')),
     find.byIcon(Icons.arrow_back),
     find.byIcon(Icons.arrow_back_ios_new),
     find.byIcon(Icons.arrow_back_ios),
+    find.byIcon(Icons.chevron_left),
   ]) {
     if (candidate.evaluate().isNotEmpty) {
       return candidate.first;
@@ -153,6 +157,16 @@ Future<void> _scrollToVisible(WidgetTester tester, Finder finder) async {
   expect(finder, findsWidgets);
   await tester.ensureVisible(finder.first);
   await pumpAndSettleBounded(tester);
+  final element = finder.first.evaluate().first;
+  if (tester.getCenter(finder.first).dy < 120.0 &&
+      Scrollable.maybeOf(element) != null) {
+    await Scrollable.ensureVisible(
+      element,
+      alignment: 0.35,
+      duration: Duration.zero,
+    );
+    await pumpAndSettleBounded(tester);
+  }
 }
 
 Future<void> _scrollToAndTap(WidgetTester tester, Finder finder) async {
@@ -220,7 +234,10 @@ bool _hasInteractiveAncestor(Element element, {bool excludeShellNav = false}) {
   var insideShellNav = false;
   element.visitAncestorElements((ancestor) {
     final w = ancestor.widget;
-    if (excludeShellNav && (w is NavigationBar || w is NavigationRail)) {
+    if (excludeShellNav &&
+        (w is NavigationBar ||
+            w is NavigationRail ||
+            w is StitchFloatingNavBar)) {
       insideShellNav = true;
       return false;
     }
@@ -314,13 +331,13 @@ Finder _findWhisperStopRecordButton() {
 }
 
 Finder _findInteractiveExactText(String label) {
-  final matches = find.text(label);
-  for (final element in matches.evaluate()) {
-    if (_hasInteractiveAncestor(element, excludeShellNav: true)) {
-      return find.byWidget(element.widget);
-    }
-  }
-  return find.byWidgetPredicate((_) => false);
+  return find.byElementPredicate((element) {
+    final w = element.widget;
+    if (w is! Text) return false;
+    final value = w.data ?? w.textSpan?.toPlainText() ?? '';
+    return value == label &&
+        _hasInteractiveAncestor(element, excludeShellNav: true);
+  });
 }
 
 Finder _findInteractiveButtonInSheet(List<String> candidates) {
@@ -377,86 +394,6 @@ Finder _findInteractiveButtonInSheet(List<String> candidates) {
   return find.byWidgetPredicate((_) => false);
 }
 
-Finder _findSheetFieldByLabelOrHint({
-  required String labelPattern,
-  required String hintPattern,
-}) {
-  final sheet = find.byType(BottomSheet);
-  final scope = sheet.evaluate().isNotEmpty ? sheet.last : null;
-  final labelRegex = RegExp(labelPattern, caseSensitive: false);
-  final hintRegex = RegExp(hintPattern, caseSensitive: false);
-
-  final dynamicColumnField = find.byElementPredicate((element) {
-    if (element.widget is! TextField) return false;
-    var matched = false;
-    element.visitAncestorElements((ancestor) {
-      if (ancestor.widget is Column) {
-        final colFinder = find.byWidget(ancestor.widget);
-        final fieldsInColumn = find
-            .descendant(of: colFinder, matching: find.byType(TextField))
-            .evaluate()
-            .length;
-        if (fieldsInColumn == 1) {
-          final hasLabel = find
-              .descendant(
-                of: colFinder,
-                matching: find.byWidgetPredicate((widget) {
-                  if (widget is Text) {
-                    final value =
-                        (widget.data ?? widget.textSpan?.toPlainText() ?? '')
-                            .trim();
-                    return labelRegex.hasMatch(value);
-                  }
-                  return false;
-                }),
-              )
-              .evaluate()
-              .isNotEmpty;
-          if (hasLabel) {
-            matched = true;
-            return false;
-          }
-        }
-      }
-      return true;
-    });
-    return matched;
-  });
-
-  final scopedDynamic = scope != null
-      ? find.descendant(
-          of: find.byType(BottomSheet).last,
-          matching: dynamicColumnField,
-        )
-      : dynamicColumnField;
-  if (scopedDynamic.evaluate().isNotEmpty) {
-    return scopedDynamic;
-  }
-
-  final byDecoration = find.byWidgetPredicate((widget) {
-    if (widget is TextField) {
-      final hint = widget.decoration?.hintText ?? '';
-      final label = widget.decoration?.labelText ?? '';
-      return hintRegex.hasMatch(hint) || labelRegex.hasMatch(label);
-    }
-    return false;
-  });
-  if (scope != null) {
-    final scoped = find.descendant(
-      of: find.byType(BottomSheet).last,
-      matching: byDecoration,
-    );
-    if (scoped.evaluate().isNotEmpty) {
-      return scoped.first;
-    }
-  }
-  if (byDecoration.evaluate().isNotEmpty) {
-    return byDecoration.first;
-  }
-
-  return find.byWidgetPredicate((_) => false);
-}
-
 Finder _findConnectSwipeEntryAction() {
   final interactiveButton = find.byWidgetPredicate((widget) {
     if (widget is IconButton && widget.tooltip != null) {
@@ -471,67 +408,31 @@ Finder _findConnectSwipeEntryAction() {
     return interactiveButton.first;
   }
 
-  final byKeyword = find.textContaining(
-    RegExp(
-      'discover|match deck|campus connect|match|swipe|deck',
-      caseSensitive: false,
-    ),
+  final keywordRegex = RegExp(
+    'discover|match deck|campus connect|match|swipe|deck',
+    caseSensitive: false,
   );
-  for (final element in byKeyword.evaluate()) {
-    if (_hasInteractiveAncestor(element, excludeShellNav: true)) {
-      return find.byWidget(element.widget);
-    }
-  }
-
-  return find.byWidgetPredicate((_) => false);
+  return find.byElementPredicate((element) {
+    final w = element.widget;
+    if (w is! Text) return false;
+    final value = w.data ?? w.textSpan?.toPlainText() ?? '';
+    return keywordRegex.hasMatch(value) &&
+        _hasInteractiveAncestor(element, excludeShellNav: true);
+  });
 }
 
-Finder _findWaveButton() {
-  final byIcon = find.byWidgetPredicate(
+Future<void> _openMutualRevealSheet(WidgetTester tester) async {
+  final moreButton = find.byWidgetPredicate(
     (w) =>
-        w is Icon &&
-        (w.icon == Icons.waving_hand_outlined || w.icon == Icons.waving_hand),
+        w is Icon && (w.icon == Icons.more_horiz || w.icon == Icons.more_vert),
   );
-  if (byIcon.evaluate().isNotEmpty) {
-    return byIcon.first;
-  }
-  final bySemantics = find.bySemanticsLabel(
-    RegExp('wave', caseSensitive: false),
-  );
-  if (bySemantics.evaluate().isNotEmpty) {
-    return bySemantics.first;
-  }
-  final byText = _findTextInsensitive('Wave');
-  for (final element in byText.evaluate()) {
-    if (_hasInteractiveAncestor(element)) {
-      return find.byWidget(element.widget);
-    }
-  }
-  return find.byWidgetPredicate((_) => false);
-}
+  expect(moreButton, findsWidgets);
+  await _scrollToAndTap(tester, moreButton.first);
 
-Finder _findRevealTriggerButton() {
-  final triggerByText = find.textContaining(
-    RegExp('reveal real identity|request mutual reveal', caseSensitive: false),
-  );
-  for (final element in triggerByText.evaluate()) {
-    if (_hasInteractiveAncestor(element)) {
-      return find.byWidget(element.widget);
-    }
-  }
-  final triggerByKey = find.byWidgetPredicate(
-    (w) =>
-        w is Icon &&
-        (w.icon == Icons.key ||
-            w.icon == Icons.key_outlined ||
-            w.icon == Icons.lock_open),
-  );
-  for (final element in triggerByKey.evaluate()) {
-    if (_hasInteractiveAncestor(element)) {
-      return find.byWidget(element.widget);
-    }
-  }
-  return find.byWidgetPredicate((_) => false);
+  final mutualRevealItem = find.text('Mutual Reveal');
+  expect(mutualRevealItem, findsOneWidget);
+  await tester.tap(mutualRevealItem);
+  await pumpAndSettleBounded(tester);
 }
 
 void main() {
@@ -570,13 +471,13 @@ void main() {
             router.routeInformationProvider.value.uri.path,
             AppRoutes.feed,
           );
-          expect(find.byType(NavigationBar), findsOneWidget);
+          expect(find.byType(StitchFloatingNavBar), findsOneWidget);
 
-          // Upvote a feed post before drilling into its thread detail.
-          final upvoteIcon = find.byIcon(Icons.arrow_upward).evaluate().isNotEmpty
-              ? find.byIcon(Icons.arrow_upward).first
-              : find.byIcon(Icons.keyboard_arrow_up).first;
-          await _scrollToAndTap(tester, upvoteIcon);
+          // Like a feed post before drilling into its thread detail.
+          final likeIcon = find.byIcon(Icons.favorite_border);
+          expect(likeIcon, findsWidgets);
+          await _scrollToAndTap(tester, likeIcon.first);
+          expect(find.byIcon(Icons.favorite), findsWidgets);
 
           final postCardTarget = _findFirstMatchingText(const <String>[
             '1.8K mess dosa',
@@ -639,12 +540,10 @@ void main() {
           );
           expect(_findTextInsensitive('Recent Searches'), findsWidgets);
 
-          // Remove all recent searches cleanly and verify empty state.
+          // Remove all recent searches cleanly and verify section hides.
           await _scrollToAndTap(tester, _findTextInsensitive('Clear All'));
-          expect(
-            _findTextInsensitive('No recent searches saved'),
-            findsWidgets,
-          );
+          expect(_findTextInsensitive('Recent Searches'), findsNothing);
+          expect(_findTextInsensitive('Clear All'), findsNothing);
 
           // Query with zero matches renders graceful empty-search state.
           final searchInput = find.byType(TextField).first;
@@ -689,7 +588,7 @@ void main() {
       'T4_03_whisper_tape_recording_and_anti_doxx_confession_flow',
       (tester) async {
         await guardFlutterErrors(tester, () async {
-          await pumpTrashlyApp(
+          final router = await pumpTrashlyApp(
             tester,
             initialLocation: AppRoutes.createPost,
             viewport: Viewports.standardAndroid,
@@ -739,37 +638,33 @@ void main() {
 
           final postButton = _findInteractiveExactText('Post');
           await _scrollToAndTap(tester, postButton);
-          expect(_findTextInsensitive('Write Anonymous Confession'), findsWidgets);
+          expect(
+            router.routeInformationProvider.value.uri.path,
+            AppRoutes.confessionNew,
+          );
+          expect(find.text('New Confession'), findsOneWidget);
 
-          final bodyField = _findSheetFieldByLabelOrHint(
-            labelPattern: r'^Confession$',
-            hintPattern: r'confession|phone numbers|roll IDs|speak|mind',
-          );
-          final hostelField = _findSheetFieldByLabelOrHint(
-            labelPattern: r'^Hostel$',
-            hintPattern: r'1\.8K|hostel',
-          );
-          final letterField = _findSheetFieldByLabelOrHint(
-            labelPattern: r'^First Letter$',
-            hintPattern: r'A–Z|A-Z|initial',
-          );
-          final branchField = _findSheetFieldByLabelOrHint(
-            labelPattern: r'^Branch$',
-            hintPattern: r'CSE|branch',
+          final bodyField = find.byKey(
+            const ValueKey<String>('new_confession_body_field'),
           );
           expect(bodyField, findsOneWidget);
-          expect(hostelField, findsOneWidget);
-          expect(letterField, findsOneWidget);
-          expect(branchField, findsOneWidget);
 
-          // Fill all clue fields BEFORE testing anti-doxx so empty-clue validation
-          // does not mask anti-doxx rejection.
-          await tester.ensureVisible(hostelField);
-          await tester.enterText(hostelField, '1.8K');
-          await tester.ensureVisible(letterField);
-          await tester.enterText(letterField, 'A');
-          await tester.ensureVisible(branchField);
-          await tester.enterText(branchField, 'CSE');
+          // Toggle off "Post without clues" and add a custom clue before testing anti-doxx.
+          final cluesSwitch = find.byType(Switch);
+          expect(cluesSwitch, findsOneWidget);
+          await _scrollToAndTap(tester, cluesSwitch);
+
+          final addClueButton = find.text('Add a clue');
+          await _scrollToAndTap(tester, addClueButton);
+
+          final clueField = find.byKey(
+            const ValueKey<String>('custom_clue_field_0'),
+          );
+          expect(clueField, findsOneWidget);
+          await tester.ensureVisible(clueField);
+          await tester.enterText(clueField, '1.8K · CSE');
+          await pumpAndSettleBounded(tester);
+
           await tester.ensureVisible(bodyField);
           await tester.enterText(
             bodyField,
@@ -777,55 +672,21 @@ void main() {
           );
           await pumpAndSettleBounded(tester);
 
-          final publishButton = _findInteractiveButtonInSheet(const <String>[
-            'Publish Clue',
-            'Publish',
-          ]);
+          final publishButton = find.text('Publish').first;
           await _scrollToAndTap(tester, publishButton);
 
-          // Anti-doxx protection must block submission and never publish PII.
-          expect(_findTextInsensitive('Write Anonymous Confession'), findsWidgets);
+          // Anti-doxx protection must block submission and show privacy error.
+          expect(find.text('New Confession'), findsOneWidget);
           expect(
-            find.descendant(
-              of: find.byType(BottomSheet),
-              matching: find.textContaining(
-                RegExp('blocked|privacy|phone|roll', caseSensitive: false),
-              ),
+            router.routeInformationProvider.value.uri.path,
+            AppRoutes.confessionNew,
+          );
+          expect(
+            find.textContaining(
+              RegExp('blocked|privacy|phone|roll', caseSensitive: false),
             ),
             findsWidgets,
           );
-          expect(
-            find.byWidgetPredicate(
-              (w) =>
-                  w is Text &&
-                  (w.data ?? w.textSpan?.toPlainText() ?? '')
-                      .contains('9876543210'),
-            ),
-            findsNothing,
-          );
-          expect(
-            find.byWidgetPredicate(
-              (w) =>
-                  w is Text &&
-                  (w.data ?? w.textSpan?.toPlainText() ?? '')
-                      .contains('22CSB0A12'),
-            ),
-            findsNothing,
-          );
-
-          // Verify First Letter clue clamping via label/hint finder regardless of
-          // <400dp vs >=400dp layout ordering.
-          await tester.ensureVisible(letterField);
-          await tester.enterText(letterField, 'ABCDE');
-          await pumpAndSettleBounded(tester);
-          final clampedLetterText =
-              tester.widget<TextField>(letterField).controller?.text ?? '';
-          expect(
-            clampedLetterText.length,
-            lessThanOrEqualTo(1),
-            reason: 'First Letter clue must be clamped to at most 1 character.',
-          );
-          expect(clampedLetterText, isNotEmpty);
 
           // Enter valid anonymous confession and publish cleanly.
           await tester.ensureVisible(bodyField);
@@ -836,11 +697,18 @@ void main() {
           await pumpAndSettleBounded(tester);
           await _scrollToAndTap(tester, publishButton);
 
-          expect(_findTextInsensitive('Write Anonymous Confession'), findsNothing);
+          expect(find.text('New Confession'), findsNothing);
+          expect(
+            router.routeInformationProvider.value.uri.path,
+            AppRoutes.confessions,
+          );
           expect(
             find.textContaining('Heard acoustic guitar on 1.8K terrace at midnight'),
             findsWidgets,
           );
+          expect(find.textContaining('1.8K · CSE'), findsWidgets);
+          expect(find.textContaining('9876543210'), findsNothing);
+          expect(find.textContaining('22CSB0A12'), findsNothing);
           expectNoLegacyBrandOrAiSlop(tester);
         });
       },
@@ -874,21 +742,14 @@ void main() {
           final fab = find.byType(FloatingActionButton);
           expect(fab, findsOneWidget);
           await _scrollToAndTap(tester, fab);
-          expect(find.text('New Campus Post'), findsOneWidget);
+          expect(find.text('New Post'), findsOneWidget);
 
-          final submitPost = _findInteractiveButtonInSheet(const <String>[
-            'Publish to Feed',
-            'Publish',
-            'Submit',
-          ]);
-          // Empty post submission must be blocked (stays in compose sheet).
+          final submitPost = find.text('Post');
+          // Empty post submission must be blocked (stays on NewPostScreen).
           await _scrollToAndTap(tester, submitPost);
-          expect(find.text('New Campus Post'), findsOneWidget);
+          expect(find.text('New Post'), findsOneWidget);
 
-          final composeField = _findSheetFieldByLabelOrHint(
-            labelPattern: r'^Post$',
-            hintPattern: r'Share an update|campus question',
-          );
+          final composeField = find.byType(TextField).first;
           expect(composeField, findsOneWidget);
           await tester.ensureVisible(composeField);
           await tester.enterText(
@@ -898,12 +759,15 @@ void main() {
           await pumpAndSettleBounded(tester);
 
           await _scrollToAndTap(tester, submitPost);
-          expect(find.text('New Campus Post'), findsNothing);
+          expect(find.text('New Post'), findsNothing);
 
           expect(
             find.textContaining('See everyone at Hackathon 2026 this Saturday!'),
             findsWidgets,
           );
+
+          await tester.pump(const Duration(milliseconds: 2400));
+          await pumpAndSettleBounded(tester);
 
           await tapShellDestination(tester, 'Campus');
           expect(find.text('Reminded'), findsWidgets);
@@ -932,9 +796,11 @@ void main() {
           expect(_findTextInsensitive('Campus Connect'), findsWidgets);
           expect(_findTextInsensitive('@coffee_at_2am'), findsWidgets);
 
-          // Exercise Wave, Pass, and Like actions cleanly.
-          final waveFinder = _findWaveButton();
-          await _scrollToAndTap(tester, waveFinder);
+          // Exercise Pass and Like actions cleanly (Wave removed).
+          expect(
+            find.byKey(const ValueKey<String>('connect_wave_button')),
+            findsNothing,
+          );
 
           final passFinder = find.byIcon(Icons.close).evaluate().isNotEmpty
               ? find.byIcon(Icons.close).first
@@ -974,15 +840,23 @@ void main() {
           await _scrollToAndTap(tester, sendButton);
           expect(
             find.descendant(
-              of: find.byType(ChatBubble),
+              of: find.byWidgetPredicate(
+                (w) => w.runtimeType.toString() == 'ChatBubble',
+              ),
               matching: find.textContaining('Loved Severance too!'),
             ),
             findsOneWidget,
           );
 
-          // Open Mutual Reveal modal and verify double-blind consent confirmation.
-          final revealTrigger = _findRevealTriggerButton();
-          await _scrollToAndTap(tester, revealTrigger);
+          // Open Mutual Reveal modal via more_horiz -> Mutual Reveal and verify Stay Anonymous + double-blind consent.
+          await _openMutualRevealSheet(tester);
+          expect(_findTextInsensitive('Reveal Real Identity?'), findsWidgets);
+
+          await _scrollToAndTap(tester, _findTextInsensitive('Stay Anonymous'));
+          expect(_findTextInsensitive('Reveal Real Identity?'), findsNothing);
+          expect(find.textContaining('Ananya S.'), findsNothing);
+
+          await _openMutualRevealSheet(tester);
           expect(_findTextInsensitive('Reveal Real Identity?'), findsWidgets);
 
           final requestReveal = _findInteractiveButtonInSheet(const <String>[
@@ -1089,10 +963,11 @@ void main() {
             AppRoutes.onboardingIdentity,
           );
 
-          // Lower-bound 3-char handle validation check.
+          // Lower-bound 3-char handle validation check (wait for 350ms debounce timer).
           final handleField = find.byType(TextField).first;
           await tester.ensureVisible(handleField);
           await tester.enterText(handleField, 'nit');
+          await tester.pump(const Duration(milliseconds: 420));
           await pumpAndSettleBounded(tester);
           expect(_findTextInsensitive('Available'), findsWidgets);
 

@@ -1,9 +1,68 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:trashly/core/network/api_client.dart';
 import 'package:trashly/features/campus/domain/models/campus_models.dart';
 import 'package:trashly/features/campus/presentation/providers/campus_provider.dart';
 
 import '../../helpers/fake_api_client.dart';
+
+class _PartialFailureEventsAdapter implements HttpClientAdapter {
+  _PartialFailureEventsAdapter(this.eventsPayload, {this.failEvents = false});
+
+  final dynamic eventsPayload;
+  final bool failEvents;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final path = options.uri.path;
+    if (path.endsWith('/campus/events')) {
+      if (failEvents) {
+        return ResponseBody.fromString(
+          jsonEncode(const <String, dynamic>{
+            'error': <String, dynamic>{
+              'code': 'SERVER_ERROR',
+              'message': 'Events service unavailable',
+            },
+          }),
+          500,
+          headers: const <String, List<String>>{
+            Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+          },
+        );
+      }
+      return ResponseBody.fromString(
+        jsonEncode(eventsPayload),
+        200,
+        headers: const <String, List<String>>{
+          Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+        },
+      );
+    }
+    return ResponseBody.fromString(
+      jsonEncode(const <String, dynamic>{
+        'error': <String, dynamic>{
+          'code': 'NOT_FOUND',
+          'message': 'Endpoint failed',
+        },
+      }),
+      500,
+      headers: const <String, List<String>>{
+        Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 void main() {
   group('CampusNotifier', () {
@@ -154,6 +213,94 @@ void main() {
       await notifier.toggleEventReminder(firstId);
       expect(container.read(campusProvider).isEventReminded(firstId), isFalse);
       expect(container.read(campusProvider).isEventReminded(secondId), isTrue);
+    });
+
+    test('disposing container while reminder or save request is in flight does not throw',
+        () async {
+      final backend = TestBackendBundle();
+      final container = ProviderContainer(overrides: backend.overrides);
+      await container.read(campusProvider.notifier).loadAll();
+
+      final notifier = container.read(campusProvider.notifier);
+      final eventId = container.read(campusProvider).events.first.id;
+      final oppId = container.read(campusProvider).opportunities.first.id;
+
+      final reminderFuture = notifier.toggleEventReminder(eventId);
+      final saveFuture = notifier.toggleSavedOpportunity(oppId);
+      container.dispose();
+
+      await expectLater(reminderFuture, completes);
+      await expectLater(saveFuture, completes);
+    });
+
+    test(
+        'loads campus events even if opportunities/alumni fail and supports alternate DB payload shapes',
+        () async {
+      final storage = FakeTokenStorage();
+      final adapter = _PartialFailureEventsAdapter(<String, dynamic>{
+        'events': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'event_id': 99,
+            'name': 'SpringSpree Mainstage',
+            'club_name': 'SAC NITW',
+            'category': 'Cultural',
+            'event_date': 'Fri, 20 Nov',
+            'location': 'Main Auditorium',
+            'time': '7:00 PM',
+            'description': 'Opening night concert.',
+            'rsvp_count': '450',
+            'cover_image_url': '',
+            'is_reminded': true,
+          },
+        ],
+      });
+      final dio = Dio(BaseOptions(baseUrl: 'https://test.local/api/v1'))
+        ..httpClientAdapter = adapter;
+      final client = ApiClient(
+        tokenStorage: storage,
+        baseUrl: 'https://test.local/api/v1',
+        dioOverride: dio,
+      );
+      final container = ProviderContainer(
+        overrides: [apiClientProvider.overrideWithValue(client)],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(campusProvider.notifier).loadAll();
+      final state = container.read(campusProvider);
+
+      expect(state.errorMessage, isNull);
+      expect(state.events.length, 1);
+      expect(state.events.first.id, '99');
+      expect(state.events.first.title, 'SpringSpree Mainstage');
+      expect(state.events.first.organizer, 'SAC NITW');
+      expect(state.events.first.venueTimeLine, 'Main Auditorium · 7:00 PM');
+      expect(state.events.first.attendeeCount, 450);
+      expect(state.events.first.coverImageUrl, isNull);
+      expect(state.isEventReminded('99'), isTrue);
+    });
+
+    test('surfaces errorMessage when /campus/events fails instead of masking it',
+        () async {
+      final storage = FakeTokenStorage();
+      final adapter = _PartialFailureEventsAdapter(null, failEvents: true);
+      final dio = Dio(BaseOptions(baseUrl: 'https://test.local/api/v1'))
+        ..httpClientAdapter = adapter;
+      final client = ApiClient(
+        tokenStorage: storage,
+        baseUrl: 'https://test.local/api/v1',
+        dioOverride: dio,
+      );
+      final container = ProviderContainer(
+        overrides: [apiClientProvider.overrideWithValue(client)],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(campusProvider.notifier).ensureLoaded();
+      final state = container.read(campusProvider);
+
+      expect(state.events, isEmpty);
+      expect(state.errorMessage, 'Events service unavailable');
     });
   });
 }

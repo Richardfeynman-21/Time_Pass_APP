@@ -19,6 +19,7 @@ Future<void> showMutualRevealSheet(
 }) {
   return showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
     builder: (_) => MutualRevealSheet(chatId: chatId),
@@ -26,7 +27,7 @@ Future<void> showMutualRevealSheet(
 }
 
 /// Double-blind consent bottom sheet for requesting mutual identity reveal.
-class MutualRevealSheet extends ConsumerWidget {
+class MutualRevealSheet extends ConsumerStatefulWidget {
   const MutualRevealSheet({
     super.key,
     required this.chatId,
@@ -35,11 +36,41 @@ class MutualRevealSheet extends ConsumerWidget {
   final String chatId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MutualRevealSheet> createState() => _MutualRevealSheetState();
+}
+
+class _MutualRevealSheetState extends ConsumerState<MutualRevealSheet> {
+  bool _isSubmitting = false;
+
+  Future<void> _handleRequest() async {
+    if (_isSubmitting) return;
+    setState(() => _isSubmitting = true);
+    try {
+      final err = await ref
+          .read(messagesProvider.notifier)
+          .requestMutualReveal(widget.chatId);
+      if (!mounted) return;
+      if (err != null) {
+        showStitchToast(
+          context,
+          err,
+          icon: Icons.error_outline,
+          iconColor: context.trashlyColors.error,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final colors = context.trashlyColors;
     final textTheme = Theme.of(context).textTheme;
     final conversation = ref.watch(
-      messagesProvider.select((state) => state.conversationById(chatId)),
+      messagesProvider.select((state) => state.conversationById(widget.chatId)),
     );
 
     if (conversation == null) {
@@ -248,21 +279,11 @@ class MutualRevealSheet extends ConsumerWidget {
                     TrashlyButton(
                       label: 'Request Mutual Reveal',
                       leadingIcon: Icons.key_outlined,
+                      isLoading: _isSubmitting,
                       isExpanded: true,
-                      onPressed: () => unawaited(() async {
-                        final err = await ref
-                            .read(messagesProvider.notifier)
-                            .requestMutualReveal(chatId);
-                        if (!context.mounted) return;
-                        if (err != null) {
-                          showStitchToast(
-                            context,
-                            err,
-                            icon: Icons.error_outline,
-                            iconColor: context.trashlyColors.error,
-                          );
-                        }
-                      }()),
+                      onPressed: _isSubmitting
+                          ? null
+                          : () => unawaited(_handleRequest()),
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     TrashlyButton(

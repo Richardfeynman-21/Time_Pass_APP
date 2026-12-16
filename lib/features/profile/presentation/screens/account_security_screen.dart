@@ -17,7 +17,7 @@ import '../providers/profile_provider.dart';
 import '../widgets/profile_header.dart';
 import '../widgets/profile_shared_widgets.dart';
 
-/// Account & Security screen (`/profile/account`) matching Stitch designs.
+/// Account screen (`/profile/account`) showing verified campus identity and handle settings.
 class AccountSecurityScreen extends ConsumerStatefulWidget {
   const AccountSecurityScreen({super.key});
 
@@ -28,9 +28,8 @@ class AccountSecurityScreen extends ConsumerStatefulWidget {
 
 class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
   late final TextEditingController _handleController;
-  late final TextEditingController _currentPasswordController;
-  late final TextEditingController _newPasswordController;
   bool _hasEditedHandle = false;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -38,71 +37,44 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
     _handleController = TextEditingController(
       text: ref.read(profileProvider).formattedHandle,
     );
-    _currentPasswordController = TextEditingController();
-    _newPasswordController = TextEditingController();
   }
 
   @override
   void dispose() {
     _handleController.dispose();
-    _currentPasswordController.dispose();
-    _newPasswordController.dispose();
     super.dispose();
   }
 
   Future<void> _saveChanges() async {
-    final handleInput = _handleController.text.trim();
-    final currentPassword = _currentPasswordController.text;
-    final newPassword = _newPasswordController.text;
-    if (newPassword.isNotEmpty && newPassword.length < 8) {
-      showStitchToast(
-        context,
-        'New password must be at least 8 characters',
-        icon: Icons.error_outline,
-        iconColor: context.trashlyColors.error,
-      );
-      return;
-    }
-
-    final notifier = ref.read(profileProvider.notifier);
-    if (handleInput.isNotEmpty &&
-        handleInput.replaceFirst(RegExp(r'^@+'), '') !=
-            ref.read(profileProvider).handle) {
-      final handleErr = await notifier.updateHandle(handleInput);
-      if (!mounted) return;
-      if (handleErr != null) {
-        showStitchToast(
-          context,
-          handleErr,
-          icon: Icons.error_outline,
-          iconColor: context.trashlyColors.error,
-        );
-        return;
+    if (_isSaving) return;
+    setState(() => _isSaving = true);
+    try {
+      final handleInput = _handleController.text.trim();
+      final notifier = ref.read(profileProvider.notifier);
+      if (handleInput.isNotEmpty &&
+          handleInput.replaceFirst(RegExp(r'^@+'), '') !=
+              ref.read(profileProvider).handle) {
+        final handleErr = await notifier.updateHandle(handleInput);
+        if (!mounted) return;
+        if (handleErr != null) {
+          showStitchToast(
+            context,
+            handleErr,
+            icon: Icons.error_outline,
+            iconColor: context.trashlyColors.error,
+          );
+          return;
+        }
+        _handleController.text = ref.read(profileProvider).formattedHandle;
       }
-      _handleController.text = ref.read(profileProvider).formattedHandle;
-    }
 
-    if (newPassword.isNotEmpty) {
-      final pwdErr = await notifier.changePassword(
-        currentPassword: currentPassword,
-        newPassword: newPassword,
-      );
-      if (!mounted) return;
-      if (pwdErr != null) {
-        showStitchToast(
-          context,
-          pwdErr,
-          icon: Icons.error_outline,
-          iconColor: context.trashlyColors.error,
-        );
-        return;
+      FocusScope.of(context).unfocus();
+      showStitchToast(context, 'Account saved', icon: Icons.check_circle);
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
       }
     }
-
-    _currentPasswordController.clear();
-    _newPasswordController.clear();
-    FocusScope.of(context).unfocus();
-    showStitchToast(context, 'Account saved', icon: Icons.check_circle);
   }
 
   @override
@@ -259,7 +231,8 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
                                     RegExp(r'[@a-zA-Z0-9_]'),
                                   ),
                                 ],
-                                textInputAction: TextInputAction.next,
+                                textInputAction: TextInputAction.done,
+                                onSubmitted: (_) => unawaited(_saveChanges()),
                                 style: textTheme.bodySmall?.copyWith(
                                   color: colors.inkPrimary,
                                 ),
@@ -345,69 +318,10 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
                           ),
                         ),
                         const SizedBox(height: AppSpacing.lg),
-                        // Security Card
-                        Container(
-                          decoration: BoxDecoration(
-                            color: colors.cardSurface,
-                            borderRadius: AppRadius.cardXlAll,
-                            border: Border.all(color: colors.border, width: 1),
-                          ),
-                          padding: const EdgeInsets.all(AppSpacing.md),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: <Widget>[
-                              Text(
-                                'Security',
-                                style: textTheme.titleMedium?.copyWith(
-                                  color: colors.inkPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.md),
-                              Text(
-                                'Current password',
-                                style: textTheme.labelMedium?.copyWith(
-                                  color: colors.inkMuted,
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.xs),
-                              TextField(
-                                controller: _currentPasswordController,
-                                obscureText: true,
-                                textInputAction: TextInputAction.next,
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: colors.inkPrimary,
-                                ),
-                                decoration: fieldDecoration(
-                                  hintText: '••••••••••••',
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.md),
-                              Text(
-                                'New password',
-                                style: textTheme.labelMedium?.copyWith(
-                                  color: colors.inkMuted,
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.xs),
-                              TextField(
-                                controller: _newPasswordController,
-                                obscureText: true,
-                                textInputAction: TextInputAction.done,
-                                onSubmitted: (_) => unawaited(_saveChanges()),
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: colors.inkPrimary,
-                                ),
-                                decoration: fieldDecoration(
-                                  hintText: 'At least 8 characters',
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.lg),
                         ProfileCtaButton(
-                          label: 'Save changes',
-                          onPressed: () => unawaited(_saveChanges()),
+                          label: _isSaving ? 'Saving...' : 'Save changes',
+                          onPressed:
+                              _isSaving ? null : () => unawaited(_saveChanges()),
                         ),
                       ],
                     ),

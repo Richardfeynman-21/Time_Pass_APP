@@ -29,6 +29,7 @@ class _PrivacyAnonymityScreenState
   late bool _hideBranchAndYear;
   late bool _anonymousConfessionMode;
   bool _hasLocalEdits = false;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -41,24 +42,32 @@ class _PrivacyAnonymityScreenState
   }
 
   Future<void> _savePrivacy() async {
-    final error = await ref.read(profileProvider.notifier).updatePrivacy(
-          visibilityMode: _visibilityMode,
-          mutualRevealEnabled: _mutualRevealEnabled,
-          hideBranchAndYear: _hideBranchAndYear,
-          anonymousConfessionMode: _anonymousConfessionMode,
+    if (_isSaving) return;
+    setState(() => _isSaving = true);
+    try {
+      final error = await ref.read(profileProvider.notifier).updatePrivacy(
+            visibilityMode: _visibilityMode,
+            mutualRevealEnabled: _mutualRevealEnabled,
+            hideBranchAndYear: _hideBranchAndYear,
+            anonymousConfessionMode: _anonymousConfessionMode,
+          );
+      if (!mounted) return;
+      if (error != null) {
+        showStitchToast(
+          context,
+          error,
+          icon: Icons.error_outline,
+          iconColor: context.trashlyColors.error,
         );
-    if (!mounted) return;
-    if (error != null) {
-      showStitchToast(
-        context,
-        error,
-        icon: Icons.error_outline,
-        iconColor: context.trashlyColors.error,
-      );
-      return;
+        return;
+      }
+      _hasLocalEdits = false;
+      showStitchToast(context, 'Privacy saved', icon: Icons.check_circle);
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
     }
-    _hasLocalEdits = false;
-    showStitchToast(context, 'Privacy saved', icon: Icons.check_circle);
   }
 
   @override
@@ -191,8 +200,9 @@ class _PrivacyAnonymityScreenState
                         ),
                         const SizedBox(height: AppSpacing.lg),
                         ProfileCtaButton(
-                          label: 'Save privacy settings',
-                          onPressed: () => unawaited(_savePrivacy()),
+                          label: _isSaving ? 'Saving...' : 'Save privacy settings',
+                          onPressed:
+                              _isSaving ? null : () => unawaited(_savePrivacy()),
                         ),
                       ],
                     ),

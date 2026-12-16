@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show Color;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -40,7 +41,7 @@ class PushNotificationService {
       AndroidNotificationChannel(
     'matches',
     'Matches & Sparks',
-    description: 'New Campus Connect mutual matches and waves',
+    description: 'New Campus Connect mutual matches and requests',
     importance: Importance.high,
   );
 
@@ -65,9 +66,16 @@ class PushNotificationService {
       FlutterLocalNotificationsPlugin();
 
   bool _firebaseReady = false;
+  bool _localNotificationsReady = false;
   bool _initialized = false;
+
+  bool get _supportsLocalNotifications =>
+      !kIsWeb && (Platform.isAndroid || Platform.isIOS);
   bool _authenticated = false;
   String? _lastRegisteredToken;
+  String? _inFlightToken;
+  Future<bool>? _inFlightRegisterFuture;
+  Future<void>? _inFlightPermissionFuture;
   String? _activeChatId;
   String? _pendingRoute;
   void Function(String route)? _onNavigateRoute;
@@ -123,8 +131,8 @@ class PushNotificationService {
     if (channelId == 'matches' ||
         type == 'match' ||
         type == 'spark' ||
-        type == 'wave') {
-      return AppRoutes.messages;
+        type == 'request') {
+      return type == 'request' ? AppRoutes.connectRequests : AppRoutes.messages;
     }
     if (channelId == 'confessions' ||
         type == 'confession' ||
@@ -135,6 +143,34 @@ class PushNotificationService {
       return AppRoutes.messages;
     }
     return null;
+  }
+
+  static const String notificationSmallIcon = 'ic_stat_trashly';
+  static const String notificationLargeIcon = 'ic_notification_trashly_3d';
+  static const Color notificationAccentColor = Color(0xFFE5232F);
+
+  /// Builds platform notification details featuring the Trashly mascot icons
+  /// and red accent color.
+  static NotificationDetails buildNotificationDetails({
+    required String channelId,
+    required String channelName,
+  }) {
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        channelId,
+        channelName,
+        icon: notificationSmallIcon,
+        color: notificationAccentColor,
+        largeIcon: const DrawableResourceAndroidBitmap(notificationLargeIcon),
+        importance: Importance.high,
+        priority: Priority.high,
+      ),
+      iOS: const DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+      ),
+    );
   }
 
   /// Resolves the Android notification channel id from `channel_id` or `type`.
@@ -160,39 +196,47 @@ class PushNotificationService {
     if (_initialized || kIsWeb) return;
     _initialized = true;
 
-    const androidSettings = AndroidInitializationSettings('ic_stat_trashly');
-    const darwinSettings = DarwinInitializationSettings(
-      requestAlertPermission: false,
-      requestBadgePermission: false,
-      requestSoundPermission: false,
-    );
-    const initSettings = InitializationSettings(
-      android: androidSettings,
-      iOS: darwinSettings,
-    );
+    if (_supportsLocalNotifications) {
+      const androidSettings = AndroidInitializationSettings('ic_stat_trashly');
+      const darwinSettings = DarwinInitializationSettings(
+        requestAlertPermission: false,
+        requestBadgePermission: false,
+        requestSoundPermission: false,
+      );
+      const initSettings = InitializationSettings(
+        android: androidSettings,
+        iOS: darwinSettings,
+      );
 
-    await _localNotifications.initialize(
-      initSettings,
-      onDidReceiveNotificationResponse: (details) {
-        final payload = details.payload;
-        if (payload == null || payload.isEmpty) return;
-        try {
-          final map = jsonDecode(payload) as Map<String, dynamic>;
-          final route = resolveNotificationRoute(map);
-          if (route != null && route.isNotEmpty) {
-            _dispatchRoute(route);
-          }
-        } catch (_) {}
-      },
-    );
+      try {
+        final didInitialize = await _localNotifications.initialize(
+          settings: initSettings,
+          onDidReceiveNotificationResponse: (details) {
+            final payload = details.payload;
+            if (payload == null || payload.isEmpty) return;
+            try {
+              final map = jsonDecode(payload) as Map<String, dynamic>;
+              final route = resolveNotificationRoute(map);
+              if (route != null && route.isNotEmpty) {
+                _dispatchRoute(route);
+              }
+            } catch (_) {}
+          },
+        );
+        _localNotificationsReady = didInitialize ?? true;
 
-    final androidPlugin =
-        _localNotifications.resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>();
-    if (androidPlugin != null) {
-      await androidPlugin.createNotificationChannel(matchesChannel);
-      await androidPlugin.createNotificationChannel(messagesChannel);
-      await androidPlugin.createNotificationChannel(confessionsChannel);
+        final androidPlugin =
+            _localNotifications.resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin>();
+        if (androidPlugin != null) {
+          await androidPlugin.createNotificationChannel(matchesChannel);
+          await androidPlugin.createNotificationChannel(messagesChannel);
+          await androidPlugin.createNotificationChannel(confessionsChannel);
+        }
+      } catch (error) {
+        _localNotificationsReady = false;
+        debugPrint('Local notifications initialization skipped: $error');
+      }
     }
 
     try {
@@ -228,7 +272,10 @@ class PushNotificationService {
     _openedAppSub =
         FirebaseMessaging.onMessageOpenedApp.listen(_handleNotificationRoute);
 
+    // Keep standard FCM registration tokens until backend /users/me/devices
+    // migrates from FCM tokens to Firebase Installation IDs (FID).
     _tokenRefreshSub =
+        // ignore: deprecated_member_use
         FirebaseMessaging.instance.onTokenRefresh.listen((newToken) {
       if (_authenticated) {
         unawaited(registerPushToken(newToken));
@@ -240,17 +287,19 @@ class PushNotificationService {
   Future<void> handleInitialLaunchNotification() async {
     if (kIsWeb) return;
     try {
-      final launchDetails =
-          await _localNotifications.getNotificationAppLaunchDetails();
-      final payload = launchDetails?.notificationResponse?.payload;
-      if (launchDetails?.didNotificationLaunchApp == true &&
-          payload != null &&
-          payload.isNotEmpty) {
-        final map = jsonDecode(payload) as Map<String, dynamic>;
-        final route = resolveNotificationRoute(map);
-        if (route != null && route.isNotEmpty) {
-          _dispatchRoute(route);
-          return;
+      if (_localNotificationsReady && _supportsLocalNotifications) {
+        final launchDetails =
+            await _localNotifications.getNotificationAppLaunchDetails();
+        final payload = launchDetails?.notificationResponse?.payload;
+        if (launchDetails?.didNotificationLaunchApp == true &&
+            payload != null &&
+            payload.isNotEmpty) {
+          final map = jsonDecode(payload) as Map<String, dynamic>;
+          final route = resolveNotificationRoute(map);
+          if (route != null && route.isNotEmpty) {
+            _dispatchRoute(route);
+            return;
+          }
         }
       }
 
@@ -271,14 +320,28 @@ class PushNotificationService {
     _authenticated = authenticated;
     if (!authenticated) {
       _lastRegisteredToken = null;
+      _inFlightToken = null;
+      _inFlightRegisterFuture = null;
+      _inFlightPermissionFuture = null;
       _activeChatId = null;
     }
   }
 
   /// Contextually requests OS push permission (called after login/onboarding)
   /// and registers the FCM token with `POST /users/me/devices`.
-  Future<void> requestPermissionAndRegisterToken() async {
+  Future<void> requestPermissionAndRegisterToken() {
     setAuthenticated(true);
+    final active = _inFlightPermissionFuture;
+    if (active != null) return active;
+
+    final future = _runRequestPermissionAndRegisterToken().whenComplete(() {
+      _inFlightPermissionFuture = null;
+    });
+    _inFlightPermissionFuture = future;
+    return future;
+  }
+
+  Future<void> _runRequestPermissionAndRegisterToken() async {
     if (kIsWeb || !_firebaseReady) return;
     try {
       final settings = await FirebaseMessaging.instance.requestPermission(
@@ -286,17 +349,20 @@ class PushNotificationService {
         badge: true,
         sound: true,
       );
-      if (settings.authorizationStatus == AuthorizationStatus.denied) {
+      if (!_authenticated ||
+          settings.authorizationStatus == AuthorizationStatus.denied) {
         return;
       }
 
-      if (Platform.isAndroid) {
+      if (_localNotificationsReady && Platform.isAndroid) {
         final androidPlugin =
             _localNotifications.resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin>();
         await androidPlugin?.requestNotificationsPermission();
       }
 
+      if (!_authenticated) return;
+      // ignore: deprecated_member_use
       final token = await FirebaseMessaging.instance.getToken();
       if (token != null && token.isNotEmpty) {
         await registerPushToken(token);
@@ -315,23 +381,40 @@ class PushNotificationService {
     final trimmed = pushToken.trim();
     if (!_authenticated || trimmed.isEmpty) return false;
     if (!force && _lastRegisteredToken == trimmed) return true;
+    if (!force &&
+        _inFlightToken == trimmed &&
+        _inFlightRegisterFuture != null) {
+      return _inFlightRegisterFuture!;
+    }
 
     final platform =
         platformOverride ?? (!kIsWeb && Platform.isIOS ? 'ios' : 'android');
-    try {
-      await _apiClient.postJson(
-        '/users/me/devices',
-        data: <String, dynamic>{
-          'platform': platform,
-          'push_token': trimmed,
-        },
-      );
-      _lastRegisteredToken = trimmed;
-      return true;
-    } catch (error) {
-      debugPrint('Device token registration failed: $error');
-      return false;
-    }
+    final future = () async {
+      try {
+        await _apiClient.postJson(
+          '/users/me/devices',
+          data: <String, dynamic>{
+            'platform': platform,
+            'push_token': trimmed,
+          },
+        );
+        if (!_authenticated) return false;
+        _lastRegisteredToken = trimmed;
+        return true;
+      } catch (error) {
+        debugPrint('Device token registration failed: $error');
+        return false;
+      } finally {
+        if (_inFlightToken == trimmed) {
+          _inFlightToken = null;
+          _inFlightRegisterFuture = null;
+        }
+      }
+    }();
+
+    _inFlightToken = trimmed;
+    _inFlightRegisterFuture = future;
+    return future;
   }
 
   /// Revokes local FCM registration state when the user logs out so the signed-out
@@ -340,6 +423,7 @@ class PushNotificationService {
     setAuthenticated(false);
     if (kIsWeb || !_firebaseReady) return;
     try {
+      // ignore: deprecated_member_use
       await FirebaseMessaging.instance.deleteToken();
     } catch (error) {
       debugPrint('FCM token deletion on logout skipped: $error');
@@ -368,27 +452,19 @@ class PushNotificationService {
       _ => messagesChannel.name,
     };
 
-    final details = NotificationDetails(
-      android: AndroidNotificationDetails(
-        channelId,
-        channelName,
-        icon: 'ic_stat_trashly',
-        importance: Importance.high,
-        priority: Priority.high,
-      ),
-      iOS: const DarwinNotificationDetails(
-        presentAlert: true,
-        presentBadge: true,
-        presentSound: true,
-      ),
+    final details = buildNotificationDetails(
+      channelId: channelId,
+      channelName: channelName,
     );
+
+    if (!_localNotificationsReady || !_supportsLocalNotifications) return;
 
     unawaited(
       _localNotifications.show(
-        message.hashCode,
-        title,
-        body,
-        details,
+        id: message.hashCode,
+        title: title,
+        body: body,
+        notificationDetails: details,
         payload: jsonEncode(message.data),
       ),
     );

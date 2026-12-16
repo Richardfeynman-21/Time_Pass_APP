@@ -4,9 +4,10 @@ import 'package:material_ui/material_ui.dart';
 /// (Light Editorial + Dark / AMOLED Red).
 abstract final class AppColors {
   // Light — Editorial Light
-  static const Color lightCanvas = Color(0xFFFCFCFA);
+  static const Color lightCanvas = Color(0xFFF3F5FB);
   static const Color lightSurface = Color(0xFFFFFFFF);
   static const Color lightSurfaceRecessed = Color(0xFFF6F7F8);
+  static const Color lightRecessedVibrant = Color(0xFFEAEEF9);
   static const Color lightSurfaceSubtle = Color(0xFFF4F3EF);
   static const Color lightSurfaceAlt = Color(0xFFF8F9FB);
   static const Color lightSurfaceControl = Color(0xFFF1F3F5);
@@ -17,6 +18,8 @@ abstract final class AppColors {
   static const Color lightSurfacePressed = Color(0xFFE9ECEF);
   static const Color lightBorder = Color(0xFFECEDEF);
   static const Color lightBorderSubtle = Color(0xFFE7E8EA);
+  static const Color lightBorderVibrant = Color(0xFFDCE2F0);
+  static const Color lightBorderSubtleVibrant = Color(0xFFE6EBF6);
   static const Color lightBorderCard = Color(0xFFE6E7EB);
   static const Color lightInkPrimary = Color(0xFF080909);
   static const Color lightInkSecondary = Color(0xFF101112);
@@ -50,7 +53,7 @@ abstract final class AppColors {
   static const Color lightPurple = Color(0xFF8B6EFF);
   static const Color lightPurpleTint = Color(0xFFF3EFFF);
   static const Color lightScrim = Color(0x4D080909);
-  static const Color lightConnectCanvas = Color(0xFFFAF8F5);
+  static const Color lightConnectCanvas = Color(0xFFF6F1FA);
   static const Color lightConnectInk = Color(0xFF18181B);
 
   // Dark — Obsidian AMOLED & Red
@@ -185,21 +188,21 @@ class TrashlyColors extends ThemeExtension<TrashlyColors> {
     canvas: AppColors.lightCanvas,
     surface: AppColors.lightSurface,
     cardSurface: AppColors.lightSurface,
-    surfaceRecessed: AppColors.lightSurfaceRecessed,
-    surfaceControl: AppColors.lightSurfaceControl,
+    surfaceRecessed: AppColors.lightRecessedVibrant,
+    surfaceControl: AppColors.lightSurfaceContainerLow,
     surfacePill: AppColors.lightSurfaceContainer,
     surfacePressed: AppColors.lightSurfacePressed,
-    border: AppColors.lightBorder,
-    borderSubtle: AppColors.lightBorderSubtle,
-    divider: AppColors.lightBorder,
+    border: AppColors.lightBorderVibrant,
+    borderSubtle: AppColors.lightBorderSubtleVibrant,
+    divider: AppColors.lightBorderSubtleVibrant,
     inkPrimary: AppColors.lightInkPrimary,
     inkSecondary: AppColors.lightInkSecondary,
     inkMuted: AppColors.lightInkMuted,
     inkGhost: AppColors.lightInkGhost,
     inkPlaceholder: AppColors.lightInkPlaceholder,
-    primaryAction: AppColors.lightInkPrimary,
+    primaryAction: AppColors.lightRose,
     onPrimaryAction: AppColors.lightSurface,
-    primaryActionPressed: AppColors.lightInkSecondary,
+    primaryActionPressed: AppColors.lightBrandRedShade,
     roseAccent: AppColors.lightRose,
     brandRed: AppColors.lightBrandRed,
     brandRedShade: AppColors.lightBrandRedShade,

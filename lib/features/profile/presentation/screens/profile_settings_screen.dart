@@ -10,10 +10,12 @@ import '../../../../core/session/session_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/theme_provider.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_chrome_visibility.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../../auth/domain/models/auth_models.dart';
+import '../../domain/models/my_activity_models.dart';
 import '../../domain/models/profile_models.dart';
 import '../providers/profile_provider.dart';
 import '../widgets/profile_header.dart';
@@ -23,6 +25,8 @@ import '../widgets/profile_sheets.dart';
 import 'about_me_screen.dart';
 import 'account_security_screen.dart';
 import 'change_deck_screen.dart';
+import 'help_feedback_screen.dart';
+import 'my_activity_screen.dart';
 import 'privacy_anonymity_screen.dart';
 
 /// Main Profile & Settings screen (`/profile`) matching Stitch designs.
@@ -36,6 +40,8 @@ class ProfileSettingsScreen extends ConsumerStatefulWidget {
 
 class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
   bool _isEditingHandle = false;
+  bool _isSavingHandle = false;
+  bool _isLoggingOut = false;
   late final TextEditingController _handleController;
   late final FocusNode _handleFocusNode;
 
@@ -77,30 +83,38 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
   }
 
   Future<void> _submitHandleEdit() async {
+    if (_isSavingHandle) return;
     final raw = _handleController.text.trim();
     if (raw.isEmpty) {
       setState(() => _isEditingHandle = false);
       return;
     }
-    final error = await ref.read(profileProvider.notifier).updateHandle(raw);
-    if (!mounted) return;
-    if (error != null) {
+    setState(() => _isSavingHandle = true);
+    try {
+      final error = await ref.read(profileProvider.notifier).updateHandle(raw);
+      if (!mounted) return;
+      if (error != null) {
+        showStitchToast(
+          context,
+          error,
+          icon: Icons.error_outline,
+          iconColor: context.trashlyColors.error,
+        );
+        return;
+      }
       showStitchToast(
         context,
-        error,
-        icon: Icons.error_outline,
-        iconColor: context.trashlyColors.error,
+        'Anonymous handle saved',
+        icon: Icons.check_circle,
       );
-      return;
+      setState(() {
+        _isEditingHandle = false;
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isSavingHandle = false);
+      }
     }
-    showStitchToast(
-      context,
-      'Anonymous handle saved',
-      icon: Icons.check_circle,
-    );
-    setState(() {
-      _isEditingHandle = false;
-    });
   }
 
   void _pushRoute(String route, Widget fallback) {
@@ -117,41 +131,24 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
   }
 
   Future<void> _handleLogout() async {
-    await ref.read(sessionProvider.notifier).logout();
-    if (!mounted) return;
-    showStitchToast(
-      context,
-      'Logged out of Trashly',
-      icon: Icons.check_circle,
-    );
-    final router = GoRouter.maybeOf(context);
-    if (router != null) {
-      router.go(AppRoutes.signIn);
-    }
-  }
-
-  Future<void> _handleDeleteAccount() async {
-    final confirmed = await showDeleteAccountDialog(context);
-    if (!confirmed || !mounted) return;
-    final error = await ref.read(profileProvider.notifier).deleteAccount();
-    if (!mounted) return;
-    if (error != null) {
+    if (_isLoggingOut) return;
+    setState(() => _isLoggingOut = true);
+    try {
+      await ref.read(sessionProvider.notifier).logout();
+      if (!mounted) return;
       showStitchToast(
         context,
-        error,
-        icon: Icons.error_outline,
-        iconColor: context.trashlyColors.error,
+        'Logged out of Trashly',
+        icon: Icons.check_circle,
       );
-      return;
-    }
-    showStitchToast(
-      context,
-      'Account deleted',
-      icon: Icons.check_circle,
-    );
-    final router = GoRouter.maybeOf(context);
-    if (router != null) {
-      router.go(AppRoutes.signIn);
+      final router = GoRouter.maybeOf(context);
+      if (router != null) {
+        router.go(AppRoutes.signIn);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoggingOut = false);
+      }
     }
   }
 
@@ -167,12 +164,8 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
   }
 
   String _aboutSummary(UserProfileState profile) {
-    final previewInterests = profile.interests.take(2).join(', ');
-    final parts = <String>[
-      if (profile.gender.trim().isNotEmpty) profile.gender.trim(),
-      if (previewInterests.isNotEmpty) previewInterests,
-    ];
-    return parts.isEmpty ? 'Add your interests' : parts.join(' · ');
+    final previewInterests = profile.interests.take(3).join(', ');
+    return previewInterests.isEmpty ? 'Add your interests' : previewInterests;
   }
 
   String _deckSummary(UserProfileState profile, MatchDeckPreset preset) {
@@ -348,8 +341,11 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                                         borderRadius: AppRadius.mdAll,
                                         clipBehavior: Clip.antiAlias,
                                         child: InkWell(
-                                          onTap: () =>
-                                              unawaited(_submitHandleEdit()),
+                                          onTap: _isSavingHandle
+                                              ? null
+                                              : () => unawaited(
+                                                    _submitHandleEdit(),
+                                                  ),
                                           borderRadius: AppRadius.mdAll,
                                           child: Padding(
                                             padding: const EdgeInsets.symmetric(
@@ -489,6 +485,20 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                               matchesCount: profile.matchesCount,
                               postsCount: profile.postsCount,
                               confessionsCount: profile.confessionsCount,
+                              onTapPosts: () => _pushRoute(
+                                AppRoutes.profileActivityPath(filter: 'posts'),
+                                const MyActivityScreen(
+                                  initialFilter: ActivityFilter.posts,
+                                ),
+                              ),
+                              onTapConfessions: () => _pushRoute(
+                                AppRoutes.profileActivityPath(
+                                  filter: 'confessions',
+                                ),
+                                const MyActivityScreen(
+                                  initialFilter: ActivityFilter.confessions,
+                                ),
+                              ),
                             ),
                           ],
                         ),
@@ -573,8 +583,12 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                             ProfileSettingsTile(
                               icon: Icons.palette_outlined,
                               title: 'Appearance',
-                              subtitle:
-                                  isDark ? 'AMOLED Dark mode' : 'Light mode',
+                              subtitle: switch (ref.watch(themeModeProvider)) {
+                                ThemeMode.system =>
+                                  'System (${isDark ? 'AMOLED Dark' : 'Light'})',
+                                ThemeMode.dark => 'AMOLED Dark mode',
+                                ThemeMode.light => 'Light mode',
+                              },
                               onTap: () => unawaited(
                                 showAppearanceSheet(context, ref),
                               ),
@@ -582,9 +596,10 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                             ProfileSettingsTile(
                               icon: Icons.help_outline,
                               title: 'Help & feedback',
-                              subtitle: 'Campus guidelines, report a bug',
-                              onTap: () => unawaited(
-                                showHelpFeedbackSheet(context),
+                              subtitle: 'FAQs, admin contacts, feedback & account',
+                              onTap: () => _pushRoute(
+                                AppRoutes.profileHelp,
+                                const HelpFeedbackScreen(),
                               ),
                             ),
                           ],
@@ -592,9 +607,6 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                         const SizedBox(height: AppSpacing.md),
                         ProfileAccountFooter(
                           onLogout: () => unawaited(_handleLogout()),
-                          onDeleteAccount: () => unawaited(
-                            _handleDeleteAccount(),
-                          ),
                         ),
                       ],
                     ),

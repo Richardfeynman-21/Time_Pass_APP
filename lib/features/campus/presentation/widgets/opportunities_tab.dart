@@ -423,32 +423,33 @@ class _OpportunitySaveBarState extends State<_OpportunitySaveBar> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      AnimatedSwitcher(
+                      AnimatedCrossFade(
                         duration: const Duration(milliseconds: 180),
-                        child: Icon(
-                          widget.isSaved
-                              ? Icons.bookmark
-                              : Icons.bookmark_border,
-                          key: ValueKey<bool>(widget.isSaved),
+                        crossFadeState: widget.isSaved
+                            ? CrossFadeState.showSecond
+                            : CrossFadeState.showFirst,
+                        firstChild: Icon(
+                          Icons.bookmark_border,
+                          size: 20,
+                          color: actionFg,
+                        ),
+                        secondChild: Icon(
+                          Icons.bookmark,
                           size: 20,
                           color: actionFg,
                         ),
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       Flexible(
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 160),
-                          child: Text(
-                            widget.isSaved ? 'Saved' : 'Save',
-                            key: ValueKey<bool>(widget.isSaved),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: (textTheme.labelMedium ??
-                                    const TextStyle(fontSize: 13))
-                                .copyWith(
-                              color: actionFg,
-                              fontWeight: FontWeight.w600,
-                            ),
+                        child: Text(
+                          widget.isSaved ? 'Saved' : 'Save',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: (textTheme.labelMedium ??
+                                  const TextStyle(fontSize: 13))
+                              .copyWith(
+                            color: actionFg,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),

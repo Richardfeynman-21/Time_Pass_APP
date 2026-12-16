@@ -1,17 +1,21 @@
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_typography.dart';
 
-/// Canonical asset path for the Trashly mascot logo.
+/// Canonical asset path for the Trashly mascot logo in light mode.
 const String kTrashlyLogoAssetPath = 'assets/images/Trashly.png';
 
-/// Trashly mascot logo rendered from the bundled PNG asset.
+/// Canonical SVG asset path for the Trashly mascot logo in dark mode.
+const String kTrashlyDarkLogoAssetPath = 'assets/images/Trashly_dark.svg';
+
+/// Trashly mascot logo rendered from the light PNG or dark SVG asset.
 class TrashlyLogoMark extends StatelessWidget {
   const TrashlyLogoMark({
     super.key,
-    this.size = 28.0,
+    this.size = 34.0,
     this.showGlow = false,
   });
 
@@ -25,18 +29,33 @@ class TrashlyLogoMark extends StatelessWidget {
 
     Widget mark = SizedBox.square(
       dimension: size,
-      child: Image.asset(
-        kTrashlyLogoAssetPath,
-        width: size,
-        height: size,
-        fit: BoxFit.contain,
-        filterQuality: FilterQuality.medium,
-        errorBuilder: (_, _, _) => Icon(
-          Icons.chat_bubble_rounded,
-          size: size * 0.82,
-          color: colors.brandRed,
-        ),
-      ),
+      child: isDark
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(size * 0.22),
+              child: SvgPicture.asset(
+                kTrashlyDarkLogoAssetPath,
+                width: size,
+                height: size,
+                fit: BoxFit.contain,
+                placeholderBuilder: (_) => Icon(
+                  Icons.chat_bubble_rounded,
+                  size: size * 0.82,
+                  color: colors.brandRed,
+                ),
+              ),
+            )
+          : Image.asset(
+              kTrashlyLogoAssetPath,
+              width: size,
+              height: size,
+              fit: BoxFit.contain,
+              filterQuality: FilterQuality.medium,
+              errorBuilder: (_, _, _) => Icon(
+                Icons.chat_bubble_rounded,
+                size: size * 0.82,
+                color: colors.brandRed,
+              ),
+            ),
     );
 
     if (showGlow) {
@@ -67,7 +86,7 @@ class TrashlyLogoMark extends StatelessWidget {
 class TrashlyBrandWordmark extends StatelessWidget {
   const TrashlyBrandWordmark({
     super.key,
-    this.markSize = 28.0,
+    this.markSize = 34.0,
     this.fontSize = 18.0,
     this.title,
     this.showLogo = true,

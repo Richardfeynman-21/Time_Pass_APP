@@ -28,9 +28,9 @@ class CampusSegmentedTabs extends StatelessWidget {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     final trackColor =
-        isDark ? AppColors.darkCardSurface : AppColors.lightSurfaceSubtle;
+        isDark ? AppColors.darkCardSurface : AppColors.lightSurfaceContainerLow;
     final activeBg =
-        isDark ? AppColors.darkPrimaryAccent : AppColors.lightInkPrimary;
+        isDark ? AppColors.darkPrimaryAccent : AppColors.lightBlue;
     final activeFg =
         isDark ? AppColors.darkInkPrimary : AppColors.lightSurface;
 
@@ -75,8 +75,8 @@ class CampusSegmentedTabs extends StatelessWidget {
                             color: isDark
                                 ? AppColors.darkPrimaryAccent
                                     .withValues(alpha: 0.25)
-                                : AppColors.lightInkPrimary
-                                    .withValues(alpha: 0.08),
+                                : AppColors.lightBlue
+                                    .withValues(alpha: 0.24),
                             blurRadius: 4,
                             offset: const Offset(0, 1),
                           ),

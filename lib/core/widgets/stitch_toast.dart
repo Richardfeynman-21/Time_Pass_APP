@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
+import 'trashly_chrome_visibility.dart';
+import 'trashly_shell_scaffold.dart';
 
 /// Displays the Stitch floating dark/light pill toast at the bottom center.
 void showStitchToast(
@@ -17,6 +19,12 @@ void showStitchToast(
   final colors = context.trashlyColors;
   final isDark = Theme.of(context).brightness == Brightness.dark;
   final textTheme = Theme.of(context).textTheme;
+  final inCompactShell =
+      context.findAncestorWidgetOfExactType<TrashlyShellScaffold>() != null &&
+          MediaQuery.sizeOf(context).width < 600.0;
+  final hasFloatingNavAbove =
+      inCompactShell && TrashlyChromeVisibilityScope.isVisibleOf(context);
+  final bottomMargin = hasFloatingNavAbove ? 92.0 : AppSpacing.lg;
 
   messenger.hideCurrentSnackBar();
   messenger.showSnackBar(
@@ -31,9 +39,11 @@ void showStitchToast(
             ? BorderSide(color: colors.border, width: 1)
             : BorderSide.none,
       ),
-      margin: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.xl,
-        vertical: AppSpacing.lg,
+      margin: EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.lg,
+        AppSpacing.xl,
+        bottomMargin,
       ),
       content: Row(
         mainAxisSize: MainAxisSize.min,

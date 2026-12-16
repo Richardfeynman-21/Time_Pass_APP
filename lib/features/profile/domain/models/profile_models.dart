@@ -141,6 +141,8 @@ class UserProfileState {
     required this.activeDeckId,
     required this.leadPromptLabel,
     required this.leadPromptAnswer,
+    this.secondPromptLabel = '',
+    this.secondPromptAnswer = '',
     required this.vibeChips,
     required this.showDeckInConnect,
     required this.gender,
@@ -166,6 +168,8 @@ class UserProfileState {
         activeDeckId = '',
         leadPromptLabel = '',
         leadPromptAnswer = '',
+        secondPromptLabel = '',
+        secondPromptAnswer = '',
         vibeChips = const <String>[],
         showDeckInConnect = false,
         gender = '',
@@ -193,14 +197,40 @@ class UserProfileState {
         const <dynamic>[];
     final activeDeckId =
         (deck['active_deck_id'] ?? json['active_deck_id']) as String? ?? '';
+    final rawPromptsList =
+        (deck['prompts'] as List<dynamic>? ?? const <dynamic>[])
+            .whereType<Map<String, dynamic>>()
+            .toList(growable: false);
     final leadPromptLabel =
-        (deck['lead_prompt_label'] ?? json['lead_prompt_label']) as String? ?? '';
+        (deck['lead_prompt_label'] ?? json['lead_prompt_label']) as String? ??
+            (rawPromptsList.isNotEmpty
+                ? (rawPromptsList[0]['label'] as String? ?? '')
+                : '');
     final leadPromptAnswer =
-        (deck['lead_prompt_answer'] ?? json['lead_prompt_answer']) as String? ?? '';
+        (deck['lead_prompt_answer'] ?? json['lead_prompt_answer'])
+                as String? ??
+            (rawPromptsList.isNotEmpty
+                ? (rawPromptsList[0]['answer'] as String? ?? '')
+                : '');
+    final secondPromptLabel = (deck['second_prompt_label'] ??
+            deck['secondary_prompt_label'] ??
+            json['second_prompt_label'] ??
+            json['secondary_prompt_label']) as String? ??
+        (rawPromptsList.length > 1
+            ? (rawPromptsList[1]['label'] as String? ?? '')
+            : '');
+    final secondPromptAnswer = (deck['second_prompt_answer'] ??
+            deck['secondary_prompt_answer'] ??
+            json['second_prompt_answer'] ??
+            json['secondary_prompt_answer']) as String? ??
+        (rawPromptsList.length > 1
+            ? (rawPromptsList[1]['answer'] as String? ?? '')
+            : '');
     final vibeChips =
         rawVibeChips.map((e) => e.toString()).toList(growable: false);
     final hasDeck = activeDeckId.trim().isNotEmpty ||
         leadPromptAnswer.trim().isNotEmpty ||
+        secondPromptAnswer.trim().isNotEmpty ||
         vibeChips.isNotEmpty;
     final rawShowDeck =
         (deck['show_deck_in_connect'] ?? json['show_deck_in_connect']) as bool?;
@@ -217,6 +247,8 @@ class UserProfileState {
       activeDeckId: activeDeckId,
       leadPromptLabel: leadPromptLabel,
       leadPromptAnswer: leadPromptAnswer,
+      secondPromptLabel: secondPromptLabel,
+      secondPromptAnswer: secondPromptAnswer,
       vibeChips: vibeChips,
       showDeckInConnect: hasDeck ? (rawShowDeck ?? false) : false,
       gender: (about['gender'] ?? json['gender']) as String? ?? '',
@@ -258,6 +290,8 @@ class UserProfileState {
           'active_deck_id': activeDeckId,
           'lead_prompt_label': leadPromptLabel,
           'lead_prompt_answer': leadPromptAnswer,
+          'second_prompt_label': secondPromptLabel,
+          'second_prompt_answer': secondPromptAnswer,
           'vibe_chips': vibeChips,
           'show_deck_in_connect': showDeckInConnect,
         },
@@ -296,6 +330,8 @@ class UserProfileState {
   final String activeDeckId;
   final String leadPromptLabel;
   final String leadPromptAnswer;
+  final String secondPromptLabel;
+  final String secondPromptAnswer;
   final List<String> vibeChips;
   final bool showDeckInConnect;
   final String gender;
@@ -315,6 +351,7 @@ class UserProfileState {
   bool get hasConfiguredDeck =>
       activeDeckId.trim().isNotEmpty ||
       leadPromptAnswer.trim().isNotEmpty ||
+      secondPromptAnswer.trim().isNotEmpty ||
       vibeChips.isNotEmpty;
 
   bool get isDeckLive => hasConfiguredDeck && showDeckInConnect;
@@ -331,6 +368,8 @@ class UserProfileState {
     String? activeDeckId,
     String? leadPromptLabel,
     String? leadPromptAnswer,
+    String? secondPromptLabel,
+    String? secondPromptAnswer,
     List<String>? vibeChips,
     bool? showDeckInConnect,
     String? gender,
@@ -355,6 +394,8 @@ class UserProfileState {
       activeDeckId: activeDeckId ?? this.activeDeckId,
       leadPromptLabel: leadPromptLabel ?? this.leadPromptLabel,
       leadPromptAnswer: leadPromptAnswer ?? this.leadPromptAnswer,
+      secondPromptLabel: secondPromptLabel ?? this.secondPromptLabel,
+      secondPromptAnswer: secondPromptAnswer ?? this.secondPromptAnswer,
       vibeChips: vibeChips ?? this.vibeChips,
       showDeckInConnect: showDeckInConnect ?? this.showDeckInConnect,
       gender: gender ?? this.gender,

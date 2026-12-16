@@ -69,6 +69,7 @@ Future<void> showComingSoonSuggestionSheet({
   final colors = context.trashlyColors;
   return showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: colors.surface,

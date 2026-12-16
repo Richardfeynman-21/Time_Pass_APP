@@ -1,22 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
-import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/trashly_avatar.dart';
 import '../../../../core/widgets/trashly_badge.dart';
-import '../../../../core/widgets/trashly_card.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../domain/models/feed_models.dart';
 import 'feed_vote_bar.dart';
+import 'whisper_audio_player.dart';
 
-/// Inline voice whisper feed card styled in Stitch `rounded-[20px]` tokens.
+/// X-style timeline row for inline voice whisper posts.
 class FeedWhisperAudioCard extends StatelessWidget {
   const FeedWhisperAudioCard({
     super.key,
     required this.post,
     required this.isPlaying,
+    this.progress = 0.0,
     required this.onTap,
     required this.onTogglePlay,
     required this.onUpvote,
@@ -24,10 +23,12 @@ class FeedWhisperAudioCard extends StatelessWidget {
     required this.onToggleBookmark,
     required this.onShare,
     required this.onMoreOptions,
+    this.authorAvatarEmojiOverride,
   });
 
   final FeedPost post;
   final bool isPlaying;
+  final double progress;
   final VoidCallback onTap;
   final VoidCallback onTogglePlay;
   final VoidCallback onUpvote;
@@ -35,168 +36,149 @@ class FeedWhisperAudioCard extends StatelessWidget {
   final VoidCallback onToggleBookmark;
   final VoidCallback onShare;
   final VoidCallback onMoreOptions;
+  final String? authorAvatarEmojiOverride;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.trashlyColors;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final textTheme = Theme.of(context).textTheme;
     final durationLabel = post.audioDurationLabel ?? '0:22';
+    final display = resolvePostDisplayContent(post.title, post.body);
 
-    return TrashlyCard(
-      onTap: onTap,
-      borderRadius: AppRadius.card,
-      backgroundColor: colors.cardSurface,
-      borderColor: isDark ? colors.border : AppColors.lightBorderCard,
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.md,
-        AppSpacing.md,
-        AppSpacing.xs,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
+    return Material(
+      color: colors.canvas,
+      elevation: 0,
+      child: InkWell(
+        onTap: onTap,
+        highlightColor: colors.surfacePressed.withValues(alpha: 0.35),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.sm,
+            AppSpacing.sm,
+            4,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              TrashlyAvatar(
-                size: 36,
-                initials: _initialsFromHandle(post.authorHandle),
-                backgroundColor: colors.surfacePill,
-                borderColor: colors.border,
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: TrashlyAvatar(
+                  size: 40,
+                  imageUrl: post.authorAvatarUrl,
+                  emoji: authorAvatarEmojiOverride ?? post.authorAvatarEmoji,
+                  initials: _initialsFromHandle(post.authorHandle),
+                  backgroundColor: colors.surfacePill,
+                  borderColor: colors.border,
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(
-                      post.authorHandle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: (textTheme.titleSmall ??
-                              const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                              ))
-                          .copyWith(color: colors.inkPrimary),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: <Widget>[
+                        Expanded(
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: <Widget>[
+                              Text(
+                                post.authorHandle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: (textTheme.titleSmall ??
+                                        const TextStyle(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w700,
+                                        ))
+                                    .copyWith(
+                                  color: colors.inkPrimary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                '· ${post.timeAgo}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: colors.inkMuted,
+                                ),
+                              ),
+                              TrashlyBadge(
+                                label: 'Whisper · $durationLabel',
+                                icon: Icons.mic_none,
+                                tone: TrashlyBadgeTone.purple,
+                              ),
+                            ],
+                          ),
+                        ),
+                        TrashlyIconButton(
+                          icon: Icons.more_horiz,
+                          semanticLabel: 'Post actions',
+                          iconSize: 18,
+                          visualSize: 32,
+                          iconColor: colors.inkMuted,
+                          onPressed: onMoreOptions,
+                        ),
+                      ],
                     ),
-                    Text(
-                      '· ${post.timeAgo}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: colors.inkMuted,
+                    if (display.title.isNotEmpty) ...<Widget>[
+                      Text(
+                        display.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.titleSmall?.copyWith(
+                          color: colors.inkPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          height: 1.28,
+                        ),
                       ),
+                      const SizedBox(height: 3),
+                    ],
+                    if (display.body.isNotEmpty)
+                      Text(
+                        display.body,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: colors.inkSecondary,
+                          fontSize: 14.5,
+                          height: 1.38,
+                        ),
+                      ),
+                    const SizedBox(height: 10),
+                    WhisperAudioPlayer(
+                      durationLabel: durationLabel,
+                      waveformBars: post.waveformBars,
+                      isPlaying: isPlaying,
+                      progress: progress,
+                      voiceMask: post.voiceMask,
+                      onTogglePlay: onTogglePlay,
+                      compact: true,
                     ),
-                    TrashlyBadge(
-                      label: 'Whisper · $durationLabel',
-                      icon: Icons.mic_none,
-                      tone: TrashlyBadgeTone.purple,
+                    const SizedBox(height: 4),
+                    FeedVoteBar(
+                      score: post.score,
+                      userVote: post.userVote,
+                      commentCount: post.commentCount,
+                      isBookmarked: post.isBookmarked,
+                      onUpvote: onUpvote,
+                      onDownvote: onDownvote,
+                      onOpenComments: onTap,
+                      onToggleBookmark: onToggleBookmark,
+                      onShare: onShare,
                     ),
                   ],
                 ),
               ),
-              TrashlyIconButton(
-                icon: Icons.more_horiz,
-                semanticLabel: 'Post actions',
-                iconSize: 18,
-                visualSize: 36,
-                iconColor: colors.inkMuted,
-                onPressed: onMoreOptions,
-              ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            post.title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: textTheme.titleMedium?.copyWith(
-              color: colors.inkPrimary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            post.body,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: textTheme.bodySmall?.copyWith(
-              color: colors.inkMuted,
-              fontSize: 13.5,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 10),
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-            decoration: BoxDecoration(
-              color: colors.surfaceRecessed,
-              borderRadius: AppRadius.mdAll,
-              border: Border.all(
-                color: isPlaying ? colors.accentPurple : colors.border,
-                width: 1,
-              ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm,
-                vertical: AppSpacing.xs,
-              ),
-              child: Row(
-                children: <Widget>[
-                  TrashlyIconButton(
-                    icon: isPlaying ? Icons.pause : Icons.play_arrow,
-                    semanticLabel: isPlaying
-                        ? 'Pause whisper audio'
-                        : 'Play whisper audio',
-                    visualSize: 40,
-                    iconSize: 22,
-                    backgroundColor: isDark
-                        ? AppColors.darkRose
-                        : AppColors.lightInkPrimary,
-                    iconColor: Colors.white,
-                    onPressed: onTogglePlay,
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: _WaveformBars(
-                      bars: post.waveformBars,
-                      isPlaying: isPlaying,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Text(
-                    isPlaying ? 'Playing · $durationLabel' : durationLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.tabular(
-                      textTheme.labelMedium ?? const TextStyle(fontSize: 12),
-                    ).copyWith(
-                      color: isPlaying
-                          ? colors.accentPurple
-                          : colors.inkSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          FeedVoteBar(
-            score: post.score,
-            userVote: post.userVote,
-            commentCount: post.commentCount,
-            onUpvote: onUpvote,
-            onDownvote: onDownvote,
-            onOpenComments: onTap,
-            onShare: onShare,
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -211,60 +193,5 @@ class FeedWhisperAudioCard extends StatelessWidget {
       return '$first$second'.toUpperCase();
     }
     return String.fromCharCodes(cleaned.runes.take(2)).toUpperCase();
-  }
-}
-
-class _WaveformBars extends StatelessWidget {
-  const _WaveformBars({
-    required this.bars,
-    required this.isPlaying,
-  });
-
-  final List<double> bars;
-  final bool isPlaying;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.trashlyColors;
-    final samples = bars.isEmpty
-        ? const <double>[0.4, 0.8, 0.6, 0.9, 0.5, 0.7, 0.45, 0.85, 0.55, 0.75]
-        : bars;
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const barWidth = 3.0;
-        const barGap = AppSpacing.xxs;
-        if (!constraints.hasBoundedWidth || constraints.maxWidth < barWidth) {
-          return const SizedBox(height: 28);
-        }
-        final fitBars =
-            ((constraints.maxWidth + barGap) / (barWidth + barGap)).floor();
-        final maxBars = fitBars.clamp(1, samples.length);
-        final activeSplit = isPlaying ? (maxBars * 0.55).round() : 0;
-
-        return SizedBox(
-          height: 28,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: List<Widget>.generate(maxBars, (index) {
-              final sample = samples[index % samples.length].clamp(0.2, 1.0);
-              final barColor = isPlaying && index < activeSplit
-                  ? colors.accentPurple
-                  : colors.inkMuted.withValues(alpha: 0.45);
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                curve: Curves.easeOutCubic,
-                width: barWidth,
-                height: 24 * sample,
-                decoration: BoxDecoration(
-                  color: barColor,
-                  borderRadius: AppRadius.fullAll,
-                ),
-              );
-            }),
-          ),
-        );
-      },
-    );
   }
 }

@@ -19,33 +19,12 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_avatar.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
+import '../../../../core/widgets/trashly_media_editor.dart';
 import '../../../audio/domain/models/audio_models.dart';
 import '../../../audio/presentation/providers/audio_provider.dart';
 import '../../../audio/presentation/widgets/whisper_recorder_card.dart';
 import '../../domain/models/feed_models.dart';
 import '../providers/feed_provider.dart';
-
-class _AudienceOption {
-  const _AudienceOption({
-    required this.label,
-    required this.wireValue,
-    required this.icon,
-  });
-
-  final String label;
-  final String wireValue;
-  final IconData icon;
-}
-
-const List<_AudienceOption> _kAudiences = <_AudienceOption>[
-  _AudienceOption(label: 'Campus', wireValue: 'campus', icon: Icons.school),
-  _AudienceOption(label: 'Friends', wireValue: 'friends', icon: Icons.group),
-  _AudienceOption(
-    label: '1.8K Hostel',
-    wireValue: 'hostel_18k',
-    icon: Icons.apartment,
-  ),
-];
 
 /// Full-screen post composer replicating Stitch `20`/`21`/`22` (Light) &
 /// `44`/`45`/`46` (Dark) with live submission into [feedProvider].
@@ -80,7 +59,6 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
   bool _isAnon = false;
   bool _isSubmitting = false;
   double _uploadProgress = 0.0;
-  int _audienceIdx = 0;
 
   @override
   void initState() {
@@ -127,13 +105,6 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
           _attachedPhotos.isNotEmpty ||
           _hasPollOptionText ||
           hasReadyAudio);
-
-  void _cycleAudience() {
-    unawaited(HapticFeedback.selectionClick());
-    setState(() {
-      _audienceIdx = (_audienceIdx + 1) % _kAudiences.length;
-    });
-  }
 
   void _toggleAnon() {
     unawaited(HapticFeedback.selectionClick());
@@ -236,6 +207,22 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
     });
   }
 
+  Future<void> _editPhoto(int index) async {
+    if (index < 0 || index >= _attachedPhotos.length) return;
+    unawaited(HapticFeedback.selectionClick());
+    final edited = await showTrashlyMediaEditor(
+      context,
+      initialMedia: _attachedPhotos[index],
+      mediaService: ref.read(mediaUploadServiceProvider),
+    );
+    if (!mounted || edited == null) return;
+    setState(() {
+      if (index < _attachedPhotos.length) {
+        _attachedPhotos[index] = edited;
+      }
+    });
+  }
+
   void _insertToken(String token) {
     final text = _bodyController.text;
     final needsSpace = text.isNotEmpty && !text.endsWith(' ') && !text.endsWith('\n');
@@ -301,6 +288,8 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
       }
 
       String? audioMediaId;
+      String? uploadedAudioUrl;
+      String? uploadedAudioDuration;
       if (hasReadyAudio && audioState.localFilePath != null) {
         final uploadedAudio = await mediaService.uploadWhisperAudio(
           audioFile: File(audioState.localFilePath!),
@@ -312,9 +301,10 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
           },
         );
         audioMediaId = uploadedAudio.mediaId;
+        uploadedAudioUrl = uploadedAudio.audioUrl;
+        uploadedAudioDuration = uploadedAudio.durationLabel;
       }
 
-      final audience = _kAudiences[_audienceIdx];
       final resolvedBody = rawBody.isNotEmpty
           ? rawBody
           : (hasReadyAudio
@@ -338,14 +328,15 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
             kind: hasReadyAudio
                 ? FeedPostKind.whisperAudio
                 : FeedPostKind.standard,
-            audience: audience.wireValue,
+            audience: 'campus',
             isAnon: _isAnon,
             imageMediaIds: imageMediaIds,
             audioMediaId: audioMediaId,
             voiceMask: hasReadyAudio ? audioState.selectedMask.name : null,
+            fallbackAudioUrl: uploadedAudioUrl,
+            fallbackDurationLabel: uploadedAudioDuration,
             pollOptions: pollOptions,
             tags: <String>[
-              '#${audience.label.replaceAll(' ', '')}',
               if (hasReadyAudio)
                 '#${audioState.selectedMask.label.replaceAll(' ', '')}',
               if (_isAnon) '#Anon',
@@ -404,13 +395,13 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
         ? 'Campus User'
         : session.formattedHandle;
     final userInitials = session.avatarInitials;
+    final userAvatarEmoji = session.user.avatarEmoji;
     final audioState = ref.watch(audioProvider);
     final audioNotifier = ref.read(audioProvider.notifier);
     final hasReadyAudio = _audioActive &&
         audioState.recordingStatus == RecordingStatus.readyToPublish &&
         audioState.recordingElapsedSeconds > 0;
     final canPost = _canPost(hasReadyAudio: hasReadyAudio);
-    final audience = _kAudiences[_audienceIdx];
     final accentPink =
         isDark ? const Color(0xFFFB7185) : AppColors.lightBlueAccent;
     final accentSoft = isDark
@@ -423,6 +414,70 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
             ? AppColors.darkSurfaceElevated
             : AppColors.lightSurfaceSubtle);
     final postFg = canPost ? Colors.white : colors.inkMuted;
+
+    final Widget anonToggleButton = Semantics(
+      button: true,
+      toggled: _isAnon,
+      label: 'Anonymous mode',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: _toggleAnon,
+          borderRadius: AppRadius.fullAll,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: AppSpacing.minTouchTarget,
+              minHeight: AppSpacing.minTouchTarget,
+            ),
+            child: Center(
+              widthFactor: 1.0,
+              heightFactor: 1.0,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                height: 36,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                ),
+                decoration: BoxDecoration(
+                  color: _isAnon
+                      ? (isDark
+                          ? AppColors.darkRose
+                          : AppColors.lightInkPrimary)
+                      : (isDark
+                          ? AppColors.darkSurfaceElevated
+                          : AppColors.lightSurfaceSubtle),
+                  borderRadius: AppRadius.fullAll,
+                  border: _isAnon
+                      ? null
+                      : Border.all(
+                          color: colors.border,
+                          width: 1,
+                        ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(
+                      Icons.visibility_off_outlined,
+                      size: 16,
+                      color: _isAnon ? Colors.white : colors.inkMuted,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Anon',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: _isAnon ? Colors.white : colors.inkMuted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
 
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
@@ -440,7 +495,7 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
               // Sticky Header
               Container(
                 height: 56,
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
                 decoration: BoxDecoration(
                   color: colors.canvas.withValues(alpha: 0.95),
                   border: Border(
@@ -457,20 +512,21 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
                       iconColor: colors.inkPrimary,
                       onPressed: _closeComposer,
                     ),
+                    const SizedBox(width: AppSpacing.xxs),
                     const Expanded(
-                      child: Center(
-                        child: Text(
-                          'New Post',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: -0.2,
-                          ),
+                      child: Text(
+                        'New Post',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -0.2,
                         ),
                       ),
                     ),
+                    anonToggleButton,
+                    const SizedBox(width: AppSpacing.xxs),
                     Semantics(
                       button: true,
                       enabled: canPost,
@@ -547,100 +603,28 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
                       children: <Widget>[
                         TrashlyAvatar(
                           size: 44,
+                          emoji: _isAnon ? null : userAvatarEmoji,
                           initials: _isAnon ? 'AS' : userInitials,
                           backgroundColor: colors.surfacePill,
                           borderColor: colors.border,
                         ),
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 180),
-                                child: Text(
-                                  _isAnon ? 'Anonymous Student' : userHandle,
-                                  key: ValueKey<bool>(_isAnon),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.bodyLarge?.copyWith(
-                                    color: colors.inkPrimary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 180),
+                            child: Align(
+                              key: ValueKey<bool>(_isAnon),
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                _isAnon ? 'Anonymous Student' : userHandle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.bodyLarge?.copyWith(
+                                  color: colors.inkPrimary,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              const SizedBox(height: 4),
-                              Semantics(
-                                button: true,
-                                label: 'Audience: ${audience.label}',
-                                child: Material(
-                                  color: Colors.transparent,
-                                  child: InkWell(
-                                    onTap: _cycleAudience,
-                                    borderRadius: AppRadius.fullAll,
-                                    child: ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        minHeight: AppSpacing.minTouchTarget,
-                                      ),
-                                      child: Align(
-                                        alignment: Alignment.centerLeft,
-                                        widthFactor: 1.0,
-                                        heightFactor: 1.0,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: AppSpacing.sm,
-                                            vertical: 5,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: isDark
-                                                ? AppColors.darkSurfaceElevated
-                                                : AppColors.lightSurfaceSubtle,
-                                            borderRadius: AppRadius.fullAll,
-                                            border: Border.all(
-                                              color: colors.border,
-                                              width: 1,
-                                            ),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: <Widget>[
-                                              Icon(
-                                                audience.icon,
-                                                size: 14,
-                                                color: accentPink,
-                                              ),
-                                              const SizedBox(width: 6),
-                                              AnimatedSwitcher(
-                                                duration: const Duration(
-                                                  milliseconds: 160,
-                                                ),
-                                                child: Text(
-                                                  audience.label,
-                                                  key: ValueKey<String>(
-                                                    audience.label,
-                                                  ),
-                                                  style: textTheme.labelSmall
-                                                      ?.copyWith(
-                                                    color: colors.inkPrimary,
-                                                    fontWeight: FontWeight.w500,
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 4),
-                                              Icon(
-                                                Icons.expand_more,
-                                                size: 15,
-                                                color: colors.inkMuted,
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                       ],
@@ -706,10 +690,15 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
                                 recordingElapsedSeconds:
                                     audioState.recordingElapsedSeconds,
                                 waveformBars: audioState.waveformBars,
+                                isPreviewPlaying: audioState.isPreviewPlaying,
+                                previewProgress: audioState.previewProgress,
                                 errorMessage: audioState.errorMessage,
                                 onSelectMask: audioNotifier.selectMask,
                                 onToggleRecording: () => unawaited(
                                   audioNotifier.toggleRecording(),
+                                ),
+                                onTogglePreview: () => unawaited(
+                                  audioNotifier.togglePreviewPlayback(),
                                 ),
                                 onResetRecording: audioNotifier.resetRecording,
                                 onClose: _toggleAudio,
@@ -756,6 +745,7 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
                           return _AttachedPhotoTile(
                             spec: photo,
                             index: index,
+                            onEdit: () => unawaited(_editPhoto(index)),
                             onRemove: () => _removePhoto(index),
                           );
                         },
@@ -852,75 +842,6 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
                                 onPressed: () => _insertToken('✨'),
                               ),
                             ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      // Anon Toggle Pill
-                      Semantics(
-                        button: true,
-                        toggled: _isAnon,
-                        label: 'Anonymous mode',
-                        child: Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            onTap: _toggleAnon,
-                            borderRadius: AppRadius.fullAll,
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(
-                                minWidth: AppSpacing.minTouchTarget,
-                                minHeight: AppSpacing.minTouchTarget,
-                              ),
-                              child: Center(
-                                widthFactor: 1.0,
-                                heightFactor: 1.0,
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 160),
-                                  height: 36,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: AppSpacing.sm,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: _isAnon
-                                        ? (isDark
-                                            ? AppColors.darkRose
-                                            : AppColors.lightInkPrimary)
-                                        : (isDark
-                                            ? AppColors.darkSurfaceElevated
-                                            : AppColors.lightSurfaceSubtle),
-                                    borderRadius: AppRadius.fullAll,
-                                    border: _isAnon
-                                        ? null
-                                        : Border.all(
-                                            color: colors.border,
-                                            width: 1,
-                                          ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: <Widget>[
-                                      Icon(
-                                        Icons.visibility_off_outlined,
-                                        size: 16,
-                                        color: _isAnon
-                                            ? Colors.white
-                                            : colors.inkMuted,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        'Anon',
-                                        style: textTheme.labelSmall?.copyWith(
-                                          color: _isAnon
-                                              ? Colors.white
-                                              : colors.inkMuted,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
                           ),
                         ),
                       ),
@@ -1077,11 +998,13 @@ class _AttachedPhotoTile extends StatelessWidget {
   const _AttachedPhotoTile({
     required this.spec,
     required this.index,
+    required this.onEdit,
     required this.onRemove,
   });
 
   final PreparedMediaFile spec;
   final int index;
+  final VoidCallback onEdit;
   final VoidCallback onRemove;
 
   @override
@@ -1100,14 +1023,17 @@ class _AttachedPhotoTile extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          Image.file(
-            spec.file,
-            fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => Center(
-              child: Icon(
-                Icons.image_outlined,
-                size: 28,
-                color: colors.inkMuted,
+          GestureDetector(
+            onTap: onEdit,
+            child: Image.file(
+              spec.file,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => Center(
+                child: Icon(
+                  Icons.image_outlined,
+                  size: 28,
+                  color: colors.inkMuted,
+                ),
               ),
             ),
           ),
@@ -1122,6 +1048,38 @@ class _AttachedPhotoTile extends StatelessWidget {
               backgroundColor: colors.inkPrimary.withValues(alpha: 0.8),
               iconColor: colors.canvas,
               onPressed: onRemove,
+            ),
+          ),
+          Positioned(
+            right: 6,
+            bottom: 6,
+            child: Material(
+              color: Colors.black.withValues(alpha: 0.72),
+              borderRadius: AppRadius.fullAll,
+              child: InkWell(
+                onTap: onEdit,
+                borderRadius: AppRadius.fullAll,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      const Icon(Icons.tune, size: 12, color: Colors.white),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Edit',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ],

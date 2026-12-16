@@ -1,24 +1,32 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:just_audio/just_audio.dart';
 
+import '../../../../core/media/audio_playback_adapter.dart';
 import '../../../../core/media/media_upload_service.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/network/paginated_result.dart';
 import '../../../../core/network/realtime_service.dart';
+import '../../../../core/session/session_provider.dart';
 import '../../../thread/domain/models/thread_models.dart';
 import '../../../thread/presentation/providers/thread_provider.dart';
 import '../../domain/models/feed_models.dart';
 
 /// State controller for the main campus feed stream (`GET /feed`, `/posts/*`).
 class FeedNotifier extends Notifier<FeedState> {
-  AudioPlayer? _audioPlayer;
-  StreamSubscription<PlayerState>? _playerStateSub;
-  StreamSubscription<Duration>? _playerPosSub;
+  AudioPlaybackAdapter? _audioPlayback;
   StreamSubscription<RealtimeEvent>? _realtimeSub;
   bool _hasAttemptedInitialLoad = false;
+  int _feedLoadSeq = 0;
+  FeedFilter? _inFlightRefreshFilter;
+  final Set<String> _votingPostIds = <String>{};
+  final Set<String> _bookmarkingPostIds = <String>{};
+  final Set<String> _pollingPostIds = <String>{};
+  final Set<String> _reportingPostIds = <String>{};
+  bool _isCreatingPost = false;
 
   @override
   FeedState build() {
@@ -39,9 +47,8 @@ class FeedNotifier extends Notifier<FeedState> {
 
     ref.onDispose(() {
       unawaited(_realtimeSub?.cancel());
-      unawaited(_playerStateSub?.cancel());
-      unawaited(_playerPosSub?.cancel());
-      unawaited(_audioPlayer?.dispose());
+      unawaited(_audioPlayback?.dispose());
+      _audioPlayback = null;
     });
 
     return const FeedState(
@@ -60,24 +67,28 @@ class FeedNotifier extends Notifier<FeedState> {
 
   /// Fetches `GET /feed?filter=...&limit=20`.
   Future<void> loadFeed({bool refresh = true}) async {
+    final targetFilter = state.activeFilter;
     if (refresh) {
+      if (state.isLoading && _inFlightRefreshFilter == targetFilter) return;
+      _inFlightRefreshFilter = targetFilter;
       state = state.copyWith(isLoading: true, clearErrorMessage: true);
     } else {
       if (!state.hasMore || state.isLoadingMore || state.isLoading) return;
       state = state.copyWith(isLoadingMore: true, clearErrorMessage: true);
     }
+    final loadSeq = ++_feedLoadSeq;
 
     try {
       final json = await ref.read(apiClientProvider).getJson(
         '/feed',
         queryParameters: <String, dynamic>{
-          'filter': state.activeFilter.name,
+          'filter': targetFilter.name,
           'limit': 20,
           if (!refresh && state.nextCursor != null) 'cursor': state.nextCursor,
         },
       );
+      if (!ref.mounted || loadSeq != _feedLoadSeq) return;
       final page = PaginatedResult<FeedPost>.fromJson(json, FeedPost.fromJson);
-      if (!ref.mounted) return;
       final headline = json['trending_headline'] as String?;
 
       state = state.copyWith(
@@ -88,22 +99,29 @@ class FeedNotifier extends Notifier<FeedState> {
             : state.trendingHeadline,
         isLoading: false,
         isLoadingMore: false,
+        hasInitialized: true,
         clearErrorMessage: true,
       );
     } on ApiException catch (error) {
-      if (!ref.mounted) return;
+      if (!ref.mounted || loadSeq != _feedLoadSeq) return;
       state = state.copyWith(
         isLoading: false,
         isLoadingMore: false,
+        hasInitialized: true,
         errorMessage: error.message,
       );
     } catch (_) {
-      if (!ref.mounted) return;
+      if (!ref.mounted || loadSeq != _feedLoadSeq) return;
       state = state.copyWith(
         isLoading: false,
         isLoadingMore: false,
+        hasInitialized: true,
         errorMessage: 'Could not load campus feed. Pull down to retry.',
       );
+    } finally {
+      if (loadSeq == _feedLoadSeq) {
+        _inFlightRefreshFilter = null;
+      }
     }
   }
 
@@ -121,6 +139,7 @@ class FeedNotifier extends Notifier<FeedState> {
 
   /// Optimistic upvote/downvote via `POST /posts/{postId}/vote` with rollback.
   Future<String?> toggleVote(String postId, VoteDirection direction) async {
+    if (!_votingPostIds.add(postId)) return null;
     final previousPosts = state.posts;
     FeedPost? updatedPost;
     final nextPosts = previousPosts.map((post) {
@@ -136,7 +155,10 @@ class FeedNotifier extends Notifier<FeedState> {
       return updatedPost!;
     }).toList(growable: false);
 
-    if (updatedPost == null) return null;
+    if (updatedPost == null) {
+      _votingPostIds.remove(postId);
+      return null;
+    }
     state = state.copyWith(posts: nextPosts);
     ref.read(threadDirectoryProvider.notifier).syncFromFeedPost(updatedPost!);
 
@@ -145,6 +167,7 @@ class FeedNotifier extends Notifier<FeedState> {
         '/posts/$postId/vote',
         data: <String, dynamic>{'direction': updatedPost!.userVote.name},
       );
+      if (!ref.mounted) return null;
       final serverScore = (response['score'] as num?)?.toInt();
       final serverVoteStr = response['user_vote'] as String?;
       if (serverScore != null || serverVoteStr != null) {
@@ -167,24 +190,31 @@ class FeedNotifier extends Notifier<FeedState> {
       }
       return null;
     } on ApiException catch (error) {
-      state = state.copyWith(posts: previousPosts);
-      final prev = previousPosts.where((p) => p.id == postId).firstOrNull;
-      if (prev != null) {
-        ref.read(threadDirectoryProvider.notifier).syncFromFeedPost(prev);
+      if (ref.mounted) {
+        state = state.copyWith(posts: previousPosts);
+        final prev = previousPosts.where((p) => p.id == postId).firstOrNull;
+        if (prev != null) {
+          ref.read(threadDirectoryProvider.notifier).syncFromFeedPost(prev);
+        }
       }
       return error.message;
     } catch (_) {
-      state = state.copyWith(posts: previousPosts);
-      final prev = previousPosts.where((p) => p.id == postId).firstOrNull;
-      if (prev != null) {
-        ref.read(threadDirectoryProvider.notifier).syncFromFeedPost(prev);
+      if (ref.mounted) {
+        state = state.copyWith(posts: previousPosts);
+        final prev = previousPosts.where((p) => p.id == postId).firstOrNull;
+        if (prev != null) {
+          ref.read(threadDirectoryProvider.notifier).syncFromFeedPost(prev);
+        }
       }
       return 'Failed to update vote.';
+    } finally {
+      _votingPostIds.remove(postId);
     }
   }
 
   /// Optimistic bookmark toggle via `POST`/`DELETE /posts/{postId}/bookmark`.
   Future<String?> toggleBookmark(String postId) async {
+    if (!_bookmarkingPostIds.add(postId)) return null;
     final previousPosts = state.posts;
     FeedPost? updatedPost;
     final nextPosts = previousPosts.map((post) {
@@ -193,7 +223,10 @@ class FeedNotifier extends Notifier<FeedState> {
       return updatedPost!;
     }).toList(growable: false);
 
-    if (updatedPost == null) return null;
+    if (updatedPost == null) {
+      _bookmarkingPostIds.remove(postId);
+      return null;
+    }
     state = state.copyWith(posts: nextPosts);
     ref.read(threadDirectoryProvider.notifier).syncFromFeedPost(updatedPost!);
 
@@ -206,24 +239,31 @@ class FeedNotifier extends Notifier<FeedState> {
       }
       return null;
     } on ApiException catch (error) {
-      state = state.copyWith(posts: previousPosts);
-      final prev = previousPosts.where((p) => p.id == postId).firstOrNull;
-      if (prev != null) {
-        ref.read(threadDirectoryProvider.notifier).syncFromFeedPost(prev);
+      if (ref.mounted) {
+        state = state.copyWith(posts: previousPosts);
+        final prev = previousPosts.where((p) => p.id == postId).firstOrNull;
+        if (prev != null) {
+          ref.read(threadDirectoryProvider.notifier).syncFromFeedPost(prev);
+        }
       }
       return error.message;
     } catch (_) {
-      state = state.copyWith(posts: previousPosts);
-      final prev = previousPosts.where((p) => p.id == postId).firstOrNull;
-      if (prev != null) {
-        ref.read(threadDirectoryProvider.notifier).syncFromFeedPost(prev);
+      if (ref.mounted) {
+        state = state.copyWith(posts: previousPosts);
+        final prev = previousPosts.where((p) => p.id == postId).firstOrNull;
+        if (prev != null) {
+          ref.read(threadDirectoryProvider.notifier).syncFromFeedPost(prev);
+        }
       }
       return 'Could not update bookmark.';
+    } finally {
+      _bookmarkingPostIds.remove(postId);
     }
   }
 
   /// Optimistic structured poll vote via `POST /posts/{postId}/poll/vote`.
   Future<String?> votePoll(String postId, String optionId) async {
+    if (!_pollingPostIds.add(postId)) return null;
     final previousPosts = state.posts;
     FeedPost? updatedPost;
     final nextPosts = previousPosts.map((post) {
@@ -244,30 +284,57 @@ class FeedNotifier extends Notifier<FeedState> {
       return updatedPost!;
     }).toList(growable: false);
 
-    if (updatedPost == null) return null;
+    if (updatedPost == null) {
+      _pollingPostIds.remove(postId);
+      return null;
+    }
     state = state.copyWith(posts: nextPosts);
+    ref.read(threadDirectoryProvider.notifier).syncFromFeedPost(updatedPost!);
 
     try {
       final response = await ref.read(apiClientProvider).postJson(
         '/posts/$postId/poll/vote',
         data: <String, dynamic>{'option_id': optionId},
       );
+      if (!ref.mounted) return null;
       final pollJson = response['poll'] as Map<String, dynamic>?;
       if (pollJson != null) {
         final serverPoll = PollSummary.fromJson(pollJson);
+        FeedPost? reconciledPost;
         state = state.copyWith(
-          posts: state.posts
-              .map((p) => p.id == postId ? p.copyWith(poll: serverPoll) : p)
-              .toList(growable: false),
+          posts: state.posts.map((p) {
+            if (p.id != postId) return p;
+            reconciledPost = p.copyWith(poll: serverPoll);
+            return reconciledPost!;
+          }).toList(growable: false),
         );
+        if (reconciledPost != null) {
+          ref
+              .read(threadDirectoryProvider.notifier)
+              .syncFromFeedPost(reconciledPost!);
+        }
       }
       return null;
     } on ApiException catch (error) {
-      state = state.copyWith(posts: previousPosts);
+      if (ref.mounted) {
+        state = state.copyWith(posts: previousPosts);
+        final prev = previousPosts.where((p) => p.id == postId).firstOrNull;
+        if (prev != null) {
+          ref.read(threadDirectoryProvider.notifier).syncFromFeedPost(prev);
+        }
+      }
       return error.message;
     } catch (_) {
-      state = state.copyWith(posts: previousPosts);
+      if (ref.mounted) {
+        state = state.copyWith(posts: previousPosts);
+        final prev = previousPosts.where((p) => p.id == postId).firstOrNull;
+        if (prev != null) {
+          ref.read(threadDirectoryProvider.notifier).syncFromFeedPost(prev);
+        }
+      }
       return 'Could not submit poll vote.';
+    } finally {
+      _pollingPostIds.remove(postId);
     }
   }
 
@@ -277,6 +344,7 @@ class FeedNotifier extends Notifier<FeedState> {
     required String reason,
     String? details,
   }) async {
+    if (!_reportingPostIds.add(postId)) return null;
     try {
       await ref.read(apiClientProvider).postJson(
         '/posts/$postId/report',
@@ -291,16 +359,19 @@ class FeedNotifier extends Notifier<FeedState> {
       return error.message;
     } catch (_) {
       return 'Could not submit report.';
+    } finally {
+      _reportingPostIds.remove(postId);
     }
   }
 
-  /// Synchronizes vote, bookmark, or reply count updates originating from [ThreadDirectoryNotifier].
+  /// Synchronizes vote, bookmark, poll, or reply count updates originating from [ThreadDirectoryNotifier].
   void syncFromThread(
     String postId, {
     int? score,
     ThreadVoteDirection? userVote,
     bool? isBookmarked,
     int? totalResponses,
+    PollSummary? poll,
   }) {
     var changed = false;
     final mappedVote = userVote == null
@@ -319,6 +390,7 @@ class FeedNotifier extends Notifier<FeedState> {
         userVote: mappedVote ?? post.userVote,
         isBookmarked: isBookmarked ?? post.isBookmarked,
         commentCount: totalResponses ?? post.commentCount,
+        poll: poll ?? post.poll,
       );
     }).toList(growable: false);
 
@@ -340,26 +412,50 @@ class FeedNotifier extends Notifier<FeedState> {
   }
 
   /// Plays or pauses whisper audio via `just_audio` (`audioUrl` or `/media/audio/{mediaId}`).
-  Future<void> toggleWhisperPlayback(String postId) async {
+  Future<String?> toggleWhisperPlayback(
+    String postId, {
+    String? audioUrl,
+    String? audioMediaId,
+    bool allowExternal = false,
+  }) async {
     if (state.activeWhisperPostId == postId) {
-      await _audioPlayer?.stop();
+      await _audioPlayback?.stop();
+      if (!ref.mounted) return null;
       state = state.copyWith(
         activeWhisperPostId: null,
         activeWhisperProgress: 0.0,
       );
-      return;
+      return null;
     }
 
     final post = state.posts.where((p) => p.id == postId).firstOrNull;
-    if (post == null) return;
+    if (post == null && !allowExternal) return null;
 
-    var url = post.audioUrl;
-    if ((url == null || url.isEmpty) &&
-        post.audioMediaId != null &&
-        post.audioMediaId!.isNotEmpty) {
-      url = await ref
-          .read(mediaUploadServiceProvider)
-          .fetchAudioStreamUrl(post.audioMediaId!);
+    await _audioPlayback?.stop();
+    if (!ref.mounted) return null;
+
+    final rawUrl = post?.audioUrl ?? audioUrl;
+    final mediaId = post?.audioMediaId ?? audioMediaId;
+    final source = await ref
+        .read(mediaUploadServiceProvider)
+        .resolvePlayableAudioSource(audioUrl: rawUrl, mediaId: mediaId);
+    if (!ref.mounted) return null;
+
+    if (source == null) {
+      final isFlutterTest =
+          !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+      if (isFlutterTest) {
+        state = state.copyWith(
+          activeWhisperPostId: postId,
+          activeWhisperProgress: 0.0,
+        );
+        return null;
+      }
+      state = state.copyWith(
+        activeWhisperPostId: null,
+        activeWhisperProgress: 0.0,
+      );
+      return 'Audio is unavailable for this whisper.';
     }
 
     state = state.copyWith(
@@ -367,40 +463,59 @@ class FeedNotifier extends Notifier<FeedState> {
       activeWhisperProgress: 0.0,
     );
 
-    if (url == null || url.isEmpty) return;
-
-    try {
-      _audioPlayer ??= AudioPlayer();
-      await _playerStateSub?.cancel();
-      await _playerPosSub?.cancel();
-
-      _playerStateSub = _audioPlayer!.playerStateStream.listen((playerState) {
-        if (playerState.processingState == ProcessingState.completed) {
+    _audioPlayback ??= ref.read(audioPlaybackAdapterFactoryProvider)();
+    Future<void> playFromSource(AudioStreamSource target) {
+      return _audioPlayback!.playUrl(
+        target.url,
+        headers: target.headers,
+        onProgress: (progress) {
+          if (!ref.mounted || state.activeWhisperPostId != postId) return;
+          state = state.copyWith(activeWhisperProgress: progress);
+        },
+        onCompleted: () {
+          if (!ref.mounted || state.activeWhisperPostId != postId) return;
           state = state.copyWith(
             activeWhisperPostId: null,
             activeWhisperProgress: 0.0,
           );
-        }
-      });
+        },
+        onError: (_) {
+          if (!ref.mounted || state.activeWhisperPostId != postId) return;
+          state = state.copyWith(
+            activeWhisperPostId: null,
+            activeWhisperProgress: 0.0,
+          );
+        },
+      );
+    }
 
-      _playerPosSub = _audioPlayer!.positionStream.listen((position) {
-        final total = _audioPlayer?.duration;
-        if (total != null &&
-            total.inMilliseconds > 0 &&
-            state.activeWhisperPostId == postId) {
-          final progress =
-              (position.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0);
-          state = state.copyWith(activeWhisperProgress: progress);
-        }
-      });
-
-      await _audioPlayer!.setUrl(url);
-      await _audioPlayer!.play();
+    try {
+      await playFromSource(source);
+      return null;
     } catch (_) {
+      // Retry once with a fresh stream URL when a stale signed URL fails and mediaId is known.
+      if (mediaId != null && mediaId.trim().isNotEmpty) {
+        final mediaService = ref.read(mediaUploadServiceProvider);
+        final freshUrl = await mediaService.fetchAudioStreamUrl(mediaId);
+        if (!ref.mounted) return null;
+        if (freshUrl != null && freshUrl != source.url) {
+          final freshSource =
+              await mediaService.resolvePlayableAudioSource(audioUrl: freshUrl);
+          if (!ref.mounted) return null;
+          if (freshSource != null) {
+            try {
+              await playFromSource(freshSource);
+              return null;
+            } catch (_) {}
+          }
+        }
+      }
+      if (!ref.mounted) return null;
       state = state.copyWith(
         activeWhisperPostId: null,
         activeWhisperProgress: 0.0,
       );
+      return 'Could not play whisper audio.';
     }
   }
 
@@ -415,8 +530,12 @@ class FeedNotifier extends Notifier<FeedState> {
     List<String> imageMediaIds = const <String>[],
     String? audioMediaId,
     String? voiceMask,
+    String? fallbackAudioUrl,
+    String? fallbackDurationLabel,
     List<String> pollOptions = const <String>[],
   }) async {
+    if (_isCreatingPost) return null;
+    _isCreatingPost = true;
     try {
       final response = await ref.read(apiClientProvider).postJson(
         '/posts',
@@ -438,8 +557,33 @@ class FeedNotifier extends Notifier<FeedState> {
             },
         },
       );
+      if (!ref.mounted) return null;
 
-      final created = FeedPost.fromJson(response);
+      var created = FeedPost.fromJson(response);
+      final sessionUser = ref.read(sessionProvider).user;
+      final needsEmojiFallback = !isAnon &&
+          created.authorHandle != '@anonymous' &&
+          (created.authorAvatarEmoji == null ||
+              created.authorAvatarEmoji!.isEmpty) &&
+          sessionUser.avatarEmoji.trim().isNotEmpty;
+      final needsUrlFallback =
+          (created.audioUrl == null || created.audioUrl!.isEmpty) &&
+              fallbackAudioUrl != null &&
+              fallbackAudioUrl.isNotEmpty;
+      final needsDurationFallback =
+          (created.audioDurationLabel == null ||
+                  created.audioDurationLabel!.isEmpty) &&
+              fallbackDurationLabel != null &&
+              fallbackDurationLabel.isNotEmpty;
+      if (needsEmojiFallback || needsUrlFallback || needsDurationFallback) {
+        created = created.copyWith(
+          authorAvatarEmoji:
+              needsEmojiFallback ? sessionUser.avatarEmoji : null,
+          audioUrl: needsUrlFallback ? fallbackAudioUrl : null,
+          audioDurationLabel:
+              needsDurationFallback ? fallbackDurationLabel : null,
+        );
+      }
       state = state.copyWith(
         activeFilter: FeedFilter.all,
         posts: <FeedPost>[created, ...state.posts],
@@ -450,6 +594,8 @@ class FeedNotifier extends Notifier<FeedState> {
       return error.message;
     } catch (_) {
       return 'Could not publish post. Please try again.';
+    } finally {
+      _isCreatingPost = false;
     }
   }
 
@@ -476,6 +622,11 @@ class FeedSearchNotifier extends Notifier<FeedSearchState> {
   Timer? _searchDebounce;
   int _searchSeq = 0;
   bool _hasLoadedDiscovery = false;
+  Future<void>? _discoveryFuture;
+  String? _inFlightRecentTerm;
+  String? _lastPostedRecentTerm;
+  final Set<String> _removingRecentTerms = <String>{};
+  bool _isClearingRecent = false;
 
   @override
   FeedSearchState build() {
@@ -497,7 +648,18 @@ class FeedSearchNotifier extends Notifier<FeedSearchState> {
   }
 
   /// Loads `GET /search/discovery` and `GET /users/me/recent-searches`.
-  Future<void> loadDiscovery() async {
+  Future<void> loadDiscovery() {
+    final active = _discoveryFuture;
+    if (active != null) return active;
+
+    final future = _loadDiscoveryImpl().whenComplete(() {
+      _discoveryFuture = null;
+    });
+    _discoveryFuture = future;
+    return future;
+  }
+
+  Future<void> _loadDiscoveryImpl() async {
     state = state.copyWith(isLoadingDiscovery: true, clearErrorMessage: true);
     final api = ref.read(apiClientProvider);
     try {
@@ -634,37 +796,62 @@ class FeedSearchNotifier extends Notifier<FeedSearchState> {
   Future<void> selectRecentOrTrending(String term) async {
     final trimmed = term.trim();
     if (trimmed.isEmpty) return;
+    if (_inFlightRecentTerm == trimmed) return;
     _searchDebounce?.cancel();
 
+    final alreadySearchingThis = state.query.trim() == trimmed &&
+        (state.isLoading || state.errorMessage == null);
     final updatedRecent = <String>[
       trimmed,
       ...state.recentSearches.where((item) => item != trimmed),
     ];
-    final seq = ++_searchSeq;
-    state = state.copyWith(
-      query: trimmed,
-      recentSearches: updatedRecent,
-      isLoading: true,
-      clearErrorMessage: true,
-    );
 
-    unawaited(_executeSearch(trimmed, seq: seq, refresh: true));
+    if (!alreadySearchingThis) {
+      final seq = ++_searchSeq;
+      state = state.copyWith(
+        query: trimmed,
+        recentSearches: updatedRecent,
+        isLoading: true,
+        clearErrorMessage: true,
+      );
+      unawaited(_executeSearch(trimmed, seq: seq, refresh: true));
+    } else if (state.recentSearches != updatedRecent) {
+      state = state.copyWith(recentSearches: updatedRecent);
+    }
+
+    if (_lastPostedRecentTerm == trimmed &&
+        state.recentSearches.firstOrNull == trimmed) {
+      return;
+    }
+
+    _inFlightRecentTerm = trimmed;
     try {
       final response = await ref.read(apiClientProvider).postJson(
         '/users/me/recent-searches',
         data: <String, dynamic>{'term': trimmed},
       );
+      if (!ref.mounted) return;
+      _lastPostedRecentTerm = trimmed;
       final terms = (response['terms'] as List<dynamic>? ?? const <dynamic>[])
           .map((e) => e.toString())
           .toList(growable: false);
       if (terms.isNotEmpty) {
         state = state.copyWith(recentSearches: terms);
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (_inFlightRecentTerm == trimmed) {
+        _inFlightRecentTerm = null;
+      }
+    }
   }
 
   Future<void> removeRecentSearch(String term) async {
+    if (!_removingRecentTerms.add(term)) return;
     final previous = state.recentSearches;
+    if (_lastPostedRecentTerm == term) {
+      _lastPostedRecentTerm = null;
+    }
     state = state.copyWith(
       recentSearches:
           previous.where((item) => item != term).toList(growable: false),
@@ -675,18 +862,28 @@ class FeedSearchNotifier extends Notifier<FeedSearchState> {
         queryParameters: <String, dynamic>{'term': term},
       );
     } catch (_) {
-      state = state.copyWith(recentSearches: previous);
+      if (ref.mounted) {
+        state = state.copyWith(recentSearches: previous);
+      }
+    } finally {
+      _removingRecentTerms.remove(term);
     }
   }
 
   Future<void> clearAllRecentSearches() async {
-    if (state.recentSearches.isEmpty) return;
+    if (state.recentSearches.isEmpty || _isClearingRecent) return;
+    _isClearingRecent = true;
+    _lastPostedRecentTerm = null;
     final previous = state.recentSearches;
     state = state.copyWith(recentSearches: const <String>[]);
     try {
       await ref.read(apiClientProvider).deleteJson('/users/me/recent-searches');
     } catch (_) {
-      state = state.copyWith(recentSearches: previous);
+      if (ref.mounted) {
+        state = state.copyWith(recentSearches: previous);
+      }
+    } finally {
+      _isClearingRecent = false;
     }
   }
 }

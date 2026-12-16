@@ -26,6 +26,7 @@ const List<String> _kAllCanonicalRoutes = <String>[
   AppRoutes.connect,
   AppRoutes.messages,
   '/chat/1/reveal',
+  AppRoutes.profile,
 ];
 
 const List<String> _kShellTabs = <String>[
@@ -79,18 +80,26 @@ Finder _findFirstMatchingText(List<String> candidates) {
 
 Finder _findBackControl() {
   for (final candidate in <Finder>[
+    find.byKey(const ValueKey<String>('connect_back_button')),
     find.byType(BackButton),
     find.byTooltip('Back'),
     find.bySemanticsLabel('Back'),
     find.byIcon(Icons.arrow_back),
     find.byIcon(Icons.arrow_back_ios_new),
     find.byIcon(Icons.arrow_back_ios),
+    find.byIcon(Icons.chevron_left),
   ]) {
     if (candidate.evaluate().isNotEmpty) {
       return candidate.first;
     }
   }
   return find.byIcon(Icons.arrow_back);
+}
+
+Future<void> _waitForToastToClear(WidgetTester tester) async {
+  if (find.byType(SnackBar).evaluate().isEmpty) return;
+  await tester.pump(const Duration(milliseconds: 2500));
+  await pumpAndSettleBounded(tester);
 }
 
 Finder? _findBodyVerticalScrollable() {
@@ -328,7 +337,9 @@ Finder _findConnectSwipeEntryAction() {
     var insideShellNav = false;
     element.visitAncestorElements((ancestor) {
       final w = ancestor.widget;
-      if (w is NavigationBar || w is NavigationRail) {
+      if (w is NavigationBar ||
+          w is NavigationRail ||
+          w is StitchFloatingNavBar) {
         insideShellNav = true;
         return false;
       }
@@ -375,7 +386,7 @@ void main() {
 
   group('Tier 3: Cross-Feature Integration Tests', () {
     testWidgets(
-      'T3_01_all_11_routes_reachable_and_unknown_route_handled',
+      'T3_01_all_canonical_routes_reachable_and_unknown_route_handled',
       (tester) async {
         await guardFlutterErrors(tester, () async {
           for (final route in _kAllCanonicalRoutes) {
@@ -431,7 +442,7 @@ void main() {
     );
 
     testWidgets(
-      'T3_02_five_tab_shell_navigation_and_active_indicator',
+      'T3_02_four_tab_shell_navigation_and_active_indicator',
       (tester) async {
         await guardFlutterErrors(tester, () async {
           final router = await pumpTrashlyApp(
@@ -440,17 +451,30 @@ void main() {
             viewport: Viewports.standardAndroid,
           );
 
-          final navBarFinder = find.byType(NavigationBar);
+          final navBarFinder = find.byType(StitchFloatingNavBar);
           expect(navBarFinder, findsOneWidget);
 
           for (final tab in _kShellTabs) {
             expect(
-              find.descendant(of: navBarFinder, matching: find.text(tab)),
+              find.descendant(
+                of: navBarFinder,
+                matching: find.bySemanticsLabel(tab),
+              ),
               findsOneWidget,
             );
           }
           expect(
-            find.descendant(of: navBarFinder, matching: find.text('Purge')),
+            find.descendant(
+              of: navBarFinder,
+              matching: find.bySemanticsLabel('Audio'),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: navBarFinder,
+              matching: find.bySemanticsLabel('Purge'),
+            ),
             findsNothing,
           );
 
@@ -464,12 +488,30 @@ void main() {
           for (var i = 0; i < _kShellTabs.length; i++) {
             await tapShellDestination(tester, _kShellTabs[i]);
 
-            final navBar = tester.widget<NavigationBar>(navBarFinder);
+            final navBar = tester.widget<StitchFloatingNavBar>(navBarFinder);
             expect(navBar.selectedIndex, i);
             expect(
               router.routeInformationProvider.value.uri.path,
               expectedPaths[i],
             );
+            expect(
+              find.descendant(
+                of: navBarFinder,
+                matching: find.text(_kShellTabs[i]),
+              ),
+              findsOneWidget,
+            );
+            for (var j = 0; j < _kShellTabs.length; j++) {
+              if (j != i) {
+                expect(
+                  find.descendant(
+                    of: navBarFinder,
+                    matching: find.text(_kShellTabs[j]),
+                  ),
+                  findsNothing,
+                );
+              }
+            }
 
             // Tab roots must not display a redundant back arrow.
             expect(find.byType(BackButton), findsNothing);
@@ -483,7 +525,14 @@ void main() {
           }
 
           await tapShellDestination(tester, 'Feed');
-          expect(tester.widget<NavigationBar>(navBarFinder).selectedIndex, 0);
+          expect(
+            tester.widget<StitchFloatingNavBar>(navBarFinder).selectedIndex,
+            0,
+          );
+          expect(
+            find.descendant(of: navBarFinder, matching: find.text('Feed')),
+            findsOneWidget,
+          );
         });
       },
     );
@@ -505,16 +554,17 @@ void main() {
           expect(_isOptionSelected(tester, 'Whisper'), isTrue);
           await _scrollToVisible(tester, _findSelectableOption('All'));
           expect(_isOptionSelected(tester, 'All'), isFalse);
-          expect(_findTextInsensitive('@echo_campus'), findsWidgets);
+          expect(_findTextInsensitive('@silent_circuit'), findsWidgets);
           expect(_findTextInsensitive('@velvet_chai'), findsNothing);
 
-          // 2. Switch to Audio tab and select a non-default voice modulation mask.
-          await tapShellDestination(tester, 'Audio');
-          expect(_findTextInsensitive('Whisper Tapes'), findsWidgets);
-          final roboticMask = _findSelectableOption('Robotic');
-          await _scrollToAndTap(tester, roboticMask);
-          expect(_isOptionSelected(tester, 'Robotic'), isTrue);
-          expect(_isOptionSelected(tester, 'Neutral Shift'), isFalse);
+          // 2. Switch to Confess tab and expand an inline guess drawer.
+          await tapShellDestination(tester, 'Confess');
+          expect(_findTextInsensitive('Guess Who Confessions'), findsWidgets);
+          await _scrollToAndTap(tester, _findTextInsensitive('Drop a guess').first);
+          expect(
+            _findTextInsensitive('YOUR ANONYMIZED GUESS'),
+            findsWidgets,
+          );
 
           // 3. Switch to Campus tab and toggle an event reminder.
           await tapShellDestination(tester, 'Campus');
@@ -524,6 +574,7 @@ void main() {
           await _scrollToAndTap(tester, addReminder);
           expect(find.text('Reminded'), findsWidgets);
           expect(find.text('Add Reminder').evaluate().length, initialAddCount - 1);
+          await _waitForToastToClear(tester);
 
           // 4. Return to Feed and verify filter state persisted unconditionally.
           await tapShellDestination(tester, 'Feed');
@@ -531,29 +582,19 @@ void main() {
           expect(_isOptionSelected(tester, 'Whisper'), isTrue);
           await _scrollToVisible(tester, _findSelectableOption('All'));
           expect(_isOptionSelected(tester, 'All'), isFalse);
-          expect(_findTextInsensitive('@echo_campus'), findsWidgets);
+          expect(_findTextInsensitive('@silent_circuit'), findsWidgets);
           expect(_findTextInsensitive('@velvet_chai'), findsNothing);
 
-          // 5. Return to Audio and verify voice modulation mask selection persisted.
-          await tapShellDestination(tester, 'Audio');
-          expect(_findTextInsensitive('Whisper Tapes'), findsWidgets);
-          final persistedRoboticMask = _findSelectableOption('Robotic');
-          if (persistedRoboticMask.evaluate().isEmpty) {
-            final scrollables = find.byType(Scrollable);
-            if (scrollables.evaluate().isNotEmpty) {
-              await tester.scrollUntilVisible(
-                persistedRoboticMask,
-                220.0,
-                scrollable: scrollables.first,
-              );
-              await pumpAndSettleBounded(tester);
-            }
-          }
-          expect(persistedRoboticMask, findsWidgets);
-          await tester.ensureVisible(persistedRoboticMask.first);
-          await pumpAndSettleBounded(tester);
-          expect(_isOptionSelected(tester, 'Robotic'), isTrue);
-          expect(_isOptionSelected(tester, 'Neutral Shift'), isFalse);
+          // 5. Return to Confess and verify inline guess drawer stayed open.
+          await tapShellDestination(tester, 'Confess');
+          await _scrollToVisible(
+            tester,
+            _findTextInsensitive('YOUR ANONYMIZED GUESS'),
+          );
+          expect(
+            _findTextInsensitive('YOUR ANONYMIZED GUESS'),
+            findsWidgets,
+          );
 
           // 6. Return to Campus and verify reminder state persisted.
           await tapShellDestination(tester, 'Campus');
@@ -564,7 +605,7 @@ void main() {
     );
 
     testWidgets(
-      'T3_04_light_and_dark_theme_toggle_across_all_11_screens',
+      'T3_04_light_and_dark_theme_toggle_across_all_screens',
       (tester) async {
         await guardFlutterErrors(tester, () async {
           for (final viewport in <Size>[
@@ -596,10 +637,10 @@ void main() {
             }
           }
 
-          // Verify runtime theme toggle button flips Light <-> Dark cleanly.
+          // Verify runtime theme toggle button on /profile flips Light <-> Dark cleanly.
           await pumpTrashlyApp(
             tester,
-            initialLocation: AppRoutes.feed,
+            initialLocation: AppRoutes.profile,
             themeMode: ThemeMode.light,
             viewport: Viewports.standardAndroid,
           );
@@ -612,6 +653,20 @@ void main() {
           await tester.tap(toggleButton);
           await pumpAndSettleBounded(tester);
           expectThemeApplied(tester, Brightness.light);
+
+          // Verify runtime theme toggle button in >=600dp NavigationRail shell.
+          await pumpTrashlyApp(
+            tester,
+            initialLocation: AppRoutes.feed,
+            themeMode: ThemeMode.light,
+            viewport: Viewports.tabletAndroid,
+          );
+          expectThemeApplied(tester, Brightness.light);
+          final railToggle = find.byType(TrashlyThemeToggleButton);
+          expect(railToggle, findsOneWidget);
+          await tester.tap(railToggle);
+          await pumpAndSettleBounded(tester);
+          expectThemeApplied(tester, Brightness.dark);
         });
       },
     );
@@ -659,7 +714,7 @@ void main() {
             router.routeInformationProvider.value.uri.path,
             AppRoutes.feed,
           );
-          expect(find.byType(NavigationBar), findsOneWidget);
+          expect(find.byType(StitchFloatingNavBar), findsOneWidget);
           expectNoLegacyBrandOrAiSlop(tester);
         });
       },
@@ -716,7 +771,7 @@ void main() {
             router.routeInformationProvider.value.uri.path,
             AppRoutes.feed,
           );
-          expect(find.byType(NavigationBar), findsOneWidget);
+          expect(find.byType(StitchFloatingNavBar), findsOneWidget);
         });
       },
     );
@@ -741,19 +796,22 @@ void main() {
           );
           expect(_findTextInsensitive('Recent Searches'), findsWidgets);
           expect(_findTextInsensitive('Trending on Campus'), findsWidgets);
+          expect(find.text('Interstellar'), findsOneWidget);
 
           await _scrollToAndTap(tester, _findTextInsensitive('Clear All'));
-          expect(
-            _findTextInsensitive('No recent searches saved'),
-            findsWidgets,
-          );
+          expect(_findTextInsensitive('Recent Searches'), findsNothing);
+          expect(_findTextInsensitive('Clear All'), findsNothing);
+          expect(find.text('Interstellar'), findsNothing);
+          expect(find.text('Hostel Wi-Fi'), findsNothing);
+          expect(_findTextInsensitive('Trending on Campus'), findsWidgets);
 
           final topicFinder = _findFirstMatchingText(const <String>[
             '#SpringSpree26',
-            '#18KMess',
-            'Hot Takes',
+            'Film Club',
           ]);
           await _scrollToAndTap(tester, topicFinder);
+          expect(_findTextInsensitive('1 matching thread'), findsWidgets);
+          expect(_findTextInsensitive('Midnight mess chai counter'), findsWidgets);
 
           expectNoLegacyBrandOrAiSlop(tester);
           await _scrollToAndTap(tester, _findBackControl());
@@ -821,7 +879,7 @@ void main() {
     );
 
     testWidgets(
-      'T3_09_feed_inline_whisper_card_and_audio_tab_coherence',
+      'T3_09_feed_inline_whisper_card_and_composer_recorder_coherence',
       (tester) async {
         await guardFlutterErrors(tester, () async {
           await pumpTrashlyApp(
@@ -830,27 +888,44 @@ void main() {
             viewport: Viewports.standardAndroid,
           );
 
-          // Filter to Whisper or scroll to inline whisper play button.
+          // Filter to Whisper and verify @silent_circuit inline Whisper playback toggle.
           final whisperPill = _findSelectableOption('Whisper');
           await _scrollToAndTap(tester, whisperPill);
+          expect(_findTextInsensitive('@silent_circuit'), findsWidgets);
+          expect(_findTextInsensitive('@velvet_chai'), findsNothing);
 
           final feedPlayButton = find.byIcon(Icons.play_arrow);
+          expect(feedPlayButton, findsOneWidget);
+          expect(find.byIcon(Icons.pause), findsNothing);
           await _scrollToAndTap(tester, feedPlayButton);
-          expect(find.byIcon(Icons.pause), findsWidgets);
-
-          // Switch to Audio tab and verify mutually exclusive playback across cards.
-          await tapShellDestination(tester, 'Audio');
-          expect(_findTextInsensitive('Whisper Tapes'), findsWidgets);
-
-          final audioPlayButtons = find.byIcon(Icons.play_arrow);
-          await _scrollToAndTap(tester, audioPlayButtons);
           expect(find.byIcon(Icons.pause), findsOneWidget);
+          expect(find.textContaining('Playing ·'), findsOneWidget);
 
-          final remainingPlayButtons = find.byIcon(Icons.play_arrow);
-          if (remainingPlayButtons.evaluate().isNotEmpty) {
-            await _scrollToAndTap(tester, remainingPlayButtons);
-            expect(find.byIcon(Icons.pause), findsOneWidget);
-          }
+          await _scrollToAndTap(tester, find.byIcon(Icons.pause));
+          expect(find.byIcon(Icons.pause), findsNothing);
+          expect(find.byIcon(Icons.play_arrow), findsOneWidget);
+
+          // Open NewPostScreen Whisper recorder from Feed compose bar and toggle mask.
+          await _scrollToAndTap(
+            tester,
+            find.bySemanticsLabel('Record audio'),
+          );
+          expect(_findTextInsensitive('Record a Whisper Tape'), findsWidgets);
+          expect(
+            _findTextInsensitive('VOICE MODULATION MASK'),
+            findsWidgets,
+          );
+          final roboticMask = _findSelectableOption('Robotic');
+          await _scrollToAndTap(tester, roboticMask);
+          expect(_isOptionSelected(tester, 'Robotic'), isTrue);
+          expect(_isOptionSelected(tester, 'Neutral Shift'), isFalse);
+
+          await _scrollToAndTap(
+            tester,
+            find.bySemanticsLabel('Close composer'),
+          );
+          expect(find.byType(StitchFloatingNavBar), findsOneWidget);
+          expect(_isOptionSelected(tester, 'Whisper'), isTrue);
           expectNoLegacyBrandOrAiSlop(tester);
         });
       },
@@ -888,13 +963,13 @@ void main() {
             router.routeInformationProvider.value.uri.path,
             AppRoutes.messages,
           );
-          expect(find.byType(NavigationBar), findsOneWidget);
+          expect(find.byType(StitchFloatingNavBar), findsOneWidget);
         });
       },
     );
 
     testWidgets(
-      'T3_11_messages_filter_to_chat_reveal_and_back',
+      'T3_11_messages_search_to_chat_reveal_and_back',
       (tester) async {
         await guardFlutterErrors(tester, () async {
           final router = await pumpTrashlyApp(
@@ -903,13 +978,42 @@ void main() {
             viewport: Viewports.standardAndroid,
           );
 
-          await _scrollToAndTap(tester, _findTextInsensitive('Mutual Reveals'));
-          expect(_findTextInsensitive('@campus_vinyl'), findsWidgets);
-          expect(_findTextInsensitive('Identity Revealed:'), findsWidgets);
-          expect(_findTextInsensitive('@coffee_at_2am'), findsNothing);
+          // Search inbox for the mutually revealed conversation (@campus_vinyl).
+          final searchField = find.byType(TextField).first;
+          await tester.ensureVisible(searchField);
+          await tester.enterText(searchField, 'Kabir');
+          await pumpAndSettleBounded(tester);
 
-          await _scrollToAndTap(tester, _findTextInsensitive('All Chats'));
-          final peerTile = _findTextInsensitive('@coffee_at_2am');
+          expect(_findTextInsensitive('@campus_vinyl'), findsWidgets);
+          expect(_findTextInsensitive('Kabir V.'), findsWidgets);
+          expect(
+            find.bySemanticsLabel(RegExp(r'^Spark @coffee_at_2am')),
+            findsOneWidget,
+          );
+          expect(
+            find.text('Bringing cold brew to the greenhouse walk?'),
+            findsNothing,
+          );
+
+          await _scrollToAndTap(tester, _findTextInsensitive('@campus_vinyl'));
+          expect(
+            router.routeInformationProvider.value.uri.path,
+            '/chat/4/reveal',
+          );
+          expect(_findTextInsensitive('Identity Revealed:'), findsWidgets);
+
+          await _scrollToAndTap(tester, _findBackControl());
+          expect(
+            router.routeInformationProvider.value.uri.path,
+            AppRoutes.messages,
+          );
+
+          // Clear search and open @coffee_at_2am anonymous chat.
+          await _scrollToAndTap(
+            tester,
+            find.bySemanticsLabel('Clear search'),
+          );
+          final peerTile = _findTextInsensitive('@coffee_at_2am').last;
           await _scrollToAndTap(tester, peerTile);
 
           expect(
@@ -918,11 +1022,13 @@ void main() {
           );
           expect(_findTextInsensitive('@coffee_at_2am'), findsWidgets);
 
-          // Dismiss reveal modal if opened initially, or stay anonymous first.
-          final stayAnonymous = _findTextInsensitive('Stay Anonymous');
-          if (stayAnonymous.evaluate().isNotEmpty) {
-            await _scrollToAndTap(tester, stayAnonymous);
-          }
+          // Open Mutual Reveal sheet from header menu and choose Stay Anonymous.
+          await _scrollToAndTap(tester, find.byTooltip('More options'));
+          await _scrollToAndTap(tester, _findTextInsensitive('Mutual Reveal'));
+          await _scrollToAndTap(
+            tester,
+            _findTextInsensitive('Stay Anonymous'),
+          );
 
           final messageField = find.byType(TextField).last;
           await tester.ensureVisible(messageField);
@@ -964,14 +1070,21 @@ void main() {
           expect(addReminder, findsWidgets);
           await _scrollToAndTap(tester, addReminder.first);
           expect(find.text('Reminded'), findsWidgets);
+          await _waitForToastToClear(tester);
 
           await _scrollToAndTap(tester, _findTextInsensitive('Ask NITW Alumni'));
+          expect(
+            _findTextInsensitive('Alumni network is coming soon'),
+            findsWidgets,
+          );
           await _scrollToAndTap(tester, _findTextInsensitive('Opportunities'));
           expectNoLegacyBrandOrAiSlop(tester);
 
           // Switch shell tabs and return to verify persistence.
           await tapShellDestination(tester, 'Feed');
+          expect(_findTextInsensitive('Campus Feed'), findsWidgets);
           await tapShellDestination(tester, 'Campus');
+          expect(_findTextInsensitive('Official Hub'), findsWidgets);
 
           final eventsTab = find.text('Events');
           if (eventsTab.evaluate().isNotEmpty) {
@@ -998,11 +1111,11 @@ void main() {
             );
 
             if (viewport.width < 600.0) {
-              expect(find.byType(NavigationBar), findsOneWidget);
+              expect(find.byType(StitchFloatingNavBar), findsOneWidget);
               expect(find.byType(NavigationRail), findsNothing);
             } else {
               expect(find.byType(NavigationRail), findsOneWidget);
-              expect(find.byType(NavigationBar), findsNothing);
+              expect(find.byType(StitchFloatingNavBar), findsNothing);
             }
 
             for (final tab in _kShellTabs) {
@@ -1045,21 +1158,28 @@ void main() {
             initialLocation: AppRoutes.feed,
             viewport: Viewports.standardAndroid,
           );
-          final navFinder = find.byType(NavigationBar);
-          expect(
-            find.descendant(of: navFinder, matching: find.text('Purge')),
-            findsNothing,
-          );
-          expect(
-            find.descendant(of: navFinder, matching: find.text('Admin')),
-            findsNothing,
-          );
+          final navFinder = find.byType(StitchFloatingNavBar);
+          expect(navFinder, findsOneWidget);
+          for (final excludedTab in const <String>['Purge', 'Admin', 'Audio']) {
+            expect(
+              find.descendant(of: navFinder, matching: find.text(excludedTab)),
+              findsNothing,
+            );
+            expect(
+              find.descendant(
+                of: navFinder,
+                matching: find.bySemanticsLabel(excludedTab),
+              ),
+              findsNothing,
+            );
+          }
 
           for (final hiddenRoute in const <String>[
             '/midnight-purge',
             '/movie-picks',
             '/admin',
-            '/profile',
+            '/audio',
+            '/clout',
           ]) {
             await pumpTrashlyApp(
               tester,

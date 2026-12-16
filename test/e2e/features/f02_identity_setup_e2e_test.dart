@@ -60,7 +60,9 @@ void main() {
           expect(find.textContaining('Step 2 of 2'), findsWidgets);
           expect(find.textContaining('Your Campus Identity'), findsWidgets);
           expect(
-            find.textContaining('Verified From Google OAuth'),
+            find.textContaining(
+              RegExp('Verified From Google OAuth', caseSensitive: false),
+            ),
             findsWidgets,
           );
           expect(find.textContaining('@student.nitw.ac.in'), findsWidgets);
@@ -316,6 +318,7 @@ void main() {
           final handleField = find.byType(TextField).first;
           await tester.ensureVisible(handleField);
           await tester.enterText(handleField, 'nit');
+          await tester.pump(const Duration(milliseconds: 420));
           await pumpAndSettleBounded(tester);
 
           expect(find.textContaining('Available'), findsWidgets);

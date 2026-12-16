@@ -47,11 +47,22 @@ class ProfileHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.trashlyColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final textTheme = Theme.of(context).textTheme;
 
     return Container(
       decoration: BoxDecoration(
-        color: colors.canvas.withValues(alpha: 0.95),
+        color: isDark ? colors.canvas.withValues(alpha: 0.95) : null,
+        gradient: isDark
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: <Color>[
+                  AppColors.lightPurpleTint.withValues(alpha: 0.7),
+                  colors.surface,
+                ],
+              ),
         border: Border(
           bottom: BorderSide(color: colors.border, width: 1),
         ),
@@ -94,7 +105,7 @@ class ProfileHeader extends StatelessWidget {
                                     color: colors.inkPrimary,
                                   ),
                                   if (isBrandBackLabel) ...<Widget>[
-                                    const TrashlyLogoMark(size: 22),
+                                    const TrashlyLogoMark(size: 28),
                                     const SizedBox(width: 4),
                                   ] else
                                     const SizedBox(width: AppSpacing.xxs),

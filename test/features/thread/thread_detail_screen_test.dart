@@ -18,6 +18,7 @@ Future<void> _pumpThreadScreen(
   TextScaler textScaler = TextScaler.noScaling,
   EdgeInsets viewInsets = EdgeInsets.zero,
   EdgeInsets viewPadding = EdgeInsets.zero,
+  void Function(TestBackendBundle)? configureBackend,
 }) async {
   tester.view.physicalSize = viewport;
   tester.view.devicePixelRatio = 1.0;
@@ -41,6 +42,7 @@ Future<void> _pumpThreadScreen(
   });
 
   final backend = TestBackendBundle();
+  configureBackend?.call(backend);
   await tester.pumpWidget(
     ProviderScope(
       overrides: backend.overrides,
@@ -85,15 +87,17 @@ void main() {
             themeMode: mode,
           );
 
-          expect(find.text('Thread'), findsOneWidget);
+          expect(find.text('Thread View'), findsOneWidget);
           expect(find.text('@velvet_chai'), findsWidgets);
-          expect(find.textContaining('1.8K mess dosa'), findsOneWidget);
-          expect(find.text('#FoodDebate'), findsOneWidget);
-          expect(find.text('#18KMess'), findsOneWidget);
-          expect(find.text('#HostelLife'), findsOneWidget);
+          expect(
+            find.text('Interstellar IMAX re-release meetup at Warangal?'),
+            findsOneWidget,
+          );
+          expect(find.text('#Movies'), findsOneWidget);
+          expect(find.text('#SpringSpree26'), findsOneWidget);
           expect(find.text('Responses'), findsOneWidget);
-          expect(find.text('38'), findsWidgets);
-          expect(find.textContaining('Reply as @night_owl_0870'), findsOneWidget);
+          expect(find.text('3'), findsWidgets);
+          expect(find.textContaining('Reply as'), findsOneWidget);
           expect(tester.takeException(), isNull);
         }
       }
@@ -167,7 +171,7 @@ void main() {
       }
       expect(find.text('TP'), findsNothing);
       expect(find.byIcon(Icons.ios_share), findsNothing);
-      expect(find.byIcon(Icons.share_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.share), findsOneWidget);
 
       for (final element in find.byType(Container).evaluate()) {
         final widget = element.widget as Container;
@@ -233,6 +237,10 @@ void main() {
         tester,
         threadId: '1',
         viewport: const Size(360, 640),
+        configureBackend: (bundle) {
+          bundle.adapter.threadsById['1']!['image_url'] =
+              'https://invalid.local/test.png';
+        },
       );
       await tester.pump(const Duration(milliseconds: 100));
 
@@ -283,14 +291,14 @@ void main() {
 
       expect(find.text('Thread Options'), findsOneWidget);
       expect(find.text('Save Thread to Archives'), findsOneWidget);
-      expect(find.text('Mute Responses'), findsOneWidget);
-      expect(find.text('Report Post'), findsOneWidget);
+      expect(find.text('Mute Author'), findsOneWidget);
+      expect(find.text('Report Whisper'), findsOneWidget);
       expect(find.text('Cancel'), findsOneWidget);
 
       for (final label in <String>[
         'Save Thread to Archives',
-        'Mute Responses',
-        'Report Post',
+        'Mute Author',
+        'Report Whisper',
         'Cancel',
       ]) {
         final size = tester.getSize(
@@ -304,10 +312,10 @@ void main() {
         expect(size.height, greaterThanOrEqualTo(AppSpacing.minTouchTarget));
       }
 
-      // Mute Responses
-      await tester.tap(find.text('Mute Responses'));
+      // Mute Author
+      await tester.tap(find.text('Mute Author'));
       await tester.pumpAndSettle();
-      expect(find.text('Responses muted for this thread'), findsOneWidget);
+      expect(find.text('Author muted for this thread'), findsOneWidget);
       expect(find.text('Muted'), findsOneWidget);
 
       // Save Thread to Archives
@@ -318,12 +326,12 @@ void main() {
       expect(find.text('Saved thread to archives'), findsOneWidget);
       expect(find.byIcon(Icons.bookmark), findsOneWidget);
 
-      // Report Post
+      // Report Whisper
       await tester.tap(find.byTooltip('Thread options'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Report Post'));
+      await tester.tap(find.text('Report Whisper'));
       await tester.pumpAndSettle();
-      expect(find.text('Post reported for review'), findsOneWidget);
+      expect(find.text('Whisper reported for review'), findsOneWidget);
       expect(find.text('Reported'), findsOneWidget);
 
       // Cancel
@@ -349,16 +357,16 @@ void main() {
 
       expect(find.text('Sort: Newest'), findsOneWidget);
 
-      // In Newest order, @late_lab_rat (2m) precedes @silent_circuit (8m).
+      // In Newest order, @campus_runner (3m) precedes @silent_circuit (14m).
       await tester.scrollUntilVisible(
         find.text('@silent_circuit'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      final lateY = tester.getTopLeft(find.text('@late_lab_rat')).dy;
+      final runnerY = tester.getTopLeft(find.text('@campus_runner')).dy;
       final silentY = tester.getTopLeft(find.text('@silent_circuit')).dy;
-      expect(lateY, lessThan(silentY));
+      expect(runnerY, lessThan(silentY));
     });
 
     testWidgets(
@@ -372,16 +380,16 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('@silent_circuit'), findsOneWidget);
-      expect(find.text('OP'), findsOneWidget);
+      expect(find.text('OP'), findsNWidgets(2));
 
       await tester.scrollUntilVisible(
-        find.text('@late_lab_rat'),
+        find.text('@campus_runner'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('@late_lab_rat'), findsOneWidget);
+      expect(find.text('@campus_runner'), findsOneWidget);
 
-      // Comment upvote toggles 24 -> 25 -> 24
+      // Comment upvote toggles 19 -> 20 -> 19
       final upvoteFinder =
           find.byKey(const ValueKey<String>('comment_upvote_c1'));
       await tester.scrollUntilVisible(
@@ -389,14 +397,14 @@ void main() {
         -200,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('24'), findsOneWidget);
+      expect(find.text('19'), findsOneWidget);
       await tester.tap(upvoteFinder);
       await tester.pump();
-      expect(find.text('25'), findsOneWidget);
+      expect(find.text('20'), findsOneWidget);
 
       await tester.tap(upvoteFinder);
       await tester.pump();
-      expect(find.text('24'), findsOneWidget);
+      expect(find.text('19'), findsOneWidget);
 
       // Tapping Reply sets target banner, and Cancel reply target clears it
       final replyButton = find.byKey(const ValueKey<String>('comment_reply_c1'));
@@ -416,7 +424,7 @@ void main() {
       expect(find.text('Replying to @silent_circuit'), findsOneWidget);
 
       await tester.enterText(
-        find.byType(TextFormField),
+        find.byType(TextField),
         'Meet at 1.8K mess at 8 AM sharp!',
       );
       await tester.tap(find.byTooltip('Send reply'));
@@ -429,7 +437,7 @@ void main() {
       );
       expect(find.text('Meet at 1.8K mess at 8 AM sharp!'), findsOneWidget);
       expect(find.text('Replying to @silent_circuit'), findsNothing);
-      expect(find.text('39'), findsWidgets);
+      expect(find.text('4'), findsWidgets);
     });
 
     testWidgets('empty or whitespace-only reply is blocked cleanly',
@@ -438,14 +446,14 @@ void main() {
 
       await tester.tap(find.byTooltip('Send reply'));
       await tester.pump();
-      expect(find.text('38'), findsWidgets);
+      expect(find.text('3'), findsWidgets);
 
-      await tester.enterText(find.byType(TextFormField), '   \n\t  ');
+      await tester.enterText(find.byType(TextField), '   \n\t  ');
       await tester.tap(find.byTooltip('Send reply'));
       await tester.pump();
 
-      expect(find.text('38'), findsWidgets);
-      expect(find.text('39'), findsNothing);
+      expect(find.text('3'), findsWidgets);
+      expect(find.text('4'), findsNothing);
     });
 
     testWidgets('Back button navigates cleanly inside GoRouter', (tester) async {
@@ -467,8 +475,10 @@ void main() {
       );
       addTearDown(router.dispose);
 
+      final backend = TestBackendBundle();
       await tester.pumpWidget(
         ProviderScope(
+          overrides: backend.overrides,
           child: MaterialApp.router(
             theme: TrashlyTheme.light,
             routerConfig: router,
@@ -477,11 +487,116 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Thread'), findsOneWidget);
+      expect(find.text('Thread View'), findsOneWidget);
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
 
       expect(find.text('Feed Home'), findsOneWidget);
+    });
+
+    testWidgets(
+        'renders interactive poll in ThreadDetailScreen and updates vote counts',
+        (tester) async {
+      await _pumpThreadScreen(
+        tester,
+        threadId: '1',
+        viewport: const Size(360, 640),
+      );
+
+      expect(find.text('Best showtime for Friday?'), findsOneWidget);
+      expect(find.text('6:30 PM Show'), findsOneWidget);
+      expect(find.text('9:45 PM Show'), findsOneWidget);
+      expect(find.text('40 votes'), findsOneWidget);
+
+      final optionSize = tester.getSize(
+        find
+            .ancestor(
+              of: find.text('6:30 PM Show'),
+              matching: find.byType(ConstrainedBox),
+            )
+            .first,
+      );
+      expect(optionSize.height, greaterThanOrEqualTo(AppSpacing.minTouchTarget));
+
+      await tester.ensureVisible(find.text('6:30 PM Show'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('6:30 PM Show'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('41 votes'), findsOneWidget);
+      expect(find.textContaining('Voted'), findsOneWidget);
+      expect(find.text('37%'), findsOneWidget);
+      expect(find.text('63%'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'renders audio whisper player in ThreadDetailScreen and toggles playback across themes',
+        (tester) async {
+      for (final mode in <ThemeMode>[ThemeMode.light, ThemeMode.dark]) {
+        await _pumpThreadScreen(
+          tester,
+          threadId: '3',
+          viewport: const Size(360, 640),
+          themeMode: mode,
+        );
+
+        expect(
+          find.text('Acoustic whisper from Innovation Garage terrace'),
+          findsOneWidget,
+        );
+        expect(find.text('Whisper · 0:18'), findsOneWidget);
+        expect(find.text('Deep Shadow'), findsOneWidget);
+        expect(find.text('0:18'), findsOneWidget);
+        expect(find.byTooltip('Play whisper audio'), findsOneWidget);
+
+        final playSize = tester.getSize(find.byTooltip('Play whisper audio'));
+        expect(playSize.width, greaterThanOrEqualTo(AppSpacing.minTouchTarget));
+        expect(playSize.height, greaterThanOrEqualTo(AppSpacing.minTouchTarget));
+
+        await tester.tap(find.byTooltip('Play whisper audio'));
+        await tester.pumpAndSettle();
+
+        expect(find.byTooltip('Pause whisper audio'), findsOneWidget);
+        expect(find.text('Playing · 0:18'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Pause whisper audio'));
+        await tester.pumpAndSettle();
+
+        expect(find.byTooltip('Play whisper audio'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets(
+        'rapidly tapping Send reply posts only a single comment without duplicates',
+        (tester) async {
+      await _pumpThreadScreen(
+        tester,
+        threadId: '1',
+        viewport: const Size(412, 915),
+      );
+
+      await tester.enterText(
+        find.byType(TextField),
+        'One single unique comment',
+      );
+      await tester.pump();
+
+      final sendButton = find.byTooltip('Send reply');
+      // Rapidly trigger send multiple times before settling.
+      await tester.tap(sendButton);
+      await tester.tap(sendButton, warnIfMissed: false);
+      await tester.tap(sendButton, warnIfMissed: false);
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('One single unique comment'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('One single unique comment'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

@@ -128,6 +128,7 @@ class ConfessionsState {
     this.nextCursor,
     this.isLoading = false,
     this.isLoadingMore = false,
+    this.hasInitialized = false,
     this.errorMessage,
   });
 
@@ -136,6 +137,7 @@ class ConfessionsState {
   final String? nextCursor;
   final bool isLoading;
   final bool isLoadingMore;
+  final bool hasInitialized;
   final String? errorMessage;
 
   bool get hasMore => nextCursor != null && nextCursor!.isNotEmpty;
@@ -149,6 +151,7 @@ class ConfessionsState {
     Object? nextCursor = _unset,
     bool? isLoading,
     bool? isLoadingMore,
+    bool? hasInitialized,
     String? errorMessage,
     bool clearErrorMessage = false,
   }) {
@@ -162,6 +165,7 @@ class ConfessionsState {
           : nextCursor as String?,
       isLoading: isLoading ?? this.isLoading,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      hasInitialized: hasInitialized ?? this.hasInitialized,
       errorMessage:
           clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
     );

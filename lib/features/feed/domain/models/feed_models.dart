@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 enum FeedFilter {
   all('All'),
   confessions('Confessions'),
-  movies('Movies'),
+  polls('Polls'),
   whisper('Whisper');
 
   const FeedFilter(this.label);
@@ -24,6 +24,37 @@ enum VoteDirection {
   none,
   up,
   down,
+}
+
+/// Resolves display title + body so posts where the composer or backend
+/// duplicated the lead line (or truncated it into `title`) render once cleanly.
+({String title, String body}) resolvePostDisplayContent(
+  String rawTitle,
+  String rawBody,
+) {
+  final title = rawTitle.trim();
+  final body = rawBody.trim();
+  if (title.isEmpty || body.isEmpty) {
+    return (title: title, body: body);
+  }
+  if (title == body) {
+    return (title: title, body: '');
+  }
+  if (title.endsWith('…')) {
+    final prefix = title.substring(0, title.length - 1).trimRight();
+    if (prefix.isNotEmpty && body.startsWith(prefix)) {
+      return (title: '', body: body);
+    }
+  }
+  final newlineIdx = body.indexOf('\n');
+  if (newlineIdx > 0) {
+    final firstLine = body.substring(0, newlineIdx).trim();
+    if (firstLine == title) {
+      final remainder = body.substring(newlineIdx + 1).trimLeft();
+      return (title: title, body: remainder);
+    }
+  }
+  return (title: title, body: body);
 }
 
 /// Single option inside a structured [PollSummary].
@@ -114,6 +145,8 @@ class FeedPost {
     required this.body,
     required this.score,
     this.authorBadge,
+    this.authorAvatarEmoji,
+    this.authorAvatarUrl,
     this.genderLabel,
     this.userVote = VoteDirection.none,
     this.commentCount = 0,
@@ -139,6 +172,8 @@ class FeedPost {
   final FeedPostKind kind;
   final String authorHandle;
   final String? authorBadge;
+  final String? authorAvatarEmoji;
+  final String? authorAvatarUrl;
   final String? genderLabel;
   final String timeAgo;
   final String title;
@@ -163,15 +198,35 @@ class FeedPost {
   final String? rawKind;
   final PollSummary? poll;
 
+  /// Resolves the author's avatar emoji, falling back to the current user's
+  /// profile emoji for their own non-anonymous posts when omitted by the API.
+  String? resolvedAuthorEmoji({
+    required String currentUserHandle,
+    required String currentUserAvatarEmoji,
+  }) {
+    if (isAnon || authorHandle == '@anonymous') return null;
+    final explicit = authorAvatarEmoji?.trim();
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+    final userHandle = currentUserHandle.trim();
+    final userEmoji = currentUserAvatarEmoji.trim();
+    if (userHandle.isNotEmpty &&
+        userEmoji.isNotEmpty &&
+        authorHandle.toLowerCase() == userHandle.toLowerCase()) {
+      return userEmoji;
+    }
+    return null;
+  }
+
   FeedFilter get category {
     if (kind == FeedPostKind.guessWho) return FeedFilter.confessions;
     if (kind == FeedPostKind.whisperAudio) return FeedFilter.whisper;
-    if (rawKind == 'movies' ||
+    if (poll != null ||
+        rawKind == 'polls' ||
+        rawKind == 'poll' ||
         tags.any(
-          (t) =>
-              t.toLowerCase() == '#movies' || t.toLowerCase() == '#cinema',
+          (t) => t.toLowerCase() == '#polls' || t.toLowerCase() == '#poll',
         )) {
-      return FeedFilter.movies;
+      return FeedFilter.polls;
     }
     return FeedFilter.all;
   }
@@ -198,6 +253,16 @@ class FeedPost {
     final formattedHandle = rawHandle.isEmpty
         ? '@anonymous'
         : (rawHandle.startsWith('@') ? rawHandle : '@$rawHandle');
+    final rawAvatarEmoji = (json['author_avatar_emoji'] ??
+            json['avatar_emoji'] ??
+            json['author_emoji'])
+        ?.toString()
+        .trim();
+    final rawAvatarUrl = (json['author_avatar_url'] ??
+            json['avatar_url'] ??
+            json['author_image_url'])
+        ?.toString()
+        .trim();
 
     final pollJson = json['poll'] as Map<String, dynamic>?;
 
@@ -206,6 +271,14 @@ class FeedPost {
       kind: _parseKind(json['kind'] as String?),
       authorHandle: formattedHandle,
       authorBadge: json['author_badge'] as String?,
+      authorAvatarEmoji:
+          (rawAvatarEmoji != null && rawAvatarEmoji.isNotEmpty)
+              ? rawAvatarEmoji
+              : null,
+      authorAvatarUrl:
+          (rawAvatarUrl != null && rawAvatarUrl.isNotEmpty)
+              ? rawAvatarUrl
+              : null,
       genderLabel: json['gender_label'] as String?,
       timeAgo: json['time_ago'] as String? ?? 'Just now',
       title: json['title'] as String? ?? '',
@@ -259,6 +332,8 @@ class FeedPost {
     FeedPostKind? kind,
     String? authorHandle,
     String? authorBadge,
+    String? authorAvatarEmoji,
+    String? authorAvatarUrl,
     String? genderLabel,
     String? timeAgo,
     String? title,
@@ -288,6 +363,8 @@ class FeedPost {
       kind: kind ?? this.kind,
       authorHandle: authorHandle ?? this.authorHandle,
       authorBadge: authorBadge ?? this.authorBadge,
+      authorAvatarEmoji: authorAvatarEmoji ?? this.authorAvatarEmoji,
+      authorAvatarUrl: authorAvatarUrl ?? this.authorAvatarUrl,
       genderLabel: genderLabel ?? this.genderLabel,
       timeAgo: timeAgo ?? this.timeAgo,
       title: title ?? this.title,
@@ -420,6 +497,7 @@ class FeedState {
     this.nextCursor,
     this.isLoading = false,
     this.isLoadingMore = false,
+    this.hasInitialized = false,
     this.errorMessage,
   });
 
@@ -431,6 +509,7 @@ class FeedState {
   final String? nextCursor;
   final bool isLoading;
   final bool isLoadingMore;
+  final bool hasInitialized;
   final String? errorMessage;
 
   bool get hasMore => nextCursor != null && nextCursor!.isNotEmpty;
@@ -446,6 +525,7 @@ class FeedState {
     Object? nextCursor = _unset,
     bool? isLoading,
     bool? isLoadingMore,
+    bool? hasInitialized,
     String? errorMessage,
     bool clearErrorMessage = false,
   }) {
@@ -463,6 +543,7 @@ class FeedState {
           : nextCursor as String?,
       isLoading: isLoading ?? this.isLoading,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      hasInitialized: hasInitialized ?? this.hasInitialized,
       errorMessage:
           clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
     );

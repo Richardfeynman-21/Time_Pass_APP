@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_colors.dart';
@@ -6,6 +8,7 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_button.dart';
+import '../../../../core/widgets/trashly_media_viewer.dart';
 import '../../domain/models/campus_models.dart';
 
 /// Stitch-styled official campus event card (`rounded-2xl`, `bg-light-surface`/
@@ -120,20 +123,16 @@ class CampusEventCard extends StatelessWidget {
                         ),
                         const SizedBox(width: AppSpacing.xxs),
                         Flexible(
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 180),
-                            child: Text(
-                              '$displayCount ${event.attendeeVerb}',
-                              key: ValueKey<int>(displayCount),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.tabular(
-                                textTheme.bodySmall ??
-                                    const TextStyle(fontSize: 13),
-                              ).copyWith(
-                                color: colors.inkPrimary,
-                                fontWeight: FontWeight.w600,
-                              ),
+                          child: Text(
+                            '$displayCount ${event.attendeeVerb}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.tabular(
+                              textTheme.bodySmall ??
+                                  const TextStyle(fontSize: 13),
+                            ).copyWith(
+                              color: colors.inkPrimary,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
@@ -217,66 +216,79 @@ class _CoverEventHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        ClipRRect(
-          borderRadius: AppRadius.mdAll,
-          child: SizedBox(
-            height: 144,
-            width: double.infinity,
-            child: Stack(
-              fit: StackFit.expand,
-              children: <Widget>[
-                Image.network(
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => unawaited(
+            showTrashlyMediaViewer(
+              context,
+              items: <MediaViewerItem>[
+                MediaViewerItem.network(
                   event.coverImageUrl!,
-                  fit: BoxFit.cover,
-                  cacheWidth: 800,
-                  cacheHeight: 400,
-                  errorBuilder: (context, error, stackTrace) {
-                    return const _EventMediaFallback(
-                      icon: Icons.event_outlined,
-                    );
-                  },
+                  caption: event.title,
                 ),
-                Positioned(
-                  top: AppSpacing.sm,
-                  left: AppSpacing.sm,
-                  child: _VerifiedOrganizerPill(
-                    label: event.organizer,
-                    icon: Icons.verified,
+              ],
+            ),
+          ),
+          child: ClipRRect(
+            borderRadius: AppRadius.mdAll,
+            child: SizedBox(
+              height: 144,
+              width: double.infinity,
+              child: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  Image.network(
+                    event.coverImageUrl!,
+                    fit: BoxFit.cover,
+                    cacheWidth: 800,
+                    errorBuilder: (context, error, stackTrace) {
+                      return const _EventMediaFallback(
+                        icon: Icons.event_outlined,
+                      );
+                    },
                   ),
-                ),
-                if (event.statusLabel != null)
                   Positioned(
-                    bottom: AppSpacing.sm,
-                    right: AppSpacing.sm,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: (isDark
-                                ? AppColors.darkCardSurface
-                                : AppColors.lightSurface)
-                            .withValues(alpha: 0.92),
-                        borderRadius: AppRadius.fullAll,
-                        border: Border.all(color: colors.border, width: 1),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: AppSpacing.xxs,
+                    top: AppSpacing.sm,
+                    left: AppSpacing.sm,
+                    child: _VerifiedOrganizerPill(
+                      label: event.organizer,
+                      icon: Icons.verified,
+                    ),
+                  ),
+                  if (event.statusLabel != null)
+                    Positioned(
+                      bottom: AppSpacing.sm,
+                      right: AppSpacing.sm,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: (isDark
+                                  ? AppColors.darkCardSurface
+                                  : AppColors.lightSurface)
+                              .withValues(alpha: 0.92),
+                          borderRadius: AppRadius.fullAll,
+                          border: Border.all(color: colors.border, width: 1),
                         ),
-                        child: Text(
-                          event.statusLabel!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: (textTheme.labelSmall ??
-                                  const TextStyle(fontSize: 11))
-                              .copyWith(
-                            color: colors.inkPrimary,
-                            fontWeight: FontWeight.w600,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: AppSpacing.xxs,
+                          ),
+                          child: Text(
+                            event.statusLabel!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: (textTheme.labelSmall ??
+                                    const TextStyle(fontSize: 11))
+                                .copyWith(
+                              color: colors.inkPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -437,7 +449,6 @@ class _SpeakerEventHeader extends StatelessWidget {
                     event.headshotUrl!,
                     fit: BoxFit.cover,
                     cacheWidth: 168,
-                    cacheHeight: 168,
                     errorBuilder: (context, error, stackTrace) {
                       return const _EventMediaFallback(
                         icon: Icons.person_outline,

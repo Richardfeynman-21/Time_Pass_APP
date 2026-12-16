@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -69,12 +71,28 @@ class UploadedWhisperAudio {
   final List<double> waveformBars;
 
   factory UploadedWhisperAudio.fromJson(Map<String, dynamic> json) {
-    final rawBars = json['waveform_bars'] as List<dynamic>? ?? const <dynamic>[];
+    final payload = _unwrapAudioMap(json);
+    final rawBars =
+        payload['waveform_bars'] as List<dynamic>? ?? const <dynamic>[];
+    final mediaId = (payload['audio_media_id'] ??
+            payload['media_id'] ??
+            payload['id'])
+        ?.toString()
+        .trim() ??
+        '';
+    final audioUrl = (payload['audio_url'] ??
+            payload['stream_url'] ??
+            payload['url'] ??
+            payload['signed_url'] ??
+            payload['public_url'])
+        ?.toString()
+        .trim() ??
+        '';
     return UploadedWhisperAudio(
-      mediaId: json['media_id'] as String? ?? '',
-      audioUrl: json['audio_url'] as String? ?? '',
-      durationSeconds: (json['duration_seconds'] as num?)?.toInt() ?? 0,
-      durationLabel: json['duration_label'] as String? ?? '0:00',
+      mediaId: mediaId,
+      audioUrl: audioUrl,
+      durationSeconds: (payload['duration_seconds'] as num?)?.toInt() ?? 0,
+      durationLabel: payload['duration_label'] as String? ?? '0:00',
       waveformBars: rawBars
           .whereType<num>()
           .map((n) => n.toDouble().clamp(0.1, 1.0))
@@ -83,12 +101,69 @@ class UploadedWhisperAudio {
   }
 }
 
+/// Resolved audio URL with optional same-origin auth headers for `just_audio`.
+class AudioStreamSource {
+  const AudioStreamSource({
+    required this.url,
+    this.headers,
+  });
+
+  final String url;
+  final Map<String, String>? headers;
+}
+
+Map<String, dynamic> _unwrapAudioMap(Map<String, dynamic> json) {
+  for (final key in const <String>['data', 'audio', 'media']) {
+    final nested = json[key];
+    if (nested is Map<String, dynamic>) {
+      return nested;
+    }
+  }
+  return json;
+}
+
+String? _extractAudioUrlFromJson(Map<String, dynamic> json) {
+  final payload = _unwrapAudioMap(json);
+  for (final key in const <String>[
+    'stream_url',
+    'audio_url',
+    'url',
+    'signed_url',
+    'public_url',
+  ]) {
+    final candidate = payload[key]?.toString().trim();
+    if (candidate != null && candidate.isNotEmpty) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 /// Client-side compression, EXIF stripping, and direct-to-R2 upload pipeline.
 class MediaUploadService {
   MediaUploadService({
     required this._apiClient,
     ImagePicker? picker,
-  }) : _picker = picker ?? ImagePicker();
+    Future<Directory> Function()? audioCacheDirectoryProvider,
+  })  : _picker = picker ?? ImagePicker(),
+        _audioCacheDirectoryProvider =
+            audioCacheDirectoryProvider ?? _defaultAudioCacheDirectory;
+
+  static Future<Directory> _defaultAudioCacheDirectory() async {
+    final isFlutterTest =
+        !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+    if (isFlutterTest) {
+      final temp = await getTemporaryDirectory();
+      return Directory('${temp.path}/whisper_cache');
+    }
+    try {
+      final support = await getApplicationSupportDirectory();
+      return Directory('${support.path}/whisper_cache');
+    } catch (_) {
+      final temp = await getTemporaryDirectory();
+      return Directory('${temp.path}/whisper_cache');
+    }
+  }
 
   static const int maxImageBytes = 2 * 1024 * 1024; // 2 MB
   static const int maxVideoBytes = 10 * 1024 * 1024; // 10 MB
@@ -99,6 +174,9 @@ class MediaUploadService {
 
   final ApiClient _apiClient;
   final ImagePicker _picker;
+  final Future<Directory> Function() _audioCacheDirectoryProvider;
+  final Map<String, Future<String?>> _audioCacheInFlight =
+      <String, Future<String?>>{};
 
   /// Picks and compresses an image (`maxWidth: 1080`, JPEG 78%, `keepExif: false`, <= 2MB).
   Future<PreparedMediaFile?> pickAndCompressImage(ImageSource source) async {
@@ -177,6 +255,56 @@ class MediaUploadService {
       );
     }
     return results;
+  }
+
+  /// Compresses edited image bytes (`keepExif: false`, JPEG <= 2 MB) into a
+  /// upload-ready [PreparedMediaFile].
+  Future<PreparedMediaFile> prepareEditedImageBytes(
+    Uint8List encodedBytes, {
+    required String displayName,
+  }) async {
+    final tempDir = await getTemporaryDirectory();
+    final targetPath =
+        '${tempDir.path}/trashly_edit_${DateTime.now().microsecondsSinceEpoch}.jpg';
+
+    Uint8List outputBytes = encodedBytes;
+    for (final quality in const <int>[84, 72, 58]) {
+      try {
+        final compressed = await FlutterImageCompress.compressWithList(
+          encodedBytes,
+          minWidth: maxImageWidth,
+          minHeight: maxImageWidth,
+          quality: quality,
+          keepExif: false,
+          format: CompressFormat.jpeg,
+        );
+        if (compressed.isNotEmpty) {
+          outputBytes = compressed;
+          if (outputBytes.length <= maxImageBytes) break;
+        }
+      } catch (_) {
+        // Fallback when platform channel is unavailable (e.g. unit tests).
+        break;
+      }
+    }
+
+    final file = File(targetPath);
+    await file.writeAsBytes(outputBytes, flush: true);
+    final sizeBytes = await file.length();
+    if (sizeBytes > maxImageBytes) {
+      throw const ApiException(
+        code: 'MEDIA_TOO_LARGE',
+        message: 'Edited image exceeds 2 MB even after compression.',
+      );
+    }
+
+    final cleanName = displayName.isEmpty ? 'edited_photo.jpg' : displayName;
+    return PreparedMediaFile(
+      file: file,
+      contentType: 'image/jpeg',
+      sizeBytes: sizeBytes,
+      displayName: cleanName,
+    );
   }
 
   /// Picks a video (<= 30s), compresses to 720p H.264 MP4, and enforces <= 10 MB.
@@ -273,7 +401,19 @@ class MediaUploadService {
     required int durationSeconds,
     void Function(double progress)? onProgress,
   }) async {
+    if (!audioFile.existsSync()) {
+      throw const ApiException(
+        code: 'MEDIA_MISSING',
+        message: 'Recorded audio file was not found. Please record again.',
+      );
+    }
     final sizeBytes = audioFile.lengthSync();
+    if (sizeBytes <= 0) {
+      throw const ApiException(
+        code: 'MEDIA_EMPTY',
+        message: 'Recorded audio is empty. Please check microphone permissions.',
+      );
+    }
     if (sizeBytes > maxAudioBytes) {
       throw const ApiException(
         code: 'MEDIA_TOO_LARGE',
@@ -287,12 +427,17 @@ class MediaUploadService {
       );
     }
 
+    final isWav = audioFile.path.toLowerCase().endsWith('.wav');
+    final stamp = DateTime.now().millisecondsSinceEpoch;
     final formData = FormData.fromMap(<String, dynamic>{
       'mask': mask.name,
       'duration_seconds': durationSeconds,
       'file': MultipartFile.fromBytes(
         audioFile.readAsBytesSync(),
-        filename: 'whisper_${DateTime.now().millisecondsSinceEpoch}.m4a',
+        filename: isWav ? 'whisper_$stamp.wav' : 'whisper_$stamp.m4a',
+        contentType: isWav
+            ? DioMediaType('audio', 'wav')
+            : DioMediaType('audio', 'mp4'),
       ),
     });
 
@@ -305,18 +450,219 @@ class MediaUploadService {
         }
       },
     );
-    return UploadedWhisperAudio.fromJson(response);
+    final uploaded = UploadedWhisperAudio.fromJson(response);
+    if (uploaded.mediaId.isEmpty && uploaded.audioUrl.isEmpty) {
+      throw const ApiException(
+        code: 'INVALID_RESPONSE',
+        message: 'Server did not return uploaded audio metadata.',
+      );
+    }
+    final resolvedUrl = resolvePlayableUrl(uploaded.audioUrl) ?? '';
+    return UploadedWhisperAudio(
+      mediaId: uploaded.mediaId,
+      audioUrl: resolvedUrl,
+      durationSeconds: uploaded.durationSeconds,
+      durationLabel: uploaded.durationLabel,
+      waveformBars: uploaded.waveformBars,
+    );
+  }
+
+  /// Resolves relative media paths (e.g. `/media/audio/123`) against `apiBaseUrl`.
+  String? resolvePlayableUrl(String? rawUrl) {
+    final trimmed = rawUrl?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed == null) return null;
+    if (parsed.hasScheme) {
+      return parsed.toString();
+    }
+    final baseUri = Uri.tryParse(_apiClient.baseUrl);
+    if (baseUri == null) return null;
+    return baseUri.resolveUri(parsed).toString();
+  }
+
+  /// Joins an API route path (like `/media/audio/123`) onto `_apiClient.baseUrl`
+  /// while preserving its base path prefix (such as `/api/v1`).
+  String? _resolveApiEndpointUrl(String relativeEndpoint) {
+    final baseTrimmed = _apiClient.baseUrl.replaceFirst(RegExp(r'/+$'), '');
+    final path =
+        relativeEndpoint.startsWith('/') ? relativeEndpoint : '/$relativeEndpoint';
+    return '$baseTrimmed$path';
   }
 
   /// Resolves a fresh stream URL for a whisper audio media ID when needed.
   Future<String?> fetchAudioStreamUrl(String mediaId) async {
+    final trimmedId = mediaId.trim();
+    if (trimmedId.isEmpty) return null;
     try {
-      final response = await _apiClient.getJson('/media/audio/$mediaId');
-      return response['stream_url'] as String?;
+      final response = await _apiClient.getJson('/media/audio/$trimmedId');
+      final raw = _extractAudioUrlFromJson(response);
+      return resolvePlayableUrl(raw);
+    } on ApiException catch (error) {
+      // If the backend serves binary audio directly from `/api/v1/media/audio/{id}`
+      // rather than a JSON `{ stream_url }` envelope, stream that API URL directly.
+      if (error.code == 'INVALID_RESPONSE') {
+        return _resolveApiEndpointUrl('/media/audio/$trimmedId');
+      }
+      debugPrint('Failed to resolve audio stream URL: ${error.message}');
+      return null;
     } catch (error) {
       debugPrint('Failed to resolve audio stream URL: $error');
       return null;
     }
+  }
+
+  bool _isSameOriginUrl(String url) {
+    final resolvedUri = Uri.tryParse(url);
+    final baseUri = Uri.tryParse(_apiClient.baseUrl);
+    if (resolvedUri == null || baseUri == null) return false;
+    return resolvedUri.scheme == baseUri.scheme &&
+        resolvedUri.host == baseUri.host &&
+        resolvedUri.port == baseUri.port;
+  }
+
+  /// Resolves a playable URL + optional same-origin auth header for `just_audio`.
+  Future<AudioStreamSource?> resolvePlayableAudioSource({
+    String? audioUrl,
+    String? mediaId,
+  }) async {
+    var resolved = resolvePlayableUrl(audioUrl);
+    if (resolved == null && mediaId != null && mediaId.trim().isNotEmpty) {
+      resolved = await fetchAudioStreamUrl(mediaId);
+    }
+    if (resolved == null || resolved.isEmpty) return null;
+
+    Map<String, String>? headers;
+    if (_isSameOriginUrl(resolved)) {
+      final token = await _apiClient.readAccessToken();
+      if (token != null && token.isNotEmpty) {
+        headers = <String, String>{'Authorization': 'Bearer $token'};
+      }
+    }
+    return AudioStreamSource(url: resolved, headers: headers);
+  }
+
+  /// Downloads remote whisper audio into app-private cache storage and returns
+  /// the local file path so ExoPlayer/`just_audio` can play offline/reliably
+  /// without local HTTP proxies, redirect auth leaks, or range-header failures.
+  Future<String?> downloadAudioToCache(
+    String url, {
+    Map<String, String>? headers,
+  }) {
+    final inFlight = _audioCacheInFlight[url];
+    if (inFlight != null) return inFlight;
+
+    final future = _downloadAudioToCacheImpl(url, headers: headers);
+    _audioCacheInFlight[url] = future;
+    future.whenComplete(() {
+      if (identical(_audioCacheInFlight[url], future)) {
+        _audioCacheInFlight.remove(url);
+      }
+    });
+    return future;
+  }
+
+  Future<String?> _downloadAudioToCacheImpl(
+    String url, {
+    Map<String, String>? headers,
+  }) async {
+    try {
+      final cacheDir = await _audioCacheDirectoryProvider();
+      if (!cacheDir.existsSync()) {
+        await cacheDir.create(recursive: true);
+      }
+
+      final cacheKey = _stableCacheKey(url);
+      final existing = _findExistingCachedAudio(cacheDir, cacheKey);
+      if (existing != null) {
+        return existing.path;
+      }
+
+      final withAuth =
+          (headers != null && headers.containsKey('Authorization')) ||
+              _isSameOriginUrl(url);
+      final downloaded = await _apiClient.downloadBytes(url, withAuth: withAuth);
+      final bytes = downloaded.bytes;
+      if (bytes.isEmpty) return null;
+
+      final ct = (downloaded.contentType ?? '').toLowerCase();
+      if (ct.contains('application/json') || ct.contains('text/html')) {
+        return null;
+      }
+
+      final ext = _audioExtensionFor(ct, url);
+      final targetFile = File('${cacheDir.path}/$cacheKey$ext');
+      final tmpFile = File('${targetFile.path}.part');
+      await tmpFile.writeAsBytes(bytes, flush: true);
+      if (targetFile.existsSync()) {
+        await targetFile.delete();
+      }
+      await tmpFile.rename(targetFile.path);
+      return targetFile.path;
+    } catch (error) {
+      debugPrint('Failed to cache whisper audio: $error');
+      return null;
+    }
+  }
+
+  String _stableCacheKey(String url) {
+    final uri = Uri.tryParse(url);
+    // Strip volatile S3/R2 query signature parameters so cached clips reuse cleanly.
+    final normalized = uri != null
+        ? uri.replace(query: '', fragment: '').toString()
+        : url;
+    var hash1 = 0x811c9dc5;
+    var hash2 = 0x01000193;
+    for (final byte in utf8.encode(normalized)) {
+      hash1 ^= byte;
+      hash1 = (hash1 * 0x01000193) & 0xFFFFFFFF;
+      hash2 = ((hash2 * 31) + byte) & 0xFFFFFFFF;
+    }
+    return 'wh_${hash1.toRadixString(16).padLeft(8, '0')}_${hash2.toRadixString(16).padLeft(8, '0')}';
+  }
+
+  File? _findExistingCachedAudio(Directory cacheDir, String cacheKey) {
+    for (final ext in const <String>[
+      '.m4a',
+      '.mp4',
+      '.aac',
+      '.mp3',
+      '.ogg',
+      '.wav',
+      '.webm',
+    ]) {
+      final candidate = File('${cacheDir.path}/$cacheKey$ext');
+      if (candidate.existsSync() && candidate.lengthSync() > 0) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  String _audioExtensionFor(String contentType, String url) {
+    if (contentType.contains('mpeg') || contentType.contains('mp3')) {
+      return '.mp3';
+    }
+    if (contentType.contains('ogg')) return '.ogg';
+    if (contentType.contains('wav')) return '.wav';
+    if (contentType.contains('webm')) return '.webm';
+    if (contentType.contains('aac')) return '.aac';
+    if (contentType.contains('mp4') || contentType.contains('m4a')) {
+      return '.m4a';
+    }
+    final path = (Uri.tryParse(url)?.path ?? '').toLowerCase();
+    for (final ext in const <String>[
+      '.m4a',
+      '.mp4',
+      '.aac',
+      '.mp3',
+      '.ogg',
+      '.wav',
+      '.webm',
+    ]) {
+      if (path.endsWith(ext)) return ext;
+    }
+    return '.m4a';
   }
 }
 

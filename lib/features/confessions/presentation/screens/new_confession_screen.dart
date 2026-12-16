@@ -189,6 +189,7 @@ class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
       body: Column(
         children: <Widget>[
           _NewConfessionHeader(
+            isPublishing: _isPublishing,
             onClose: _handleClose,
             onPublish: () => unawaited(_handlePublish()),
           ),
@@ -647,10 +648,12 @@ class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
 
 class _NewConfessionHeader extends StatelessWidget {
   const _NewConfessionHeader({
+    required this.isPublishing,
     required this.onClose,
     required this.onPublish,
   });
 
+  final bool isPublishing;
   final VoidCallback onClose;
   final VoidCallback onPublish;
 
@@ -696,7 +699,8 @@ class _NewConfessionHeader extends StatelessWidget {
                 TrashlyButton(
                   label: 'Publish',
                   size: TrashlyButtonSize.compact,
-                  onPressed: onPublish,
+                  isLoading: isPublishing,
+                  onPressed: isPublishing ? null : onPublish,
                 ),
               ],
             ),

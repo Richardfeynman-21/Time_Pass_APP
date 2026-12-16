@@ -30,11 +30,37 @@ class TrashlyAvatar extends StatelessWidget {
   final VoidCallback? onTap;
   final String? semanticLabel;
 
+  static const List<(Color bg, Color border)> _lightPastelPalettes =
+      <(Color, Color)>[
+    (AppColors.lightBlueSoft, AppColors.lightBlueAccent),
+    (AppColors.lightPurpleTint, AppColors.lightPurple),
+    (AppColors.lightRedTint, AppColors.lightRose),
+    (AppColors.lightEmeraldSoft, AppColors.lightEmerald),
+    (AppColors.lightOrangeTint, AppColors.lightAmber),
+  ];
+
+  static (Color bg, Color border) _resolveLightPastel(String seed) {
+    var hash = 0;
+    for (final unit in seed.codeUnits) {
+      hash = (hash * 31 + unit) & 0x7fffffff;
+    }
+    return _lightPastelPalettes[hash % _lightPastelPalettes.length];
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.trashlyColors;
-    final resolvedBg = backgroundColor ?? colors.surfaceControl;
-    final resolvedBorder = borderColor ?? colors.border;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final seed = (emoji ?? initials ?? '').trim();
+    final (Color autoBg, Color autoBorder) =
+        !isDark && backgroundColor == null && seed.isNotEmpty
+            ? (() {
+                final palette = _resolveLightPastel(seed);
+                return (palette.$1, palette.$2.withValues(alpha: 0.28));
+              })()
+            : (colors.surfaceControl, colors.border);
+    final resolvedBg = backgroundColor ?? autoBg;
+    final resolvedBorder = borderColor ?? autoBorder;
 
     final hasImage = imageUrl != null && imageUrl!.trim().isNotEmpty;
 
@@ -127,7 +153,6 @@ class _AvatarContent extends StatelessWidget {
         height: size,
         fit: BoxFit.cover,
         cacheWidth: decodeSize,
-        cacheHeight: decodeSize,
         errorBuilder: (_, _, _) => _FallbackGlyph(
           emoji: emoji,
           initials: initials,

@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:trashly/core/demo/demo_backend_adapter.dart';
 import 'package:trashly/core/demo/demo_realtime_service.dart';
+import 'package:trashly/core/media/audio_playback_adapter.dart';
 import 'package:trashly/core/network/api_client.dart';
 import 'package:trashly/core/network/realtime_service.dart';
 import 'package:trashly/core/storage/token_storage.dart';
@@ -72,6 +73,77 @@ class FakeAudioCaptureAdapter implements AudioCaptureAdapter {
   @override
   Future<void> dispose() async {
     await _ampController.close();
+  }
+}
+
+/// Stub audio playback adapter so tests can verify playback URLs, headers,
+/// progress, and completion without invoking native `just_audio` channels.
+class FakeAudioPlaybackAdapter implements AudioPlaybackAdapter {
+  String? lastUrl;
+  String? lastFilePath;
+  Map<String, String>? lastHeaders;
+  bool isPlaying = false;
+  bool throwOnPlay = false;
+  void Function(double progress)? _onProgress;
+  void Function()? _onCompleted;
+  void Function(String message)? _onError;
+
+  @override
+  Future<void> playUrl(
+    String url, {
+    Map<String, String>? headers,
+    void Function(double progress)? onProgress,
+    void Function()? onCompleted,
+    void Function(String message)? onError,
+  }) async {
+    if (throwOnPlay) {
+      throw StateError('Simulated playback failure');
+    }
+    lastUrl = url;
+    lastHeaders = headers;
+    isPlaying = true;
+    _onProgress = onProgress;
+    _onCompleted = onCompleted;
+    _onError = onError;
+  }
+
+  @override
+  Future<void> playFile(
+    String filePath, {
+    void Function(double progress)? onProgress,
+    void Function()? onCompleted,
+    void Function(String message)? onError,
+  }) async {
+    if (throwOnPlay) {
+      throw StateError('Simulated playback failure');
+    }
+    lastFilePath = filePath;
+    isPlaying = true;
+    _onProgress = onProgress;
+    _onCompleted = onCompleted;
+    _onError = onError;
+  }
+
+  void emitProgress(double progress) => _onProgress?.call(progress);
+
+  void emitCompleted() {
+    isPlaying = false;
+    _onCompleted?.call();
+  }
+
+  void emitError(String message) {
+    isPlaying = false;
+    _onError?.call(message);
+  }
+
+  @override
+  Future<void> stop() async {
+    isPlaying = false;
+  }
+
+  @override
+  Future<void> dispose() async {
+    isPlaying = false;
   }
 }
 
@@ -145,6 +217,7 @@ class TestBackendBundle {
     );
     realtimeService = FakeRealtimeService(tokenStorage: tokenStorage);
     audioCapture = FakeAudioCaptureAdapter();
+    audioPlayback = FakeAudioPlaybackAdapter();
     oauthService = FakeGoogleOAuthService(onboarded: onboarded);
   }
 
@@ -153,6 +226,7 @@ class TestBackendBundle {
   late final ApiClient apiClient;
   late final FakeRealtimeService realtimeService;
   late final FakeAudioCaptureAdapter audioCapture;
+  late final FakeAudioPlaybackAdapter audioPlayback;
   late final FakeGoogleOAuthService oauthService;
 
   List<Override> get overrides => <Override>[
@@ -160,6 +234,7 @@ class TestBackendBundle {
         apiClientProvider.overrideWithValue(apiClient),
         realtimeServiceProvider.overrideWithValue(realtimeService),
         audioCaptureAdapterProvider.overrideWithValue(audioCapture),
+        audioPlaybackAdapterFactoryProvider.overrideWithValue(() => audioPlayback),
         oauthServiceProvider.overrideWithValue(oauthService),
       ];
 }

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trashly/core/theme/app_theme.dart';
 import 'package:trashly/core/widgets/trashly_button.dart';
+import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
 import 'package:trashly/features/campus/domain/models/campus_models.dart';
 import 'package:trashly/features/campus/presentation/providers/campus_provider.dart';
 import 'package:trashly/features/campus/presentation/screens/official_campus_hub_screen.dart';
@@ -46,6 +47,7 @@ Future<void> _pumpCampusHub(
   final backend = TestBackendBundle();
   await tester.pumpWidget(
     ProviderScope(
+      key: UniqueKey(),
       overrides: <Override>[
         ...backend.overrides,
         ...overrides,
@@ -98,7 +100,7 @@ void main() {
             expect(find.byType(AppBar), findsNothing);
             expect(find.byType(NavigationBar), findsNothing);
             expect(find.byIcon(Icons.arrow_back), findsNothing);
-            expect(find.byIcon(Icons.person), findsNothing);
+            expect(find.byType(StitchProfileHeaderButton), findsOneWidget);
             expect(find.textContaining('TimePass'), findsNothing);
             expect(find.textContaining('9:41'), findsNothing);
             expect(find.text('Purge'), findsNothing);
@@ -106,7 +108,8 @@ void main() {
 
             await tester.tap(find.text('Ask Alumni'));
             await tester.pump();
-            expect(find.text('Ask a Question'), findsOneWidget);
+            expect(find.text('Alumni network is coming soon'), findsOneWidget);
+            expect(find.text("Suggest what you'd like to see"), findsOneWidget);
             expect(tester.takeException(), isNull);
 
             await tester.tap(find.text('Opportunities'));
@@ -169,14 +172,14 @@ void main() {
       expect(find.text('312 confirmed'), findsOneWidget);
 
       await tester.tap(find.text('Add Reminder').first);
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.text('Reminded'), findsOneWidget);
       expect(find.text('313 confirmed'), findsOneWidget);
 
       await tester.tap(find.text('Ask Alumni'));
       await tester.pump();
-      expect(find.text('Ask a Question'), findsOneWidget);
+      expect(find.text('Alumni network is coming soon'), findsOneWidget);
 
       await tester.tap(find.text('Opportunities'));
       await tester.pump();
@@ -209,16 +212,20 @@ void main() {
       await tester.tap(ctaFinder);
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.text('Ask a Question'), findsOneWidget);
+      expect(find.text('Alumni network is coming soon'), findsOneWidget);
+      final suggestionCta = find.text("Suggest what you'd like to see");
+      expect(suggestionCta, findsOneWidget);
 
-      await tester.tap(find.text('Ask a Question'));
+      await tester.ensureVisible(suggestionCta);
+      await tester.pump();
+      await tester.tap(suggestionCta);
       await tester.pumpAndSettle();
 
-      expect(find.text('Post Question'), findsOneWidget);
+      expect(find.text('Submit Suggestion'), findsOneWidget);
 
-      await tester.tap(find.text('Post Question'));
+      await tester.tap(find.text('Submit Suggestion'));
       await tester.pump();
-      expect(find.text('Please enter your question.'), findsOneWidget);
+      expect(find.text('Please enter your suggestion.'), findsOneWidget);
 
       final fields = find.byType(TextFormField);
       await tester.enterText(fields.at(0), 'Internships');
@@ -227,15 +234,14 @@ void main() {
         fields.at(2),
         'Which core VLSI electives help most for 3rd-year internships?',
       );
-      await tester.tap(find.text('Post Question'));
+      await tester.tap(find.text('Submit Suggestion'));
       await tester.pumpAndSettle();
 
       expect(
-        find.text(
-          'Which core VLSI electives help most for 3rd-year internships?',
-        ),
+        find.text('Suggestion submitted! Thanks for your feedback.'),
         findsOneWidget,
       );
+      expect(find.text('Submit Suggestion'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -250,15 +256,15 @@ void main() {
       expect(find.text('Save'), findsWidgets);
 
       await tester.tap(find.text('Save').first);
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.text('Saved'), findsOneWidget);
       expect(find.text('Saved to your list'), findsOneWidget);
 
       await tester.tap(find.text('Events'));
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
       await tester.tap(find.text('Opportunities'));
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.text('Saved'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -275,7 +281,7 @@ void main() {
       expect(find.text('188 going'), findsOneWidget);
 
       await tester.tap(find.text('Add Reminder').at(1));
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.text('312 confirmed'), findsOneWidget);
       expect(find.text('189 going'), findsOneWidget);
@@ -289,6 +295,7 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.pump(const Duration(milliseconds: 50));
       expect(footerFinder, findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -308,12 +315,137 @@ void main() {
 
       await tester.tap(find.text('Ask Alumni'));
       await tester.pump();
-      expect(find.text('No alumni questions yet'), findsOneWidget);
+      expect(find.text('Alumni network is coming soon'), findsOneWidget);
+      expect(find.text('Notify me / I want this'), findsOneWidget);
 
       await tester.tap(find.text('Opportunities'));
       await tester.pump();
       expect(find.text('No campus opportunities posted yet'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'survives 3 rapid tab taps within 200ms without duplicate-key or _dependents.isEmpty errors',
+        (tester) async {
+      final previousOnError = FlutterError.onError;
+      final capturedErrors = <FlutterErrorDetails>[];
+      FlutterError.onError = (details) {
+        capturedErrors.add(details);
+      };
+
+      try {
+        await _pumpCampusHub(tester, viewport: const Size(360, 640));
+
+        // Prime on Opportunities, then rapidly toggle Opportunities -> Events -> Opportunities
+        // within a single 200ms window (50ms intervals).
+        await tester.tap(find.text('Opportunities'));
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(find.text('Events'));
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(find.text('Opportunities'));
+        await tester.pump(const Duration(milliseconds: 50));
+
+        // Also rapidly toggle Events -> Ask Alumni -> Opportunities -> Events.
+        await tester.tap(find.text('Events'));
+        await tester.pump(const Duration(milliseconds: 30));
+        await tester.tap(find.text('Ask Alumni'));
+        await tester.pump(const Duration(milliseconds: 30));
+        await tester.tap(find.text('Opportunities'));
+        await tester.pump(const Duration(milliseconds: 30));
+        await tester.tap(find.text('Events'));
+        await tester.pumpAndSettle();
+
+        expect(capturedErrors, isEmpty);
+        expect(tester.takeException(), isNull);
+        expect(find.text('Annual Campus Hackathon 2026'), findsOneWidget);
+
+        // Switch back to Opportunities and verify interactive state still works cleanly.
+        await tester.tap(find.text('Opportunities'));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(
+          find.text('Summer Undergraduate Research Fellowship'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Save').first);
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.text('Saved'), findsOneWidget);
+        expect(capturedErrors, isEmpty);
+        expect(tester.takeException(), isNull);
+      } finally {
+        FlutterError.onError = previousOnError;
+      }
+    });
+
+    testWidgets(
+        'AskAlumniTab CTAs remain unobscured and hit-testable above StitchFloatingNavBar without prior scrolling',
+        (tester) async {
+      for (final viewport in <Size>[
+        const Size(360, 640),
+        const Size(390, 844),
+      ]) {
+        tester.view.physicalSize = viewport;
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
+        tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          tester.view.resetViewPadding();
+          tester.view.resetPadding();
+        });
+
+        final backend = TestBackendBundle();
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: backend.overrides,
+            child: MaterialApp(
+              theme: TrashlyTheme.light,
+              home: TrashlyShellScaffold(
+                selectedIndex: 2,
+                onDestinationSelected: (_) {},
+                body: const OfficialCampusHubScreen(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Ask Alumni'));
+        await tester.pumpAndSettle();
+
+        final wishlistCta = find.text('Notify me / I want this');
+        final suggestionCta = find.text("Suggest what you'd like to see");
+        final navBar = find.byType(StitchFloatingNavBar);
+
+        expect(wishlistCta.hitTestable(), findsOneWidget);
+        expect(suggestionCta.hitTestable(), findsOneWidget);
+        expect(navBar, findsOneWidget);
+
+        final navTop = tester.getRect(navBar).top;
+        expect(
+          tester.getRect(wishlistCta).bottom,
+          lessThanOrEqualTo(navTop),
+        );
+        expect(
+          tester.getRect(suggestionCta).bottom,
+          lessThanOrEqualTo(navTop),
+        );
+
+        // Tap lower CTA directly without any prior scrolling.
+        await tester.tap(suggestionCta);
+        await tester.pumpAndSettle();
+        expect(find.text('Submit Suggestion'), findsOneWidget);
+
+        await tester.tap(find.bySemanticsLabel('Close suggestion sheet'));
+        await tester.pumpAndSettle();
+
+        // Tap wishlist CTA directly without any prior scrolling.
+        await tester.tap(wishlistCta);
+        await tester.pumpAndSettle();
+        expect(find.text("You're on the list"), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
     });
   });
 }

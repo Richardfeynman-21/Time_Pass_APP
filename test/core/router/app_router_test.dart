@@ -14,6 +14,7 @@ import 'package:trashly/features/confessions/presentation/screens/guess_who_scre
 import 'package:trashly/features/confessions/presentation/screens/guesses_screen.dart';
 import 'package:trashly/features/confessions/presentation/screens/new_confession_screen.dart';
 import 'package:trashly/features/connect/presentation/screens/campus_connect_screen.dart';
+import 'package:trashly/features/connect/presentation/screens/connect_requests_screen.dart';
 import 'package:trashly/features/feed/presentation/screens/campus_feed_screen.dart';
 import 'package:trashly/features/feed/presentation/screens/feed_search_screen.dart';
 import 'package:trashly/features/feed/presentation/screens/new_post_screen.dart';
@@ -22,6 +23,8 @@ import 'package:trashly/features/messages/presentation/screens/messages_screen.d
 import 'package:trashly/features/profile/presentation/screens/about_me_screen.dart';
 import 'package:trashly/features/profile/presentation/screens/account_security_screen.dart';
 import 'package:trashly/features/profile/presentation/screens/change_deck_screen.dart';
+import 'package:trashly/features/profile/presentation/screens/help_feedback_screen.dart';
+import 'package:trashly/features/profile/presentation/screens/my_activity_screen.dart';
 import 'package:trashly/features/profile/presentation/screens/privacy_anonymity_screen.dart';
 import 'package:trashly/features/profile/presentation/screens/profile_settings_screen.dart';
 import 'package:trashly/features/thread/presentation/screens/thread_detail_screen.dart';
@@ -45,6 +48,7 @@ void main() {
       expect(AppRoutes.confessionGuessesPath('c_203'), '/confessions/c_203/guesses');
       expect(AppRoutes.campus, '/campus');
       expect(AppRoutes.connect, '/connect');
+      expect(AppRoutes.connectRequests, '/connect/requests');
       expect(AppRoutes.messages, '/messages');
       expect(AppRoutes.chatReveal, '/chat/:id/reveal');
       expect(AppRoutes.chatRevealPath('7'), '/chat/7/reveal');
@@ -53,6 +57,12 @@ void main() {
       expect(AppRoutes.profileAccount, '/profile/account');
       expect(AppRoutes.profilePrivacy, '/profile/privacy');
       expect(AppRoutes.profileAbout, '/profile/about');
+      expect(AppRoutes.profileHelp, '/profile/help');
+      expect(AppRoutes.profileActivity, '/profile/activity');
+      expect(
+        AppRoutes.profileActivityPath(filter: 'posts'),
+        '/profile/activity?filter=posts',
+      );
     });
   });
 
@@ -69,6 +79,7 @@ void main() {
       (AppRoutes.confessionGuessesPath('c_203'), GuessesScreen),
       (AppRoutes.campus, OfficialCampusHubScreen),
       (AppRoutes.connect, CampusConnectScreen),
+      (AppRoutes.connectRequests, ConnectRequestsScreen),
       (AppRoutes.messages, MessagesScreen),
       (AppRoutes.chatRevealPath('1'), ChatRevealScreen),
       (AppRoutes.profile, ProfileSettingsScreen),
@@ -76,6 +87,8 @@ void main() {
       (AppRoutes.profileAccount, AccountSecurityScreen),
       (AppRoutes.profilePrivacy, PrivacyAnonymityScreen),
       (AppRoutes.profileAbout, AboutMeScreen),
+      (AppRoutes.profileHelp, HelpFeedbackScreen),
+      (AppRoutes.profileActivity, MyActivityScreen),
     ];
 
     for (final viewport in <Size>[
@@ -84,7 +97,7 @@ void main() {
     ]) {
       for (final mode in <ThemeMode>[ThemeMode.light, ThemeMode.dark]) {
         testWidgets(
-            'all 18 routes render cleanly without overflow at ${viewport.width.toInt()}x${viewport.height.toInt()} ($mode)',
+            'all 20 routes render cleanly without overflow at ${viewport.width.toInt()}x${viewport.height.toInt()} ($mode)',
             (tester) async {
           tester.view.physicalSize = viewport;
           tester.view.devicePixelRatio = 1.0;
@@ -217,7 +230,7 @@ void main() {
 
       final element = tester.element(find.byType(TrashlyApp));
       final container = ProviderScope.containerOf(element);
-      expect(container.read(themeModeProvider), ThemeMode.light);
+      expect(container.read(themeModeProvider), ThemeMode.system);
 
       expect(
         Theme.of(tester.element(find.byType(Scaffold).first))

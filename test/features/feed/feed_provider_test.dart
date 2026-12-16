@@ -57,12 +57,12 @@ void main() {
         isTrue,
       );
 
-      notifier.setFilter(FeedFilter.movies);
+      notifier.setFilter(FeedFilter.polls);
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      final movies = container.read(filteredFeedPostsProvider);
-      expect(movies, isNotEmpty);
+      final polls = container.read(filteredFeedPostsProvider);
+      expect(polls, isNotEmpty);
       expect(
-        movies.every((p) => p.category == FeedFilter.movies),
+        polls.every((p) => p.category == FeedFilter.polls),
         isTrue,
       );
 
@@ -138,6 +138,48 @@ void main() {
       await notifier.toggleWhisperPlayback('3');
       await notifier.toggleWhisperPlayback('4');
       expect(container.read(feedProvider).activeWhisperPostId, '4');
+    });
+
+    test('toggleWhisperPlayback resolves same-origin URLs with auth headers and resets on completion',
+        () async {
+      final backend = TestBackendBundle();
+      final container = ProviderContainer(overrides: backend.overrides);
+      addTearDown(container.dispose);
+      final notifier = container.read(feedProvider.notifier);
+
+      notifier.prependExternalPost(
+        const FeedPost(
+          id: 'w_rel',
+          kind: FeedPostKind.whisperAudio,
+          authorHandle: '@tester',
+          timeAgo: 'Just now',
+          title: 'Whisper',
+          body: 'Test',
+          score: 1,
+          audioMediaId: 'aud_rel',
+          audioUrl: '/media/audio/aud_rel',
+          audioDurationLabel: '0:05',
+        ),
+      );
+
+      final err = await notifier.toggleWhisperPlayback('w_rel');
+      expect(err, isNull);
+      expect(container.read(feedProvider).activeWhisperPostId, 'w_rel');
+      expect(
+        backend.audioPlayback.lastUrl,
+        'https://test.trashly.local/media/audio/aud_rel',
+      );
+      expect(
+        backend.audioPlayback.lastHeaders?['Authorization'],
+        'Bearer test-access-token',
+      );
+
+      backend.audioPlayback.emitProgress(0.6);
+      expect(container.read(feedProvider).activeWhisperProgress, 0.6);
+
+      backend.audioPlayback.emitCompleted();
+      expect(container.read(feedProvider).activeWhisperPostId, isNull);
+      expect(container.read(feedProvider).activeWhisperProgress, 0.0);
     });
 
     test('createPost prepends new post and makes it immediately visible',

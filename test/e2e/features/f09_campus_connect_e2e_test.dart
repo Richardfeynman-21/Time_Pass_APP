@@ -64,7 +64,10 @@ void main() {
           expectNoLegacyBrandOrAiSlop(tester);
 
           expect(find.textContaining('Connect'), findsWidgets);
-          expect(find.textContaining('Verified Students'), findsWidgets);
+          expect(
+            find.byKey(const ValueKey<String>('connect_filter_button')),
+            findsNothing,
+          );
           expect(find.textContaining('@coffee_at_2am'), findsWidgets);
 
           expect(
@@ -97,17 +100,20 @@ void main() {
             icon: Icons.close,
             semanticHint: 'Pass',
           );
-          final waveBtn = _findConnectActionButton(
-            icon: Icons.waving_hand,
-            semanticHint: 'Wave',
-          );
           final likeBtn = _findConnectActionButton(
             icon: Icons.favorite,
             semanticHint: 'Like',
           );
           await _scrollIntoView(tester, passBtn);
-          await _scrollIntoView(tester, waveBtn);
           await _scrollIntoView(tester, likeBtn);
+          expect(
+            find.byKey(const ValueKey<String>('connect_wave_button')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const ValueKey<String>('connect_requests_button')),
+            findsOneWidget,
+          );
 
           expectNoDeadInteractiveButtons(tester);
         });
@@ -179,7 +185,7 @@ void main() {
     );
 
     testWidgets(
-      'F9_T1_wave_button_triggers_nudge_feedback_without_skipping_or_crashing',
+      'F9_T1_requests_button_opens_incoming_connect_requests_screen',
       (tester) async {
         await guardFlutterErrors(tester, () async {
           await pumpTrashlyApp(
@@ -187,33 +193,22 @@ void main() {
             initialLocation: AppRoutes.connect,
           );
 
-          expect(find.textContaining('@coffee_at_2am'), findsWidgets);
-
-          final waveBtn = _findConnectActionButton(
-            icon: Icons.waving_hand,
-            semanticHint: 'Wave',
+          final requestsBtn = find.byKey(
+            const ValueKey<String>('connect_requests_button'),
           );
-          await _scrollIntoView(tester, waveBtn);
-          await tester.tap(waveBtn);
+          expect(requestsBtn, findsOneWidget);
+          await _scrollIntoView(tester, requestsBtn);
+          await tester.tap(requestsBtn);
           await pumpAndSettleBounded(tester);
 
-          expect(
-            find.textContaining('@coffee_at_2am'),
-            findsWidgets,
-            reason: 'Wave nudges the current profile without skipping.',
-          );
-          expect(
-            find.textContaining(
-              RegExp('wave|nudge|sent|poked', caseSensitive: false),
-            ),
-            findsWidgets,
-          );
+          expect(find.text('Connect Requests'), findsOneWidget);
+          expect(find.textContaining('@midnight_synth'), findsWidgets);
         });
       },
     );
 
     testWidgets(
-      'F9_T1_filter_dropdown_allows_switching_audience_filter',
+      'F9_T1_connect_header_omits_audience_filter_pill',
       (tester) async {
         await guardFlutterErrors(tester, () async {
           await pumpTrashlyApp(
@@ -221,47 +216,10 @@ void main() {
             initialLocation: AppRoutes.connect,
           );
 
-          expect(find.text('Verified Students'), findsOneWidget);
-          final filterBtn = find.textContaining('Verified Students').first;
-          await _scrollIntoView(tester, filterBtn);
-          await tester.tap(filterBtn);
-          await pumpAndSettleBounded(tester);
-
-          final popupItems = find.byType(PopupMenuItem<dynamic>);
-          final dropdownItems = find.byType(DropdownMenuItem<dynamic>);
-          final sheetItems = find.byType(ListTile);
-
-          if (popupItems.evaluate().length >= 2) {
-            await tester.tap(popupItems.at(1));
-          } else if (dropdownItems.evaluate().length >= 2) {
-            await tester.tap(dropdownItems.at(1));
-          } else if (sheetItems.evaluate().isNotEmpty) {
-            await tester.tap(sheetItems.last);
-          } else {
-            final altFilter = find.textContaining(
-              RegExp(
-                r'Night Owls|Movie & Music|STEM & Outdoors|Same Branch|Senior|Alumni|Sophomore|Junior',
-                caseSensitive: false,
-              ),
-            );
-            expect(altFilter, findsWidgets);
-            await tester.tap(altFilter.first);
-          }
-          await pumpAndSettleBounded(tester);
+          expect(find.text('Verified Students'), findsNothing);
           expect(
-            find.text('Verified Students'),
+            find.byKey(const ValueKey<String>('connect_filter_button')),
             findsNothing,
-            reason:
-                'Active filter button text must change from Verified Students after selecting another filter.',
-          );
-          expect(
-            find.textContaining(
-              RegExp(
-                r'Night Owls|Movie & Music|STEM & Outdoors|Same Branch|Senior|Alumni|Sophomore|Junior',
-                caseSensitive: false,
-              ),
-            ),
-            findsWidgets,
           );
           expectNoLegacyBrandOrAiSlop(tester);
         });

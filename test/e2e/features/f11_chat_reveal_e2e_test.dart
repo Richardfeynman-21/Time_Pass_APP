@@ -40,42 +40,24 @@ Future<void> _openRevealSheetIfClosed(WidgetTester tester) async {
   if (find.textContaining('Reveal Real Identity?').evaluate().isNotEmpty) {
     return;
   }
-  final triggerByText = find.textContaining(
-    RegExp('reveal|identity', caseSensitive: false),
+  final moreBtn = find.byWidgetPredicate(
+    (w) => w is Icon && (w.icon == Icons.more_horiz || w.icon == Icons.more_vert),
   );
-  for (final element in triggerByText.evaluate()) {
-    var insideInteractive = false;
-    element.visitAncestorElements((ancestor) {
-      final w = ancestor.widget;
-      if (w is InkResponse ||
-          w is GestureDetector ||
-          w is ElevatedButton ||
-          w is FilledButton ||
-          w is TextButton ||
-          w is OutlinedButton) {
-        insideInteractive = true;
-        return false;
-      }
-      return true;
-    });
-    if (insideInteractive) {
-      final target = find.byWidget(element.widget);
-      await _scrollIntoView(tester, target);
-      await tester.tap(target);
-      await pumpAndSettleBounded(tester);
-      return;
-    }
-  }
-  final triggerByKey = find.byWidgetPredicate(
-    (w) => w is Icon && (w.icon == Icons.key || w.icon == Icons.lock_open),
-  );
-  expect(triggerByKey, findsWidgets);
-  await _scrollIntoView(tester, triggerByKey.first);
-  await tester.tap(triggerByKey.first);
+  expect(moreBtn, findsWidgets);
+  await tester.tap(moreBtn.first);
+  await pumpAndSettleBounded(tester);
+
+  final mutualRevealOption = find.text('Mutual Reveal');
+  expect(mutualRevealOption, findsOneWidget);
+  await tester.tap(mutualRevealOption);
   await pumpAndSettleBounded(tester);
 }
 
 Finder _findSendButton() {
+  final byText = find.text('Send');
+  if (byText.evaluate().isNotEmpty) {
+    return byText.last;
+  }
   final byIcon = find.byWidgetPredicate(
     (w) =>
         w is Icon &&
@@ -107,14 +89,9 @@ void main() {
           expectNoLegacyBrandOrAiSlop(tester);
 
           expect(find.textContaining('@coffee_at_2am'), findsWidgets);
-          expect(
-            find.byWidgetPredicate(
-              (w) =>
-                  w is Icon &&
-                  (w.icon == Icons.verified_user || w.icon == Icons.verified),
-            ),
-            findsWidgets,
-          );
+          expect(find.byIcon(Icons.call), findsOneWidget);
+          expect(find.byIcon(Icons.videocam), findsOneWidget);
+          expect(find.byIcon(Icons.more_horiz), findsOneWidget);
           expect(
             find.textContaining(RegExp(r'\b\d{1,2}:\d{2}\b')),
             findsWidgets,
@@ -124,16 +101,12 @@ void main() {
 
           expect(
             find.textContaining(
-              RegExp('Dune|IMAX|ECE', caseSensitive: false),
+              RegExp('Dune|IMAX', caseSensitive: false),
             ),
             findsWidgets,
           );
           expect(find.byType(TextField), findsWidgets);
-          expect(_findSendButton(), findsWidgets);
-          expect(
-            find.textContaining(RegExp('reveal', caseSensitive: false)),
-            findsWidgets,
-          );
+          expect(find.byIcon(Icons.mic), findsOneWidget);
           expectNoDeadInteractiveButtons(tester);
         });
       },
@@ -223,7 +196,10 @@ void main() {
 
           expect(find.byType(BottomSheet), findsNothing);
           expect(find.textContaining('Return to Conversation'), findsNothing);
-          expect(find.textContaining('Request Dispatched'), findsWidgets);
+          expect(
+            find.textContaining('Mutual reveal request sent'),
+            findsOneWidget,
+          );
           expect(find.textContaining('Identity Revealed:'), findsNothing);
           expect(find.textContaining('@coffee_at_2am'), findsWidgets);
         });
@@ -329,9 +305,8 @@ void main() {
           await tester.enterText(composer, '   ');
           await pumpAndSettleBounded(tester);
 
-          final sendBtn = _findSendButton();
-          await _scrollIntoView(tester, sendBtn);
-          await tester.tap(sendBtn);
+          expect(find.text('Send'), findsNothing);
+          await tester.testTextInput.receiveAction(TextInputAction.send);
           await pumpAndSettleBounded(tester);
 
           expect(find.text('   '), findsNothing);
@@ -412,6 +387,8 @@ void main() {
 
             await _dismissRevealSheetIfOpen(tester);
             expectSafeAreaRespected(tester);
+            await tester.enterText(find.byType(TextField).last, 'Hello!');
+            await pumpAndSettleBounded(tester);
             await expectKeyboardInsetHandled(
               tester,
               find.byType(TextField).last,

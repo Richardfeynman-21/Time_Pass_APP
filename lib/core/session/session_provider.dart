@@ -37,6 +37,24 @@ class SessionState {
     this.isBootstrapping = false,
   });
 
+  factory SessionState.fromSeedJson({
+    required SessionStatus status,
+    Map<String, dynamic>? userJson,
+    Map<String, dynamic>? verifiedProfileJson,
+    int unreadConnectCount = 0,
+  }) {
+    return SessionState(
+      status: status,
+      user: userJson != null
+          ? UserProfileState.fromJson(userJson)
+          : const UserProfileState.empty(),
+      verifiedProfile: verifiedProfileJson != null
+          ? VerifiedCampusProfile.fromJson(verifiedProfileJson)
+          : null,
+      unreadConnectCount: unreadConnectCount,
+    );
+  }
+
   final SessionStatus status;
   final UserProfileState user;
   final VerifiedCampusProfile? verifiedProfile;
@@ -90,6 +108,9 @@ class SessionState {
 /// Manages session bootstrap, token lifecycle, WebSocket connection, and FCM registration.
 class SessionNotifier extends Notifier<SessionState> {
   static const String _cachedUserKey = 'trashly_cached_user_v1';
+  Future<void>? _bootstrapFuture;
+  Future<void>? _logoutFuture;
+  Future<void>? _clearSessionFuture;
 
   @override
   SessionState build() {
@@ -100,7 +121,17 @@ class SessionNotifier extends Notifier<SessionState> {
   }
 
   /// Restores persisted tokens from secure storage and calls `GET /auth/me`.
-  Future<void> bootstrap() async {
+  Future<void> bootstrap() {
+    final active = _bootstrapFuture;
+    if (active != null) return active;
+    final future = _runBootstrap().whenComplete(() {
+      _bootstrapFuture = null;
+    });
+    _bootstrapFuture = future;
+    return future;
+  }
+
+  Future<void> _runBootstrap() async {
     state = state.copyWith(isBootstrapping: true);
     final tokenStorage = ref.read(tokenStorageProvider);
     final tokens = await tokenStorage.readTokens();
@@ -274,7 +305,17 @@ class SessionNotifier extends Notifier<SessionState> {
   }
 
   /// Calls `POST /auth/logout` best-effort, then clears local tokens and sockets.
-  Future<void> logout() async {
+  Future<void> logout() {
+    final active = _logoutFuture;
+    if (active != null) return active;
+    final future = _runLogout().whenComplete(() {
+      _logoutFuture = null;
+    });
+    _logoutFuture = future;
+    return future;
+  }
+
+  Future<void> _runLogout() async {
     final tokenStorage = ref.read(tokenStorageProvider);
     final refreshToken = await tokenStorage.readRefreshToken();
     try {
@@ -290,7 +331,17 @@ class SessionNotifier extends Notifier<SessionState> {
     await clearSessionLocally();
   }
 
-  Future<void> clearSessionLocally() async {
+  Future<void> clearSessionLocally() {
+    final active = _clearSessionFuture;
+    if (active != null) return active;
+    final future = _runClearSessionLocally().whenComplete(() {
+      _clearSessionFuture = null;
+    });
+    _clearSessionFuture = future;
+    return future;
+  }
+
+  Future<void> _runClearSessionLocally() async {
     await ref.read(realtimeServiceProvider).disconnect();
     await ref.read(tokenStorageProvider).clearTokens();
     final prefs = ref.read(sharedPreferencesProvider);

@@ -11,6 +11,9 @@ import '../../domain/validators/confession_validator.dart';
 /// Riverpod 3 [Notifier] managing Guess Who confessions, inline drawers, and publishing.
 class ConfessionsNotifier extends Notifier<ConfessionsState> {
   bool _hasAttemptedLoad = false;
+  final Set<String> _loadingDetailIds = <String>{};
+  final Set<String> _submittingGuessIds = <String>{};
+  bool _isPublishing = false;
 
   @override
   ConfessionsState build() {
@@ -26,6 +29,7 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
   /// Fetches `GET /confessions?cursor=...&limit=20`.
   Future<void> loadConfessions({bool refresh = true}) async {
     if (refresh) {
+      if (state.isLoading) return;
       state = state.copyWith(isLoading: true, clearErrorMessage: true);
     } else {
       if (!state.hasMore || state.isLoadingMore || state.isLoading) return;
@@ -49,18 +53,21 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
         nextCursor: page.nextCursor,
         isLoading: false,
         isLoadingMore: false,
+        hasInitialized: true,
         clearErrorMessage: true,
       );
     } on ApiException catch (error) {
       state = state.copyWith(
         isLoading: false,
         isLoadingMore: false,
+        hasInitialized: true,
         errorMessage: error.message,
       );
     } catch (_) {
       state = state.copyWith(
         isLoading: false,
         isLoadingMore: false,
+        hasInitialized: true,
         errorMessage: 'Could not load confessions. Pull down to retry.',
       );
     }
@@ -70,6 +77,7 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
 
   /// Fetches `GET /confessions/{confessionId}` and `GET /confessions/{confessionId}/guesses`.
   Future<String?> loadConfessionDetail(String confessionId) async {
+    if (!_loadingDetailIds.add(confessionId)) return null;
     try {
       final api = ref.read(apiClientProvider);
       final detailJson = await api.getJson('/confessions/$confessionId');
@@ -77,6 +85,7 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
         '/confessions/$confessionId/guesses',
         queryParameters: const <String, dynamic>{'limit': 30},
       );
+      if (!ref.mounted) return null;
 
       final item = ConfessionItem.fromJson(detailJson);
       final guessesPage = PaginatedResult<ConfessionGuess>.fromJson(
@@ -105,6 +114,8 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
       return error.message;
     } catch (_) {
       return 'Could not load confession details.';
+    } finally {
+      _loadingDetailIds.remove(confessionId);
     }
   }
 
@@ -143,6 +154,9 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
     if (error != null) {
       return error;
     }
+    if (!_submittingGuessIds.add(confessionId)) {
+      return null;
+    }
 
     final trimmed = rawGuess.trim();
     try {
@@ -150,6 +164,7 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
         '/confessions/$confessionId/guesses',
         data: <String, dynamic>{'guess_text': trimmed},
       );
+      if (!ref.mounted) return null;
 
       final guessJson = response['guess'] as Map<String, dynamic>?;
       final newGuess = guessJson != null
@@ -176,6 +191,8 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
       return error.message;
     } catch (_) {
       return 'Could not submit guess. Please try again.';
+    } finally {
+      _submittingGuessIds.remove(confessionId);
     }
   }
 
@@ -187,6 +204,7 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
     List<String>? customClues,
     bool postWithoutClues = false,
   }) async {
+    if (_isPublishing) return null;
     final bodyError = ConfessionValidator.validateBody(body);
     if (bodyError != null) {
       return bodyError;
@@ -221,6 +239,7 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
       resolvedBranch = branch.trim().toUpperCase();
     }
 
+    _isPublishing = true;
     try {
       final response = await ref.read(apiClientProvider).postJson(
         '/confessions',
@@ -233,6 +252,7 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
           'post_without_clues': postWithoutClues,
         },
       );
+      if (!ref.mounted) return null;
 
       final confJson = response['confession'] as Map<String, dynamic>?;
       final newItem = confJson != null
@@ -259,6 +279,8 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
       return error.message;
     } catch (_) {
       return 'Could not publish confession. Please try again.';
+    } finally {
+      _isPublishing = false;
     }
   }
 }

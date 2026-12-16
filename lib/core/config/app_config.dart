@@ -1,12 +1,26 @@
 import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
+import 'package:flutter/foundation.dart' show kReleaseMode;
 
 /// Global environment configuration read from `--dart-define`.
 abstract final class AppConfig {
-  /// Base REST API URL (default `http://localhost:8000/api/v1`).
-  static const String apiBaseUrl = String.fromEnvironment(
+  static const String _envApiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://localhost:8000/api/v1',
+    defaultValue: '',
   );
+
+  /// Base REST API URL.
+  ///
+  /// Uses `--dart-define=API_BASE_URL=...` when provided; otherwise defaults to
+  /// `https://api.trashly.me/api/v1` in release builds and
+  /// `http://localhost:8000/api/v1` in debug/profile/test builds.
+  static String get apiBaseUrl {
+    if (_envApiBaseUrl.isNotEmpty) {
+      return _envApiBaseUrl;
+    }
+    return kReleaseMode
+        ? 'https://api.trashly.me/api/v1'
+        : 'http://localhost:8000/api/v1';
+  }
 
   /// Optional explicit WebSocket URL override.
   static const String _wsOverride = String.fromEnvironment(

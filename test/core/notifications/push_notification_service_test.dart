@@ -1,3 +1,6 @@
+import 'dart:ui' show Color;
+
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trashly/core/config/app_config.dart';
 import 'package:trashly/core/notifications/push_notification_service.dart';
@@ -134,6 +137,27 @@ void main() {
 
     test('AppConfig.firebaseOptions returns null when dart-defines are unset', () {
       expect(AppConfig.firebaseOptions, isNull);
+    });
+
+    test('buildNotificationDetails configures Trashly small & 3D large icons and red accent',
+        () {
+      final details = PushNotificationService.buildNotificationDetails(
+        channelId: PushNotificationService.messagesChannel.id,
+        channelName: PushNotificationService.messagesChannel.name,
+      );
+      final android = details.android;
+      expect(android, isNotNull);
+      expect(android!.icon, PushNotificationService.notificationSmallIcon);
+      expect(android.icon, 'ic_stat_trashly');
+      expect(android.color, const Color(0xFFE5232F));
+      expect(
+        android.largeIcon,
+        isA<DrawableResourceAndroidBitmap>().having(
+          (bitmap) => bitmap.data,
+          'data',
+          PushNotificationService.notificationLargeIcon,
+        ),
+      );
     });
   });
 }

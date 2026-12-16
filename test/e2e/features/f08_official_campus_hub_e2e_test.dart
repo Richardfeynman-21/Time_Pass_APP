@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trashly/core/router/app_routes.dart';
-import 'package:trashly/core/widgets/trashly_card.dart';
+import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
 
 import '../helpers/e2e_environment.dart';
 import '../helpers/error_guard.dart';
@@ -109,12 +109,16 @@ void main() {
             find.textContaining('Ask NITW Alumni'),
           );
 
-          final navBar = find.byType(NavigationBar);
+          final navBar = find.byType(StitchFloatingNavBar);
           expect(navBar, findsOneWidget);
-          expect(tester.widget<NavigationBar>(navBar).selectedIndex, 3);
+          expect(tester.widget<StitchFloatingNavBar>(navBar).selectedIndex, 2);
+          expect(
+            find.descendant(of: navBar, matching: find.text('Campus')),
+            findsOneWidget,
+          );
           expect(
             find.descendant(of: navBar, matching: find.text('Audio')),
-            findsOneWidget,
+            findsNothing,
           );
           expect(
             find.descendant(of: navBar, matching: find.text('Purge')),
@@ -243,7 +247,7 @@ void main() {
               find
                   .textContaining(
                     RegExp(
-                      'Direct Alumni Mentorship|Ask a Question',
+                      'Alumni network is coming soon|Notify me|Direct Alumni Mentorship|Ask a Question',
                       caseSensitive: false,
                     ),
                   )
@@ -334,22 +338,34 @@ void main() {
           );
 
           expectSafeAreaRespected(tester);
-          for (final textFinder in <Finder>[
-            find.textContaining('Annual Campus Hackathon 2026'),
-            find.textContaining('Ask NITW Alumni'),
-          ]) {
-            await _scrollIntoView(tester, textFinder);
-            expect(textFinder, findsWidgets);
-            final cardAncestor = find.ancestor(
-              of: textFinder.first,
-              matching: find.byType(TrashlyCard),
-            );
-            expect(cardAncestor, findsWidgets);
-            final cardRect = tester.getRect(cardAncestor.first);
-            expect(cardRect.left, greaterThanOrEqualTo(0.0));
-            expect(cardRect.right, lessThanOrEqualTo(360.0));
-            expect(cardRect.width, lessThanOrEqualTo(360.0));
-          }
+          final hackathonFinder =
+              find.textContaining('Annual Campus Hackathon 2026');
+          await _scrollIntoView(tester, hackathonFinder);
+          expect(hackathonFinder, findsWidgets);
+          final eventCardAncestor = find.ancestor(
+            of: hackathonFinder.first,
+            matching: find.byWidgetPredicate(
+              (w) => w.runtimeType.toString() == 'CampusEventCard',
+            ),
+          );
+          expect(eventCardAncestor, findsWidgets);
+          final eventCardRect = tester.getRect(eventCardAncestor.first);
+          expect(eventCardRect.left, greaterThanOrEqualTo(0.0));
+          expect(eventCardRect.right, lessThanOrEqualTo(360.0));
+          expect(eventCardRect.width, lessThanOrEqualTo(360.0));
+
+          final ctaFinder = find.textContaining('Ask NITW Alumni');
+          await _scrollIntoView(tester, ctaFinder);
+          expect(ctaFinder, findsWidgets);
+          final ctaCardAncestor = find.ancestor(
+            of: ctaFinder.first,
+            matching: find.byType(Material),
+          );
+          expect(ctaCardAncestor, findsWidgets);
+          final ctaRect = tester.getRect(ctaCardAncestor.first);
+          expect(ctaRect.left, greaterThanOrEqualTo(0.0));
+          expect(ctaRect.right, lessThanOrEqualTo(360.0));
+          expect(ctaRect.width, lessThanOrEqualTo(360.0));
           expectSafeAreaRespected(tester);
         });
       },
@@ -444,7 +460,7 @@ void main() {
             );
 
             final navFinder = viewport.width < 600.0
-                ? find.byType(NavigationBar)
+                ? find.byType(StitchFloatingNavBar)
                 : find.byType(NavigationRail);
             expect(navFinder, findsOneWidget);
             expect(
@@ -460,6 +476,10 @@ void main() {
             );
             expect(
               find.descendant(of: navFinder, matching: find.text('Audio')),
+              findsNothing,
+            );
+            expect(
+              find.descendant(of: navFinder, matching: find.text('Campus')),
               findsOneWidget,
             );
           }

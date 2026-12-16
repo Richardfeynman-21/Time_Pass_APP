@@ -61,21 +61,27 @@ void main() {
       expect(container.read(connectProvider).activeProfile, isNull);
     });
 
-    test('waveActiveProfile records wave without skipping active card',
+    test('loads incoming Connect requests and supports accept & decline',
         () async {
       final container = await createLoadedContainer();
       final notifier = container.read(connectProvider.notifier);
 
-      final before = container.read(connectProvider).activeProfile!;
-      expect(container.read(connectProvider).hasWavedAt(before.id), isFalse);
+      expect(container.read(connectProvider).requestsCount, 2);
+      expect(
+        container.read(connectProvider).requests.map((r) => r.profile.handle),
+        <String>['@midnight_synth', '@golden_hour_lens'],
+      );
 
-      final waved = await notifier.waveActiveProfile();
-      expect(waved?.id, before.id);
+      final matchResult = await notifier.acceptRequest('req_1');
+      expect(matchResult.isMutualMatch, isTrue);
+      expect(matchResult.profile?.handle, '@midnight_synth');
+      expect(matchResult.conversation, isNotNull);
+      expect(container.read(connectProvider).requestsCount, 1);
+      expect(container.read(connectProvider).lastMatchedHandle, '@midnight_synth');
 
-      final after = container.read(connectProvider);
-      expect(after.activeProfile?.id, before.id);
-      expect(after.remainingCount, 3);
-      expect(after.hasWavedAt(before.id), isTrue);
+      final declined = await notifier.declineRequest('req_2');
+      expect(declined?.handle, '@golden_hour_lens');
+      expect(container.read(connectProvider).requestsCount, 0);
     });
 
     test('likeActiveProfile sets lastMatchedHandle only on server mutual match',
@@ -189,7 +195,6 @@ void main() {
       expect(container.read(connectProvider).activeProfile, isNull);
 
       expect(await notifier.passActiveProfile(), isNull);
-      expect(await notifier.waveActiveProfile(), isNull);
       expect(await notifier.hideActiveProfile(), isNull);
       expect(await notifier.reportActiveProfile(), isNull);
       final likeResult = await notifier.likeActiveProfile();

@@ -19,7 +19,6 @@ class VerifiedCampusProfile {
     this.genderRawValue,
     this.genderSource,
     this.genderDiagnostic,
-    this.grantedScopes = const <String>[],
   });
 
   final String genderLabel;
@@ -31,15 +30,12 @@ class VerifiedCampusProfile {
   final String? genderRawValue;
   final String? genderSource;
   final String? genderDiagnostic;
-  final List<String> grantedScopes;
 
   factory VerifiedCampusProfile.fromJson(Map<String, dynamic> json) {
     final modeStr = json['mode'] as String?;
     final resolvedMode = modeStr == AuthPortalMode.alumni.name
         ? AuthPortalMode.alumni
         : AuthPortalMode.student;
-    final scopesRaw =
-        json['granted_scopes'] as List<dynamic>? ?? const <dynamic>[];
     return VerifiedCampusProfile(
       genderLabel: json['gender_label'] as String? ?? 'Not shared by Google',
       domainLabel: json['domain_label'] as String? ?? '@student.nitw.ac.in',
@@ -50,8 +46,6 @@ class VerifiedCampusProfile {
       genderRawValue: json['gender_raw_value'] as String?,
       genderSource: json['gender_source'] as String?,
       genderDiagnostic: json['gender_diagnostic'] as String?,
-      grantedScopes:
-          scopesRaw.map((item) => item.toString()).toList(growable: false),
     );
   }
 
@@ -65,7 +59,6 @@ class VerifiedCampusProfile {
         if (genderRawValue != null) 'gender_raw_value': genderRawValue,
         if (genderSource != null) 'gender_source': genderSource,
         if (genderDiagnostic != null) 'gender_diagnostic': genderDiagnostic,
-        'granted_scopes': grantedScopes,
       };
 
   VerifiedCampusProfile copyWith({
@@ -78,7 +71,6 @@ class VerifiedCampusProfile {
     String? genderRawValue,
     String? genderSource,
     String? genderDiagnostic,
-    List<String>? grantedScopes,
   }) {
     return VerifiedCampusProfile(
       genderLabel: genderLabel ?? this.genderLabel,
@@ -90,7 +82,6 @@ class VerifiedCampusProfile {
       genderRawValue: genderRawValue ?? this.genderRawValue,
       genderSource: genderSource ?? this.genderSource,
       genderDiagnostic: genderDiagnostic ?? this.genderDiagnostic,
-      grantedScopes: grantedScopes ?? this.grantedScopes,
     );
   }
 
@@ -98,10 +89,6 @@ class VerifiedCampusProfile {
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     if (other is! VerifiedCampusProfile) return false;
-    if (grantedScopes.length != other.grantedScopes.length) return false;
-    for (var i = 0; i < grantedScopes.length; i++) {
-      if (grantedScopes[i] != other.grantedScopes[i]) return false;
-    }
     return other.genderLabel == genderLabel &&
         other.domainLabel == domainLabel &&
         other.cohortBadge == cohortBadge &&
@@ -124,7 +111,6 @@ class VerifiedCampusProfile {
         genderRawValue,
         genderSource,
         genderDiagnostic,
-        Object.hashAll(grantedScopes),
       );
 }
 

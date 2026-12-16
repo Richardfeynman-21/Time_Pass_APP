@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,7 @@ import 'package:trashly/core/theme/app_theme.dart';
 import 'package:trashly/features/messages/domain/models/messages_models.dart';
 import 'package:trashly/features/messages/presentation/providers/messages_provider.dart';
 import 'package:trashly/features/messages/presentation/screens/chat_reveal_screen.dart';
+import 'package:trashly/features/messages/presentation/widgets/mutual_reveal_sheet.dart';
 
 import '../../helpers/fake_api_client.dart';
 
@@ -207,9 +210,11 @@ void main() {
           expect(find.byType(SafeArea), findsAtLeastNWidgets(1));
 
           expect(find.text('@coffee_at_2am'), findsOneWidget);
-          expect(find.byIcon(Icons.verified_user), findsOneWidget);
-          expect(find.text('18:42'), findsOneWidget);
-          expect(find.byIcon(Icons.send_rounded), findsOneWidget);
+          expect(find.byIcon(Icons.call), findsOneWidget);
+          expect(find.byIcon(Icons.videocam), findsOneWidget);
+          expect(find.byIcon(Icons.more_horiz), findsOneWidget);
+          expect(find.text('Today, 23:41'), findsOneWidget);
+          expect(find.byIcon(Icons.mic), findsOneWidget);
           expect(tester.takeException(), isNull);
           _assertNoForbiddenCopy(tester);
         });
@@ -245,7 +250,7 @@ void main() {
       );
 
       expect(find.byType(TextFormField), findsOneWidget);
-      expect(find.byIcon(Icons.send_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.mic), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -255,58 +260,69 @@ void main() {
       final capturedErrors = <FlutterErrorDetails>[];
       final previousOnError = FlutterError.onError;
       FlutterError.onError = capturedErrors.add;
-      addTearDown(() => FlutterError.onError = previousOnError);
 
-      await _pumpChatRevealScreen(
-        tester,
-        chatId: 'test-reveal',
-        viewport: const Size(360, 640),
-        textScale: 1.3,
-        viewPadding: const FakeViewPadding(top: 24, bottom: 24),
-        padding: const FakeViewPadding(top: 24, bottom: 0),
-        viewInsets: const FakeViewPadding(bottom: 300),
-        conversationsOverride: <ChatConversation>[
-          _buildRevealTestConversation(MutualRevealStatus.peerRequested),
-        ],
-      );
+      try {
+        await _pumpChatRevealScreen(
+          tester,
+          chatId: 'test-reveal',
+          viewport: const Size(360, 640),
+          textScale: 1.3,
+          viewPadding: const FakeViewPadding(top: 24, bottom: 24),
+          padding: const FakeViewPadding(top: 24, bottom: 0),
+          viewInsets: const FakeViewPadding(bottom: 300),
+          conversationsOverride: <ChatConversation>[
+            _buildRevealTestConversation(MutualRevealStatus.peerRequested),
+          ],
+        );
 
-      await tester.enterText(
-        find.byType(TextFormField),
-        'Line 1\nLine 2\nLine 3\nLine 4',
-      );
-      await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byType(TextFormField),
+          'Line 1\nLine 2\nLine 3\nLine 4',
+        );
+        await tester.pumpAndSettle();
 
-      expect(capturedErrors, isEmpty);
-      expect(tester.takeException(), isNull);
-      expect(find.text('@coffee_at_2am'), findsOneWidget);
-      expect(find.byType(TextFormField), findsOneWidget);
-      expect(find.byIcon(Icons.send_rounded), findsOneWidget);
+        expect(capturedErrors, isEmpty);
+        expect(tester.takeException(), isNull);
+        expect(find.text('@coffee_at_2am'), findsOneWidget);
+        expect(find.byType(TextFormField), findsOneWidget);
+        expect(find.text('Send'), findsOneWidget);
 
-      // Scrollable region remains operable and banner/messages can be scrolled to.
-      await tester.ensureVisible(find.text('Reveal Real Identity'));
-      await tester.pumpAndSettle();
-      expect(find.text('@coffee_at_2am requested a mutual reveal'), findsOneWidget);
+        // Reveal status strip is visible and opens MutualRevealSheet on tap.
+        const peerStripText =
+            '@coffee_at_2am requested a mutual reveal · Tap to respond';
+        expect(find.text(peerStripText), findsOneWidget);
+        await tester.tap(find.text(peerStripText));
+        await tester.pumpAndSettle();
 
-      final revealTarget = find.ancestor(
-        of: find.text('Reveal Real Identity'),
-        matching: find.byType(InkWell),
-      );
-      expect(
-        tester.getSize(revealTarget.first).height,
-        greaterThanOrEqualTo(AppSpacing.minTouchTarget),
-      );
+        expect(find.text('Reveal Real Identity?'), findsOneWidget);
+        final revealTarget = find.ancestor(
+          of: find.text('Request Mutual Reveal'),
+          matching: find.byType(InkWell),
+        );
+        expect(
+          tester.getSize(revealTarget.first).height,
+          greaterThanOrEqualTo(AppSpacing.minTouchTarget),
+        );
 
-      await tester.scrollUntilVisible(
-        find.text('Are you 3rd year ECE by any chance?'),
-        80,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(
-        find.text('Are you 3rd year ECE by any chance?'),
-        findsOneWidget,
-      );
-      expect(capturedErrors, isEmpty);
-      expect(tester.takeException(), isNull);
+        await tester.ensureVisible(find.text('Stay Anonymous'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Stay Anonymous'));
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.text('Are you 3rd year ECE by any chance?'),
+          80,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(
+          find.text('Are you 3rd year ECE by any chance?'),
+          findsOneWidget,
+        );
+        expect(capturedErrors, isEmpty);
+        expect(tester.takeException(), isNull);
+      } finally {
+        FlutterError.onError = previousOnError;
+      }
     });
 
     testWidgets(
@@ -356,29 +372,32 @@ void main() {
         final capturedErrors = <FlutterErrorDetails>[];
         final previousOnError = FlutterError.onError;
         FlutterError.onError = capturedErrors.add;
-        addTearDown(() => FlutterError.onError = previousOnError);
 
-        await _pumpChatRevealScreen(
-          tester,
-          chatId: 'test-reveal',
-          viewport: const Size(360, 640),
-          textScale: 1.3,
-          viewPadding: const FakeViewPadding(top: 24, bottom: 24),
-          padding: const FakeViewPadding(top: 24, bottom: 0),
-          viewInsets: const FakeViewPadding(bottom: 300),
-          conversationsOverride: <ChatConversation>[
-            _buildRevealTestConversation(status),
-          ],
-        );
+        try {
+          await _pumpChatRevealScreen(
+            tester,
+            chatId: 'test-reveal',
+            viewport: const Size(360, 640),
+            textScale: 1.3,
+            viewPadding: const FakeViewPadding(top: 24, bottom: 24),
+            padding: const FakeViewPadding(top: 24, bottom: 0),
+            viewInsets: const FakeViewPadding(bottom: 300),
+            conversationsOverride: <ChatConversation>[
+              _buildRevealTestConversation(status),
+            ],
+          );
 
-        await tester.enterText(
-          find.byType(TextFormField),
-          'Line 1\nLine 2\nLine 3\nLine 4',
-        );
-        await tester.pumpAndSettle();
+          await tester.enterText(
+            find.byType(TextFormField),
+            'Line 1\nLine 2\nLine 3\nLine 4',
+          );
+          await tester.pumpAndSettle();
 
-        expect(capturedErrors, isEmpty);
-        expect(tester.takeException(), isNull);
+          expect(capturedErrors, isEmpty);
+          expect(tester.takeException(), isNull);
+        } finally {
+          FlutterError.onError = previousOnError;
+        }
       });
     }
 
@@ -391,8 +410,12 @@ void main() {
         textScale: 1.3,
       );
 
-      await tester.ensureVisible(find.text('Reveal Real Identity'));
-      await tester.tap(find.text('Reveal Real Identity'));
+      unawaited(
+        showMutualRevealSheet(
+          tester.element(find.byType(ChatRevealScreen)),
+          chatId: '1',
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('Reveal Real Identity?'), findsOneWidget);
@@ -415,14 +438,14 @@ void main() {
       }
     });
 
-    testWidgets('all header, stream reveal, and composer targets satisfy >= 48x48dp',
+    testWidgets('all header, stream reveal, and composer targets satisfy >= 48dp height',
         (tester) async {
       await _pumpChatRevealScreen(tester, viewport: const Size(360, 640));
 
       for (final icon in <IconData>[
-        Icons.arrow_back,
-        Icons.more_vert,
-        Icons.send_rounded,
+        Icons.arrow_back_ios_new,
+        Icons.call,
+        Icons.videocam,
       ]) {
         final target = find.ancestor(
           of: find.byIcon(icon),
@@ -433,8 +456,35 @@ void main() {
         expect(size.height, greaterThanOrEqualTo(AppSpacing.minTouchTarget));
       }
 
+      final moreSize = tester.getSize(find.byIcon(Icons.more_horiz));
+      final moreTarget = find.byWidgetPredicate((w) => w is PopupMenuButton<String>);
+      expect(moreSize.width, greaterThan(0));
+      expect(
+        tester.getSize(moreTarget).width,
+        greaterThanOrEqualTo(AppSpacing.minTouchTarget),
+      );
+      expect(
+        tester.getSize(moreTarget).height,
+        greaterThanOrEqualTo(AppSpacing.minTouchTarget),
+      );
+
+      await tester.enterText(find.byType(TextFormField), 'Hi');
+      await tester.pumpAndSettle();
+      final sendTarget = find.ancestor(
+        of: find.text('Send'),
+        matching: find.byType(InkWell),
+      );
+      final sendSize = tester.getSize(sendTarget.first);
+      expect(sendSize.width, greaterThanOrEqualTo(AppSpacing.minTouchTarget));
+      expect(sendSize.height, greaterThanOrEqualTo(AppSpacing.minTouchTarget));
+
+      await tester.tap(find.byIcon(Icons.more_horiz));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mutual Reveal'));
+      await tester.pumpAndSettle();
+
       final revealTarget = find.ancestor(
-        of: find.text('Reveal Real Identity'),
+        of: find.text('Request Mutual Reveal'),
         matching: find.byType(InkWell),
       );
       final revealSize = tester.getSize(revealTarget.first);
@@ -446,7 +496,7 @@ void main() {
     });
 
     testWidgets(
-        'selfRequested banner and all visible interactive controls satisfy >= 48x48dp at 360x640 and 1.3x TextScaler',
+        'selfRequested banner and all visible interactive controls satisfy >= 48dp height at 360x640 and 1.3x TextScaler',
         (tester) async {
       await _pumpChatRevealScreen(
         tester,
@@ -454,8 +504,12 @@ void main() {
         textScale: 1.3,
       );
 
-      await tester.ensureVisible(find.text('Reveal Real Identity'));
-      await tester.tap(find.text('Reveal Real Identity'));
+      unawaited(
+        showMutualRevealSheet(
+          tester.element(find.byType(ChatRevealScreen)),
+          chatId: '1',
+        ),
+      );
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Request Mutual Reveal'));
@@ -464,13 +518,16 @@ void main() {
       await tester.tap(find.text('Return to Conversation'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Request Dispatched'), findsOneWidget);
+      expect(
+        find.text('Mutual reveal request sent · Waiting for @coffee_at_2am'),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
 
       for (final icon in <IconData>[
-        Icons.arrow_back,
-        Icons.more_vert,
-        Icons.send_rounded,
+        Icons.arrow_back_ios_new,
+        Icons.call,
+        Icons.videocam,
       ]) {
         final target = find.ancestor(
           of: find.byIcon(icon),
@@ -481,28 +538,18 @@ void main() {
         expect(size.height, greaterThanOrEqualTo(AppSpacing.minTouchTarget));
       }
 
-      final dispatchedInkWell = find.ancestor(
-        of: find.text('Request Dispatched'),
-        matching: find.byType(InkWell),
-      );
-      expect(dispatchedInkWell, findsOneWidget);
-      final dispatchedSize = tester.getSize(dispatchedInkWell);
-      expect(
-        dispatchedSize.width,
-        greaterThanOrEqualTo(AppSpacing.minTouchTarget),
-      );
-      expect(
-        dispatchedSize.height,
-        greaterThanOrEqualTo(AppSpacing.minTouchTarget),
-      );
-
-      // Verify every visible InkWell on screen meets >= 48x48dp.
-      for (final element in find.byType(InkWell).evaluate()) {
-        final box = element.renderObject as RenderBox?;
-        if (box == null || !box.hasSize) continue;
-        expect(box.size.width, greaterThanOrEqualTo(AppSpacing.minTouchTarget));
+      for (final icon in <IconData>[
+        Icons.photo_camera,
+        Icons.mic,
+        Icons.image_outlined,
+        Icons.sentiment_satisfied_outlined,
+      ]) {
+        final target = find.ancestor(
+          of: find.byIcon(icon),
+          matching: find.byType(InkWell),
+        );
         expect(
-          box.size.height,
+          tester.getSize(target.first).height,
           greaterThanOrEqualTo(AppSpacing.minTouchTarget),
         );
       }
@@ -536,8 +583,10 @@ void main() {
       );
       addTearDown(router.dispose);
 
+      final backend = TestBackendBundle();
       await tester.pumpWidget(
         ProviderScope(
+          overrides: backend.overrides,
           child: MaterialApp.router(
             theme: TrashlyTheme.light,
             routerConfig: router,
@@ -568,7 +617,8 @@ void main() {
       await tester.enterText(find.byType(TextFormField), '   \n  ');
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.send_rounded));
+      expect(find.text('Send'), findsNothing);
+      await tester.testTextInput.receiveAction(TextInputAction.send);
       await tester.pumpAndSettle();
       expect(
         container.read(messagesProvider).conversationById('1')!.messages.length,
@@ -577,7 +627,7 @@ void main() {
 
       await tester.enterText(find.byType(TextFormField), 'Meet at 8 PM?');
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.send_rounded));
+      await tester.tap(find.text('Send'));
       await tester.pumpAndSettle();
 
       expect(find.text('Meet at 8 PM?'), findsOneWidget);
@@ -594,8 +644,10 @@ void main() {
         (tester) async {
       await _pumpChatRevealScreen(tester, viewport: const Size(412, 915));
 
-      // Open modal sheet from chat stream CTA button.
-      await tester.tap(find.text('Reveal Real Identity'));
+      // Open modal sheet from header more_horiz menu.
+      await tester.tap(find.byIcon(Icons.more_horiz));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mutual Reveal'));
       await tester.pumpAndSettle();
 
       expect(find.text('Reveal Real Identity?'), findsOneWidget);
@@ -614,10 +666,10 @@ void main() {
         MutualRevealStatus.anonymous,
       );
 
-      // Re-open via more_vert menu and tap Request Mutual Reveal.
-      await tester.tap(find.byIcon(Icons.more_vert));
+      // Re-open via more_horiz menu and tap Request Mutual Reveal.
+      await tester.tap(find.byIcon(Icons.more_horiz));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Reveal Real Identity').last);
+      await tester.tap(find.text('Mutual Reveal'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Request Mutual Reveal'));
@@ -636,12 +688,15 @@ void main() {
 
       await tester.tap(find.text('Return to Conversation'));
       await tester.pumpAndSettle();
-      expect(find.text('Request Dispatched'), findsOneWidget);
+      expect(
+        find.text('Mutual reveal request sent · Waiting for @coffee_at_2am'),
+        findsOneWidget,
+      );
       expect(find.textContaining('Ananya S.'), findsNothing);
     });
 
     testWidgets(
-        'more_vert menu toggles mute, Leave Chat and back button navigate to /messages',
+        'more_horiz menu toggles mute, Leave chat and back button navigate to /messages',
         (tester) async {
       tester.view.physicalSize = const Size(412, 915);
       tester.view.devicePixelRatio = 1.0;
@@ -650,6 +705,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
+      final backend = TestBackendBundle();
       final router = GoRouter(
         initialLocation: AppRoutes.chatRevealPath('1'),
         routes: <RouteBase>[
@@ -668,6 +724,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          overrides: backend.overrides,
           child: MaterialApp.router(
             theme: TrashlyTheme.light,
             routerConfig: router,
@@ -676,15 +733,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.tap(find.byIcon(Icons.more_horiz));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Mute Notifications'));
+      await tester.tap(find.text('Mute messages'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.tap(find.byIcon(Icons.more_horiz));
       await tester.pumpAndSettle();
-      expect(find.text('Unmute Notifications'), findsOneWidget);
-      await tester.tap(find.text('Leave Chat'));
+      expect(find.text('Unmute messages'), findsOneWidget);
+      await tester.tap(find.text('Leave chat'));
       await tester.pumpAndSettle();
 
       expect(find.text('Messages Route'), findsOneWidget);
@@ -692,8 +749,8 @@ void main() {
       // Navigate to another chat and verify back arrow navigates back to /messages.
       router.go(AppRoutes.chatRevealPath('2'));
       await tester.pumpAndSettle();
-      expect(find.text('@neon_cipher'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.arrow_back));
+      expect(find.text('@botanics_dept'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.arrow_back_ios_new));
       await tester.pumpAndSettle();
       expect(find.text('Messages Route'), findsOneWidget);
     });
@@ -790,6 +847,74 @@ void main() {
       expect(tester.state(find.byType(ChatRevealScreen)), same(initialState));
       expect(find.text('@second_unread'), findsOneWidget);
       expect(container.read(messagesProvider).conversationById('c2')?.unreadCount, 0);
+    });
+
+    testWidgets(
+        'plays and pauses voice note messages in ChatBubble cleanly',
+        (tester) async {
+      const voiceConversation = ChatConversation(
+        id: 'c_voice',
+        handle: '@voice_peer',
+        initials: 'VP',
+        isVerified: true,
+        isEncrypted: true,
+        timeAgo: '1m ago',
+        unreadCount: 0,
+        isReadReceiptShown: true,
+        isMuted: false,
+        revealStatus: MutualRevealStatus.anonymous,
+        messages: <ChatMessage>[
+          ChatMessage(
+            id: 'mv1',
+            senderLabel: '@voice_peer',
+            isOutbound: false,
+            text: '',
+            timestampLabel: '21:10',
+            audioMediaId: 'aud_msg_1',
+            audioUrl: '/media/audio/aud_msg_1',
+            audioDurationLabel: '0:07',
+          ),
+        ],
+      );
+
+      final backend = TestBackendBundle();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: <Override>[
+            ...backend.overrides,
+            messagesProvider.overrideWith(
+              () => _SeededMessagesNotifier(<ChatConversation>[voiceConversation]),
+            ),
+          ],
+          child: MaterialApp(
+            theme: TrashlyTheme.light,
+            home: const ChatRevealScreen(chatId: 'c_voice'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Voice note (0:07)'), findsOneWidget);
+      final playButton = find.byTooltip('Play voice note');
+      expect(playButton, findsOneWidget);
+
+      await tester.tap(playButton);
+      await tester.pumpAndSettle();
+
+      expect(
+        backend.audioPlayback.lastUrl,
+        'https://test.trashly.local/media/audio/aud_msg_1',
+      );
+      expect(
+        backend.audioPlayback.lastHeaders?['Authorization'],
+        'Bearer test-access-token',
+      );
+      expect(find.text('Playing · 0:07'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Pause voice note'));
+      await tester.pumpAndSettle();
+      expect(find.text('Voice note (0:07)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

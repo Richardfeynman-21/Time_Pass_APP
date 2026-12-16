@@ -25,6 +25,9 @@ class WhisperRecorderCard extends StatelessWidget {
     required this.onSelectMask,
     required this.onToggleRecording,
     required this.onResetRecording,
+    this.onTogglePreview,
+    this.isPreviewPlaying = false,
+    this.previewProgress = 0.0,
     this.waveformBars = const <double>[],
     this.errorMessage,
     this.onClose,
@@ -36,6 +39,9 @@ class WhisperRecorderCard extends StatelessWidget {
   final ValueChanged<VoiceModulationMask> onSelectMask;
   final VoidCallback onToggleRecording;
   final VoidCallback onResetRecording;
+  final VoidCallback? onTogglePreview;
+  final bool isPreviewPlaying;
+  final double previewProgress;
   final List<double> waveformBars;
   final String? errorMessage;
   final VoidCallback? onClose;
@@ -328,6 +334,22 @@ class WhisperRecorderCard extends StatelessWidget {
                         ),
                         child: Row(
                           children: <Widget>[
+                            if (onTogglePreview != null) ...<Widget>[
+                              TrashlyIconButton(
+                                icon: isPreviewPlaying
+                                    ? Icons.pause
+                                    : Icons.play_arrow,
+                                semanticLabel: isPreviewPlaying
+                                    ? 'Pause recorded whisper'
+                                    : 'Play recorded whisper',
+                                visualSize: 36,
+                                iconSize: 20,
+                                backgroundColor: colors.primaryAction,
+                                iconColor: colors.onPrimaryAction,
+                                onPressed: onTogglePreview,
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                            ],
                             TrashlyBadge(
                               label: selectedMask.label,
                               tone: TrashlyBadgeTone.purple,
@@ -338,7 +360,8 @@ class WhisperRecorderCard extends StatelessWidget {
                                 bars: waveformBars.isNotEmpty
                                     ? waveformBars
                                     : const <double>[0.35, 0.55, 0.45, 0.7],
-                                progress: 1.0,
+                                progress:
+                                    isPreviewPlaying ? previewProgress : 1.0,
                                 isPlaying: true,
                               ),
                             ),

@@ -139,6 +139,32 @@ class ConnectProfile {
   }
 }
 
+/// Incoming Connect request from another student who liked the current user.
+@immutable
+class ConnectRequestItem {
+  const ConnectRequestItem({
+    required this.id,
+    required this.profile,
+    this.requestedAtLabel = 'Just now',
+  });
+
+  final String id;
+  final ConnectProfile profile;
+  final String requestedAtLabel;
+
+  factory ConnectRequestItem.fromJson(Map<String, dynamic> json) {
+    final profileJson = json['profile'] as Map<String, dynamic>? ?? json;
+    return ConnectRequestItem(
+      id: (json['id'] ?? json['request_id'] ?? profileJson['id'])?.toString() ??
+          '',
+      profile: ConnectProfile.fromJson(profileJson),
+      requestedAtLabel: json['requested_at_label'] as String? ??
+          json['time_ago'] as String? ??
+          'Just now',
+    );
+  }
+}
+
 /// Result returned when liking the active profile in the deck.
 @immutable
 class ConnectLikeResult {
@@ -159,29 +185,31 @@ class ConnectState {
   const ConnectState({
     this.selectedFilter = ConnectAudienceFilter.verifiedStudents,
     this.profiles = const <ConnectProfile>[],
+    this.requests = const <ConnectRequestItem>[],
     this.passedIds = const <String>{},
     this.likedIds = const <String>{},
-    this.wavedIds = const <String>{},
     this.hiddenIds = const <String>{},
     this.reportedIds = const <String>{},
     this.lastMatchedHandle,
     this.matchesTonight = 0,
     this.activeUsersNow = 0,
     this.isLoading = false,
+    this.isRequestsLoading = false,
     this.errorMessage,
   });
 
   final ConnectAudienceFilter selectedFilter;
   final List<ConnectProfile> profiles;
+  final List<ConnectRequestItem> requests;
   final Set<String> passedIds;
   final Set<String> likedIds;
-  final Set<String> wavedIds;
   final Set<String> hiddenIds;
   final Set<String> reportedIds;
   final String? lastMatchedHandle;
   final int matchesTonight;
   final int activeUsersNow;
   final bool isLoading;
+  final bool isRequestsLoading;
   final String? errorMessage;
 
   /// Profiles remaining for the active [selectedFilter], excluding acted cards.
@@ -212,15 +240,15 @@ class ConnectState {
   /// Number of unacted profiles left in [visibleDeck].
   int get remainingCount => visibleDeck.length;
 
-  /// Whether the user has already sent a wave nudge to [profileId].
-  bool hasWavedAt(String profileId) => wavedIds.contains(profileId);
+  /// Number of pending incoming Connect requests.
+  int get requestsCount => requests.length;
 
   ConnectState copyWith({
     ConnectAudienceFilter? selectedFilter,
     List<ConnectProfile>? profiles,
+    List<ConnectRequestItem>? requests,
     Set<String>? passedIds,
     Set<String>? likedIds,
-    Set<String>? wavedIds,
     Set<String>? hiddenIds,
     Set<String>? reportedIds,
     String? lastMatchedHandle,
@@ -228,15 +256,16 @@ class ConnectState {
     int? matchesTonight,
     int? activeUsersNow,
     bool? isLoading,
+    bool? isRequestsLoading,
     String? errorMessage,
     bool clearErrorMessage = false,
   }) {
     return ConnectState(
       selectedFilter: selectedFilter ?? this.selectedFilter,
       profiles: profiles ?? this.profiles,
+      requests: requests ?? this.requests,
       passedIds: passedIds ?? this.passedIds,
       likedIds: likedIds ?? this.likedIds,
-      wavedIds: wavedIds ?? this.wavedIds,
       hiddenIds: hiddenIds ?? this.hiddenIds,
       reportedIds: reportedIds ?? this.reportedIds,
       lastMatchedHandle: clearLastMatchedHandle
@@ -245,6 +274,7 @@ class ConnectState {
       matchesTonight: matchesTonight ?? this.matchesTonight,
       activeUsersNow: activeUsersNow ?? this.activeUsersNow,
       isLoading: isLoading ?? this.isLoading,
+      isRequestsLoading: isRequestsLoading ?? this.isRequestsLoading,
       errorMessage:
           clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
     );

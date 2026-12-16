@@ -238,7 +238,7 @@ void main() {
           expect(
             await _scrollUntilFound(
               tester,
-              find.textContaining('@late_lab_rat'),
+              find.textContaining('@campus_runner'),
             ),
             isTrue,
           );
@@ -489,7 +489,7 @@ void main() {
           expect(
             await _scrollUntilFound(
               tester,
-              find.textContaining('@late_lab_rat'),
+              find.textContaining('@campus_runner'),
             ),
             isTrue,
           );
@@ -500,13 +500,13 @@ void main() {
           );
           final silentBeforeDy =
               tester.getTopLeft(find.textContaining('@silent_circuit').first).dy;
-          final lateBeforeDy =
-              tester.getTopLeft(find.textContaining('@late_lab_rat').first).dy;
+          final runnerBeforeDy =
+              tester.getTopLeft(find.textContaining('@campus_runner').first).dy;
           expect(
             silentBeforeDy,
-            lessThan(lateBeforeDy),
+            lessThan(runnerBeforeDy),
             reason:
-                'Under default Best sort, @silent_circuit must appear above @late_lab_rat.',
+                'Under default Best sort, @silent_circuit must appear above @campus_runner.',
           );
 
           if (sortFinder.evaluate().isEmpty) {
@@ -544,17 +544,17 @@ void main() {
             ),
             isTrue,
           );
-          expect(find.textContaining('@late_lab_rat'), findsWidgets);
+          expect(find.textContaining('@campus_runner'), findsWidgets);
 
-          final lateAfterDy =
-              tester.getTopLeft(find.textContaining('@late_lab_rat').first).dy;
+          final runnerAfterDy =
+              tester.getTopLeft(find.textContaining('@campus_runner').first).dy;
           final silentAfterDy =
               tester.getTopLeft(find.textContaining('@silent_circuit').first).dy;
           expect(
-            lateAfterDy,
+            runnerAfterDy,
             lessThan(silentAfterDy),
             reason:
-                'Switching sort to Newest must reorder @late_lab_rat above @silent_circuit.',
+                'Switching sort to Newest must reorder @campus_runner above @silent_circuit.',
           );
           expectNoLegacyBrandOrAiSlop(tester);
         });

@@ -6,16 +6,17 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/router/app_routes.dart';
+import '../../../../core/session/session_provider.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_button.dart';
-import '../../../../core/widgets/trashly_card.dart';
 import '../../../../core/widgets/trashly_chrome_visibility.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../../../core/widgets/trashly_logo.dart';
 import '../../../../core/widgets/trashly_shell_scaffold.dart';
+import '../../../../core/widgets/trashly_skeleton.dart';
+import '../../../feed/presentation/providers/feed_provider.dart';
 import '../../domain/models/thread_models.dart';
 import '../providers/thread_provider.dart';
 import '../widgets/thread_comment_tile.dart';
@@ -24,8 +25,7 @@ import '../widgets/thread_options_sheet.dart';
 import '../widgets/thread_responses_header.dart';
 import '../widgets/thread_sticky_reply_bar.dart';
 
-/// Thread Detail & Nested Comments screen (`/thread/:id`) replicating
-/// Stitch `02` (Light) & `43` (Dark).
+/// X-style Thread Detail & Connected Replies screen (`/thread/:id`).
 class ThreadDetailScreen extends ConsumerStatefulWidget {
   const ThreadDetailScreen({
     super.key,
@@ -41,13 +41,16 @@ class ThreadDetailScreen extends ConsumerStatefulWidget {
 class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
   final TextEditingController _replyController = TextEditingController();
   final FocusNode _replyFocusNode = FocusNode();
+  bool _isSendingReply = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(ref.read(threadDirectoryProvider.notifier).loadThread(widget.threadId));
+      unawaited(
+        ref.read(threadDirectoryProvider.notifier).loadThread(widget.threadId),
+      );
     });
   }
 
@@ -58,7 +61,9 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         unawaited(
-          ref.read(threadDirectoryProvider.notifier).loadThread(widget.threadId),
+          ref
+              .read(threadDirectoryProvider.notifier)
+              .loadThread(widget.threadId),
         );
       });
     }
@@ -100,17 +105,26 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
   }
 
   Future<void> _handleSendReply() async {
-    final err = await ref
-        .read(threadDirectoryProvider.notifier)
-        .submitReply(widget.threadId, _replyController.text);
-    if (!mounted) return;
-    if (err != null) {
-      _showFeedback(err);
-      return;
+    if (_isSendingReply) return;
+    final body = _replyController.text;
+    setState(() => _isSendingReply = true);
+    try {
+      final err = await ref
+          .read(threadDirectoryProvider.notifier)
+          .submitReply(widget.threadId, body);
+      if (!mounted) return;
+      if (err != null) {
+        _showFeedback(err);
+        return;
+      }
+      _replyController.clear();
+      _replyFocusNode.unfocus();
+      _showFeedback('Reply posted');
+    } finally {
+      if (mounted) {
+        setState(() => _isSendingReply = false);
+      }
     }
-    _replyController.clear();
-    _replyFocusNode.unfocus();
-    _showFeedback('Reply posted');
   }
 
   void _openOptionsSheet(ThreadDetail thread) {
@@ -118,6 +132,7 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
     unawaited(
       showModalBottomSheet<void>(
         context: context,
+        useRootNavigator: true,
         isScrollControlled: true,
         useSafeArea: true,
         builder: (_) => ThreadOptionsSheet(
@@ -167,6 +182,13 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
     final loadError = state.errorFor(widget.threadId);
     final comments = state.sortedCommentsFor(widget.threadId);
 
+    final activeWhisperPostId = ref.watch(
+      feedProvider.select((s) => s.activeWhisperPostId),
+    );
+    final activeWhisperProgress = ref.watch(
+      feedProvider.select((s) => s.activeWhisperProgress),
+    );
+
     if (thread == null) {
       return Scaffold(
         resizeToAvoidBottomInset: true,
@@ -174,51 +196,17 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
         body: SafeArea(
           child: Column(
             children: <Widget>[
-              Container(
-                height: 56,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.screenMargin,
-                ),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      color: colors.border.withValues(alpha: 0.7),
-                      width: 1,
-                    ),
-                  ),
-                ),
-                child: Row(
-                  children: <Widget>[
-                    TrashlyIconButton(
-                      icon: Icons.arrow_back_ios_new,
-                      semanticLabel: 'Back',
-                      iconSize: 20,
-                      visualSize: 40,
-                      iconColor: colors.inkPrimary,
-                      onPressed: _handleBack,
-                    ),
-                    Expanded(
-                      child: Center(
-                        child: Text(
-                          'Thread View',
-                          style: textTheme.titleMedium?.copyWith(
-                            color: colors.inkPrimary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const StitchProfileHeaderButton(),
-                  ],
-                ),
+              _ThreadHeaderBar(
+                onBack: _handleBack,
+                showLogo: false,
               ),
               Expanded(
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.xl),
-                    child: isLoading
-                        ? const CircularProgressIndicator()
-                        : Column(
+                child: isLoading
+                    ? const TrashlyThreadSkeleton()
+                    : Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.xl),
+                          child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
                               Text(
@@ -241,8 +229,8 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
                               ),
                             ],
                           ),
-                  ),
-                ),
+                        ),
+                      ),
               ),
             ],
           ),
@@ -256,50 +244,62 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
       body: TrashlyAutoHideChromeHost(
         child: Column(
           children: <Widget>[
-            // Stitch Header (auto-hides smoothly on vertical scroll)
+            // X-Style Compact Sticky Header (auto-hides smoothly on scroll)
             Container(
-              color: colors.canvas.withValues(alpha: 0.92),
+              color: colors.canvas.withValues(alpha: 0.94),
               child: SafeArea(
                 bottom: false,
                 child: TrashlyAutoHideHeader(
-                  child: Container(
-                    height: 56,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.screenMargin,
-                    ),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(
-                          color: colors.border.withValues(alpha: 0.7),
-                          width: 1,
-                        ),
-                      ),
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        TrashlyIconButton(
-                          icon: Icons.arrow_back_ios_new,
-                          semanticLabel: 'Back',
-                          iconSize: 20,
-                          visualSize: 40,
-                          iconColor: colors.inkPrimary,
-                          onPressed: _handleBack,
-                        ),
-                        Expanded(
-                          child: Center(
+                  child: _ThreadHeaderBar(
+                    onBack: _handleBack,
+                    showLogo: true,
+                  ),
+                ),
+              ),
+            ),
+
+            // Scrollable Focal Post & Connected Replies
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: CustomScrollView(
+                    slivers: <Widget>[
+                      if (thread.isHidden)
+                        SliverToBoxAdapter(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: colors.surfaceRecessed,
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: colors.divider,
+                                  width: 1,
+                                ),
+                              ),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.md,
+                              vertical: AppSpacing.xs,
+                            ),
                             child: Row(
-                              mainAxisSize: MainAxisSize.min,
                               children: <Widget>[
-                                const TrashlyLogoMark(size: 24),
-                                const SizedBox(width: AppSpacing.xs),
-                                Flexible(
+                                Expanded(
                                   child: Text(
-                                    'Thread View',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: textTheme.titleMedium?.copyWith(
-                                      color: colors.inkPrimary,
-                                      fontWeight: FontWeight.w600,
+                                    'Thread hidden from your feed.',
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: colors.inkMuted,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
+                                TrashlyButton(
+                                  label: 'Unhide',
+                                  variant: TrashlyButtonVariant.ghost,
+                                  size: TrashlyButtonSize.compact,
+                                  onPressed: () => unawaited(
+                                    notifier.hideThread(
+                                      thread.id,
+                                      hidden: false,
                                     ),
                                   ),
                                 ),
@@ -307,69 +307,60 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
                             ),
                           ),
                         ),
-                        const StitchProfileHeaderButton(),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
 
-          // Scrollable Thread & Comments
-          Expanded(
-            child: CustomScrollView(
-              slivers: <Widget>[
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.screenMargin,
-                    AppSpacing.md,
-                    AppSpacing.screenMargin,
-                    AppSpacing.sm,
-                  ),
-                  sliver: SliverToBoxAdapter(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 720),
+                      SliverToBoxAdapter(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: <Widget>[
-                            if (thread.isHidden)
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  bottom: AppSpacing.md,
-                                ),
-                                child: TrashlyCard(
-                                  borderRadius: AppRadius.card,
-                                  backgroundColor: colors.cardSurface,
-                                  padding: const EdgeInsets.all(AppSpacing.md),
-                                  child: Row(
-                                    children: <Widget>[
-                                      Expanded(
-                                        child: Text(
-                                          'Thread hidden from your feed.',
-                                          style: textTheme.bodySmall?.copyWith(
-                                            color: colors.inkMuted,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: AppSpacing.xs),
-                                      TrashlyButton(
-                                        label: 'Unhide',
-                                        variant: TrashlyButtonVariant.ghost,
-                                        size: TrashlyButtonSize.compact,
-                                        onPressed: () => unawaited(
-                                          notifier.hideThread(
-                                            thread.id,
-                                            hidden: false,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                            Builder(
+                              builder: (context) {
+                                final currentUserHandle = ref.watch(
+                                  sessionProvider
+                                      .select((s) => s.formattedHandle),
+                                );
+                                final currentUserEmoji = ref.watch(
+                                  sessionProvider
+                                      .select((s) => s.user.avatarEmoji),
+                                );
+                                final explicit =
+                                    thread.authorAvatarEmoji?.trim();
+                                final resolvedEmoji = thread.authorHandle ==
+                                        '@anonymous'
+                                    ? null
+                                    : ((explicit != null && explicit.isNotEmpty)
+                                        ? explicit
+                                        : (currentUserHandle.isNotEmpty &&
+                                                thread.authorHandle
+                                                        .toLowerCase() ==
+                                                    currentUserHandle
+                                                        .toLowerCase() &&
+                                                currentUserEmoji
+                                                    .trim()
+                                                    .isNotEmpty
+                                            ? currentUserEmoji
+                                            : null));
+                                return ThreadOpCard(
+                                  thread: thread,
+                                  authorAvatarEmojiOverride: resolvedEmoji,
+                                  isAudioPlaying:
+                                      activeWhisperPostId == thread.id,
+                              audioProgress: activeWhisperPostId == thread.id
+                                  ? activeWhisperProgress
+                                  : 0.0,
+                              onToggleAudioPlay: () => unawaited(() async {
+                                final err = await notifier
+                                    .toggleWhisperPlayback(thread.id);
+                                if (err != null && context.mounted) {
+                                  showStitchToast(
+                                    context,
+                                    err,
+                                    icon: Icons.error_outline,
+                                  );
+                                }
+                              }()),
+                              onVotePoll: (optionId) => unawaited(
+                                notifier.votePoll(thread.id, optionId),
                               ),
-                            ThreadOpCard(
-                              thread: thread,
                               onUpvote: () => unawaited(
                                 notifier.toggleThreadVote(
                                   thread.id,
@@ -387,8 +378,9 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
                                 notifier.toggleBookmark(thread.id),
                               ),
                               onMoreOptions: () => _openOptionsSheet(thread),
+                                );
+                              },
                             ),
-                            const SizedBox(height: AppSpacing.md),
                             ThreadResponsesHeader(
                               totalResponses: thread.totalResponses,
                               sortOrder: state.sortOrder,
@@ -400,80 +392,145 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
                           ],
                         ),
                       ),
-                    ),
+
+                      if (comments.isEmpty)
+                        SliverPadding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.md,
+                            vertical: AppSpacing.xl,
+                          ),
+                          sliver: SliverToBoxAdapter(
+                            child: Center(
+                              child: Text(
+                                'No responses yet. Start the conversation below.',
+                                textAlign: TextAlign.center,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: colors.inkMuted,
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        SliverPadding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+                          sliver: SliverList.separated(
+                            itemCount: comments.length,
+                            separatorBuilder: (_, _) => Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: colors.divider,
+                            ),
+                            itemBuilder: (context, index) {
+                              final comment = comments[index];
+                              return ThreadCommentTile(
+                                key: ValueKey<String>(comment.id),
+                                comment: comment,
+                                onUpvoteComment: (commentId) => unawaited(
+                                  notifier.toggleCommentUpvote(
+                                    thread.id,
+                                    commentId,
+                                  ),
+                                ),
+                                onReplyToComment: (commentId, handle) {
+                                  notifier.setReplyingTo(
+                                    handle: handle,
+                                    commentId: commentId,
+                                  );
+                                  _replyFocusNode.requestFocus();
+                                },
+                              );
+                            },
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                if (comments.isEmpty)
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.screenMargin,
-                      vertical: AppSpacing.xl,
-                    ),
-                    sliver: SliverToBoxAdapter(
-                      child: Center(
-                        child: Text(
-                          'No responses yet. Start the conversation below.',
-                          textAlign: TextAlign.center,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: colors.inkMuted,
-                          ),
+              ),
+            ),
+
+            // Flush X-style Sticky Reply Bar
+            ThreadStickyReplyBar(
+              controller: _replyController,
+              focusNode: _replyFocusNode,
+              currentUserHandle: state.currentUserHandle,
+              isSending: _isSendingReply,
+              replyingToHandle: state.replyingToHandle,
+              onCancelReplyTarget: notifier.clearReplyingTo,
+              onSend: () => unawaited(_handleSendReply()),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ThreadHeaderBar extends StatelessWidget {
+  const _ThreadHeaderBar({
+    required this.onBack,
+    required this.showLogo,
+  });
+
+  final VoidCallback onBack;
+  final bool showLogo;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.trashlyColors;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: colors.divider,
+            width: 1,
+          ),
+        ),
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: Row(
+            children: <Widget>[
+              TrashlyIconButton(
+                icon: Icons.arrow_back_ios_new,
+                semanticLabel: 'Back',
+                iconSize: 19,
+                visualSize: 40,
+                iconColor: colors.inkPrimary,
+                onPressed: onBack,
+              ),
+              Expanded(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    if (showLogo) ...<Widget>[
+                      const TrashlyLogoMark(size: 28),
+                      const SizedBox(width: AppSpacing.xs),
+                    ],
+                    Flexible(
+                      child: Text(
+                        'Thread View',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.titleMedium?.copyWith(
+                          color: colors.inkPrimary,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
                         ),
                       ),
                     ),
-                  )
-                else
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.screenMargin,
-                      0,
-                      AppSpacing.screenMargin,
-                      AppSpacing.xl,
-                    ),
-                    sliver: SliverList.separated(
-                      itemCount: comments.length,
-                      separatorBuilder: (_, _) =>
-                          const SizedBox(height: AppSpacing.sm),
-                      itemBuilder: (context, index) {
-                        final comment = comments[index];
-                        return Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 720),
-                            child: ThreadCommentTile(
-                              key: ValueKey<String>(comment.id),
-                              comment: comment,
-                              onUpvoteComment: (commentId) => unawaited(
-                                notifier.toggleCommentUpvote(
-                                  thread.id,
-                                  commentId,
-                                ),
-                              ),
-                              onReplyToComment: (commentId, handle) {
-                                notifier.setReplyingTo(
-                                  handle: handle,
-                                  commentId: commentId,
-                                );
-                                _replyFocusNode.requestFocus();
-                              },
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-              ],
-            ),
+                  ],
+                ),
+              ),
+              const StitchProfileHeaderButton(),
+            ],
           ),
-
-          // Sticky Floating Capsule Reply Dock
-          ThreadStickyReplyBar(
-            controller: _replyController,
-            focusNode: _replyFocusNode,
-            currentUserHandle: state.currentUserHandle,
-            replyingToHandle: state.replyingToHandle,
-            onCancelReplyTarget: notifier.clearReplyingTo,
-            onSend: () => unawaited(_handleSendReply()),
-          ),
-        ],
         ),
       ),
     );

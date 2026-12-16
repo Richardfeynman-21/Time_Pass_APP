@@ -9,14 +9,18 @@ import '../../features/confessions/presentation/screens/guess_who_screen.dart';
 import '../../features/confessions/presentation/screens/guesses_screen.dart';
 import '../../features/confessions/presentation/screens/new_confession_screen.dart';
 import '../../features/connect/presentation/screens/campus_connect_screen.dart';
+import '../../features/connect/presentation/screens/connect_requests_screen.dart';
 import '../../features/feed/presentation/screens/campus_feed_screen.dart';
 import '../../features/feed/presentation/screens/feed_search_screen.dart';
 import '../../features/feed/presentation/screens/new_post_screen.dart';
 import '../../features/messages/presentation/screens/chat_reveal_screen.dart';
 import '../../features/messages/presentation/screens/messages_screen.dart';
+import '../../features/profile/domain/models/my_activity_models.dart';
 import '../../features/profile/presentation/screens/about_me_screen.dart';
 import '../../features/profile/presentation/screens/account_security_screen.dart';
 import '../../features/profile/presentation/screens/change_deck_screen.dart';
+import '../../features/profile/presentation/screens/help_feedback_screen.dart';
+import '../../features/profile/presentation/screens/my_activity_screen.dart';
 import '../../features/profile/presentation/screens/privacy_anonymity_screen.dart';
 import '../../features/profile/presentation/screens/profile_settings_screen.dart';
 import '../../features/thread/presentation/screens/thread_detail_screen.dart';
@@ -215,6 +219,13 @@ GoRouter createAppRouter({
         ),
       ),
       GoRoute(
+        path: AppRoutes.connectRequests,
+        pageBuilder: (context, state) => _buildTransitionPage(
+          state: state,
+          child: const ConnectRequestsScreen(),
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.chatReveal,
         pageBuilder: (context, state) {
           final id = state.pathParameters['id'] ?? '1';
@@ -257,6 +268,24 @@ GoRouter createAppRouter({
         pageBuilder: (context, state) => _buildTransitionPage(
           state: state,
           child: const AboutMeScreen(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.profileHelp,
+        pageBuilder: (context, state) => _buildTransitionPage(
+          state: state,
+          child: const HelpFeedbackScreen(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.profileActivity,
+        pageBuilder: (context, state) => _buildTransitionPage(
+          state: state,
+          child: MyActivityScreen(
+            initialFilter: ActivityFilter.fromQuery(
+              state.uri.queryParameters['filter'],
+            ),
+          ),
         ),
       ),
       StatefulShellRoute.indexedStack(
@@ -402,7 +431,7 @@ class TrashlyPlaceholderScreen extends StatelessWidget {
                 const Expanded(
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: TrashlyBrandWordmark(markSize: 30, fontSize: 20),
+                    child: TrashlyBrandWordmark(markSize: 34, fontSize: 20),
                   ),
                 ),
                 const TrashlyThemeToggleButton(),

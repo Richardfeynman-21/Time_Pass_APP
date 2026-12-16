@@ -257,15 +257,17 @@ class HandlePickerSection extends StatelessWidget {
                         children: <Widget>[
                           Icon(badgeIcon, size: 15, color: badgeFg),
                           const SizedBox(width: 4),
-                          Text(
-                            badgeLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.2,
-                              color: badgeFg,
+                          Flexible(
+                            child: Text(
+                              badgeLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.2,
+                                color: badgeFg,
+                              ),
                             ),
                           ),
                         ],

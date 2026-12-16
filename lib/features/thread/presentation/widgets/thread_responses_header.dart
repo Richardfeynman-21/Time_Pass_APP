@@ -7,8 +7,7 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/trashly_badge.dart';
 import '../../domain/models/thread_models.dart';
 
-/// Header above the thread comment stream displaying response count and
-/// >= 48x48dp comment sort selector.
+/// Compact X-style responses bar displaying total replies and sort menu.
 class ThreadResponsesHeader extends StatelessWidget {
   const ThreadResponsesHeader({
     super.key,
@@ -27,13 +26,25 @@ class ThreadResponsesHeader extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textTheme = Theme.of(context).textTheme;
 
-    return SizedBox(
+    return Container(
       width: double.infinity,
+      decoration: BoxDecoration(
+        color: colors.canvas,
+        border: Border(
+          bottom: BorderSide(color: colors.divider, width: 1),
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        2,
+        AppSpacing.sm,
+        2,
+      ),
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: AppSpacing.xs,
-        runSpacing: AppSpacing.xs,
+        runSpacing: 2,
         children: <Widget>[
           Row(
             mainAxisSize: MainAxisSize.min,
@@ -41,10 +52,11 @@ class ThreadResponsesHeader extends StatelessWidget {
               Text(
                 'Responses',
                 style: textTheme.labelLarge?.copyWith(
-                  color: colors.inkSecondary,
+                  color: colors.inkPrimary,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(width: AppSpacing.xs),
+              const SizedBox(width: 6),
               TrashlyBadge(
                 label: '$totalResponses',
                 tone: TrashlyBadgeTone.neutral,
@@ -99,37 +111,34 @@ class ThreadResponsesHeader extends StatelessWidget {
               child: Center(
                 widthFactor: 1.0,
                 heightFactor: 1.0,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colors.surfacePill,
-                    borderRadius: AppRadius.fullAll,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.xs,
+                    vertical: AppSpacing.xxs,
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.sm,
-                      vertical: AppSpacing.xs,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Text(
-                          'Sort: ${sortOrder.label}',
-                          style: AppTypography.tabular(
-                            textTheme.labelMedium ??
-                                const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                          ).copyWith(color: colors.inkPrimary),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        'Sort: ${sortOrder.label}',
+                        style: AppTypography.tabular(
+                          textTheme.labelMedium ??
+                              const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ).copyWith(
+                          color: colors.inkSecondary,
+                          fontWeight: FontWeight.w600,
                         ),
-                        const SizedBox(width: AppSpacing.xxs),
-                        Icon(
-                          Icons.expand_more,
-                          size: 16,
-                          color: colors.inkMuted,
-                        ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        Icons.expand_more,
+                        size: 16,
+                        color: colors.inkMuted,
+                      ),
+                    ],
                   ),
                 ),
               ),

@@ -1,4 +1,5 @@
 import 'dart:async' show unawaited;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +19,7 @@ import '../../../../core/widgets/trashly_chrome_visibility.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../../../core/widgets/trashly_logo.dart';
 import '../../../../core/widgets/trashly_shell_scaffold.dart';
+import '../../../../core/widgets/trashly_skeleton.dart';
 import '../../../confessions/presentation/providers/confession_provider.dart';
 import '../../../confessions/presentation/screens/guesses_screen.dart';
 import '../../domain/models/feed_models.dart';
@@ -159,6 +161,7 @@ class _CampusFeedScreenState extends ConsumerState<CampusFeedScreen> {
     ];
     final selected = await showModalBottomSheet<String>(
       context: context,
+      useRootNavigator: true,
       useSafeArea: true,
       builder: (sheetContext) {
         return SafeArea(
@@ -210,6 +213,7 @@ class _CampusFeedScreenState extends ConsumerState<CampusFeedScreen> {
     unawaited(
       showModalBottomSheet<void>(
         context: context,
+        useRootNavigator: true,
         useSafeArea: true,
         builder: (sheetContext) {
           return SafeArea(
@@ -304,67 +308,287 @@ class _CampusFeedScreenState extends ConsumerState<CampusFeedScreen> {
     final userInitials = ref.watch(
       sessionProvider.select((s) => s.avatarInitials),
     );
+    final currentUserHandle = ref.watch(
+      sessionProvider.select((s) => s.formattedHandle),
+    );
+    final currentUserEmoji = ref.watch(
+      sessionProvider.select((s) => s.user.avatarEmoji),
+    );
 
+    final topInset = MediaQuery.paddingOf(context).top;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final hasFloatingNav =
         widget.embeddedInShell && MediaQuery.sizeOf(context).width < 600.0;
-    final isChromeVisible = TrashlyChromeVisibilityScope.isVisibleOf(context);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final bottomListPadding =
         (hasFloatingNav ? 172.0 : 96.0) + bottomInset;
-    final fabBottom =
-        (hasFloatingNav && isChromeVisible ? 94.0 : AppSpacing.lg) +
-            bottomInset;
-    final fabBg = isDark ? AppColors.darkRose : AppColors.lightInkPrimary;
+    final fabBg = isDark ? AppColors.darkPrimaryAccent : AppColors.lightBrandRed;
+    const double logoBarHeight = 52.0;
+    const double filterBarHeight = AppSpacing.minTouchTarget + 1.0;
 
-    final Widget feedBody = Column(
+    Widget buildFeedBody(double pinnedMinHeight, {required bool isHeaderVisible}) =>
+        Stack(
       children: <Widget>[
-        // Stitch Top Header (auto-hides smoothly on vertical scroll)
-        Container(
-          color: colors.canvas.withValues(alpha: 0.92),
-          child: SafeArea(
-            bottom: false,
-            child: TrashlyAutoHideHeader(
-              child: Container(
-                height: 56,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.screenMargin,
-                ),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      color: colors.border.withValues(alpha: 0.7),
-                      width: 1,
+        Positioned.fill(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: RefreshIndicator(
+                edgeOffset: topInset + logoBarHeight + filterBarHeight,
+                onRefresh: () =>
+                    ref.read(feedProvider.notifier).loadFeed(refresh: true),
+                child: CustomScrollView(
+                  controller: _scrollController,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: <Widget>[
+                    // Pinned layout/scroll-reveal reservation synced with frosted auto-hide header.
+                    SliverPersistentHeader(
+                      pinned: true,
+                      delegate: _PinnedObstructionHeaderDelegate(
+                        minHeight: pinnedMinHeight,
+                        maxHeight: topInset + logoBarHeight + filterBarHeight,
+                      ),
                     ),
-                  ),
-                ),
-                child: Row(
-                  children: <Widget>[
-                    const TrashlyLogoMark(size: 30),
-                    const SizedBox(width: AppSpacing.xs),
-                    Expanded(
-                      child: Text(
-                        'Campus Feed',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.titleMedium?.copyWith(
-                          color: colors.inkPrimary,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: -0.2,
+
+                    // Slim X-style Inline Compose Entry Row
+                    SliverToBoxAdapter(
+                      child: _ComposeEntryRow(
+                        initials: userInitials,
+                        emoji: currentUserEmoji,
+                        onTapCompose: () => _openNewPost(context),
+                        onTapPhotos: () =>
+                            _openNewPost(context, initialWithPhotos: true),
+                        onTapPoll: () =>
+                            _openNewPost(context, initialWithPoll: true),
+                        onTapAudio: () =>
+                            _openNewPost(context, initialWithAudio: true),
+                      ),
+                    ),
+
+                    // Slim Live Campus Pulse / Trending Strip
+                    SliverToBoxAdapter(
+                      child: FeedTrendingBanner(
+                        headline: feedState.trendingHeadline,
+                        onTap: () => _openSearch(context),
+                      ),
+                    ),
+
+                    // Posts Stream
+                    if ((!feedState.hasInitialized || feedState.isLoading) &&
+                        posts.isEmpty &&
+                        feedState.errorMessage == null)
+                      const SliverToBoxAdapter(
+                        child: TrashlyFeedSkeleton(
+                          padding: EdgeInsets.all(AppSpacing.md),
+                        ),
+                      )
+                    else if (feedState.errorMessage != null && posts.isEmpty)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          child: TrashlyCard(
+                            backgroundColor: colors.cardSurface,
+                            child: Column(
+                              children: <Widget>[
+                                Icon(
+                                  Icons.cloud_off_outlined,
+                                  size: 28,
+                                  color: colors.inkMuted,
+                                ),
+                                const SizedBox(height: AppSpacing.xs),
+                                Text(
+                                  feedState.errorMessage!,
+                                  textAlign: TextAlign.center,
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: colors.inkMuted,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.sm),
+                                TrashlyButton(
+                                  label: 'Retry',
+                                  size: TrashlyButtonSize.compact,
+                                  onPressed: () => unawaited(
+                                    ref
+                                        .read(feedProvider.notifier)
+                                        .loadFeed(refresh: true),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    else if (posts.isEmpty)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.xl),
+                          child: Column(
+                            children: <Widget>[
+                              Icon(
+                                Icons.forum_outlined,
+                                size: 28,
+                                color: colors.inkMuted,
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                'No posts in this category yet',
+                                textAlign: TextAlign.center,
+                                style: textTheme.titleSmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    else
+                      SliverList.separated(
+                        itemCount: posts.length,
+                        separatorBuilder: (_, _) => Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: colors.divider,
+                        ),
+                        itemBuilder: (context, index) {
+                          final post = posts[index];
+                          final notifier = ref.read(feedProvider.notifier);
+                          final resolvedEmoji = post.resolvedAuthorEmoji(
+                            currentUserHandle: currentUserHandle,
+                            currentUserAvatarEmoji: currentUserEmoji,
+                          );
+
+                          return switch (post.kind) {
+                            FeedPostKind.standard => FeedPostCard(
+                                post: post,
+                                authorAvatarEmojiOverride: resolvedEmoji,
+                                onTap: () => _openThread(context, post.id),
+                                onUpvote: () => unawaited(
+                                  notifier.toggleVote(
+                                      post.id, VoteDirection.up),
+                                ),
+                                onDownvote: () => unawaited(
+                                  notifier.toggleVote(
+                                      post.id, VoteDirection.down),
+                                ),
+                                onToggleBookmark: () => unawaited(
+                                  notifier.toggleBookmark(post.id),
+                                ),
+                                onVotePoll: (optionId) => unawaited(
+                                  notifier.votePoll(post.id, optionId),
+                                ),
+                                onShare: () =>
+                                    _showShareFeedback(context, post),
+                                onMoreOptions: () =>
+                                    _showPostOptions(context, ref, post),
+                              ),
+                            FeedPostKind.guessWho => FeedGuessWhoCard(
+                                post: post,
+                                authorAvatarEmojiOverride: resolvedEmoji,
+                                onTap: () => _openConfession(
+                                  context,
+                                  post.targetConfessionId ?? post.id,
+                                ),
+                                onSubmitGuess: () => _openConfessions(
+                                  context,
+                                  ref,
+                                  confessionId:
+                                      post.targetConfessionId ?? post.id,
+                                ),
+                                onUpvote: () => unawaited(
+                                  notifier.toggleVote(
+                                      post.id, VoteDirection.up),
+                                ),
+                                onDownvote: () => unawaited(
+                                  notifier.toggleVote(
+                                      post.id, VoteDirection.down),
+                                ),
+                                onToggleBookmark: () => unawaited(
+                                  notifier.toggleBookmark(post.id),
+                                ),
+                                onShare: () =>
+                                    _showShareFeedback(context, post),
+                                onMoreOptions: () =>
+                                    _showPostOptions(context, ref, post),
+                              ),
+                            FeedPostKind.whisperAudio => FeedWhisperAudioCard(
+                                post: post,
+                                authorAvatarEmojiOverride: resolvedEmoji,
+                                isPlaying:
+                                    feedState.activeWhisperPostId == post.id,
+                                progress:
+                                    feedState.activeWhisperPostId == post.id
+                                        ? feedState.activeWhisperProgress
+                                        : 0.0,
+                                onTap: () => _openThread(context, post.id),
+                                onTogglePlay: () => unawaited(() async {
+                                  final err = await notifier
+                                      .toggleWhisperPlayback(post.id);
+                                  if (err != null && context.mounted) {
+                                    showStitchToast(
+                                      context,
+                                      err,
+                                      icon: Icons.error_outline,
+                                    );
+                                  }
+                                }()),
+                                onUpvote: () => unawaited(
+                                  notifier.toggleVote(
+                                      post.id, VoteDirection.up),
+                                ),
+                                onDownvote: () => unawaited(
+                                  notifier.toggleVote(
+                                      post.id, VoteDirection.down),
+                                ),
+                                onToggleBookmark: () => unawaited(
+                                  notifier.toggleBookmark(post.id),
+                                ),
+                                onShare: () =>
+                                    _showShareFeedback(context, post),
+                                onMoreOptions: () =>
+                                    _showPostOptions(context, ref, post),
+                              ),
+                          };
+                        },
+                      ),
+
+                    SliverToBoxAdapter(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          border: Border(
+                            top: BorderSide(color: colors.divider, width: 1),
+                          ),
+                        ),
+                        padding: EdgeInsets.fromLTRB(
+                          AppSpacing.md,
+                          AppSpacing.lg,
+                          AppSpacing.md,
+                          bottomListPadding,
+                        ),
+                        child: Center(
+                          child: feedState.isLoadingMore
+                              ? const SizedBox.square(
+                                  dimension: 22,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2),
+                                )
+                              : (feedState.hasMore
+                                  ? TrashlyButton(
+                                      label: 'Load more',
+                                      variant: TrashlyButtonVariant.subtle,
+                                      size: TrashlyButtonSize.compact,
+                                      onPressed: () => unawaited(
+                                        ref
+                                            .read(feedProvider.notifier)
+                                            .loadMore(),
+                                      ),
+                                    )
+                                  : Text(
+                                      'Caught up on live chatter',
+                                      style: textTheme.bodySmall?.copyWith(
+                                        color: colors.inkMuted,
+                                      ),
+                                    )),
                         ),
                       ),
                     ),
-                    TrashlyIconButton(
-                      icon: Icons.search,
-                      semanticLabel: 'Search campus feed',
-                      visualSize: 36,
-                      iconSize: 19,
-                      backgroundColor: colors.surfacePill,
-                      iconColor: colors.inkPrimary,
-                      onPressed: () => _openSearch(context),
-                    ),
-                    const SizedBox(width: AppSpacing.xxs),
-                    const StitchProfileHeaderButton(),
                   ],
                 ),
               ),
@@ -372,259 +596,102 @@ class _CampusFeedScreenState extends ConsumerState<CampusFeedScreen> {
           ),
         ),
 
-        // Scrollable Feed Stream
-        Expanded(
-          child: SafeArea(
-            top: false,
-            bottom: false,
-            child: RefreshIndicator(
-              onRefresh: () =>
-                  ref.read(feedProvider.notifier).loadFeed(refresh: true),
-              child: CustomScrollView(
-              controller: _scrollController,
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: <Widget>[
-              // Prominent Compose Entry Bar
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.feedMargin,
-                    AppSpacing.sm,
-                    AppSpacing.feedMargin,
-                    0,
-                  ),
-                  child: _ComposeEntryCard(
-                    initials: userInitials,
-                    onTapCompose: () => _openNewPost(context),
-                    onTapPhotos: () =>
-                        _openNewPost(context, initialWithPhotos: true),
-                    onTapPoll: () =>
-                        _openNewPost(context, initialWithPoll: true),
-                    onTapAudio: () =>
-                        _openNewPost(context, initialWithAudio: true),
-                  ),
-                ),
-              ),
-
-              // Filter Pills Strip
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.sm),
-                  child: FeedFilterStrip(
-                    activeFilter: feedState.activeFilter,
-                    onSelected: (filter) =>
-                        ref.read(feedProvider.notifier).setFilter(filter),
-                  ),
-                ),
-              ),
-
-              // Live Campus Pulse / Trending Strip
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.feedMargin,
-                    AppSpacing.sm,
-                    AppSpacing.feedMargin,
-                    AppSpacing.sm,
-                  ),
-                  child: FeedTrendingBanner(
-                    headline: feedState.trendingHeadline,
-                    onTap: () => _openSearch(context),
-                  ),
-                ),
-              ),
-
-              // Posts List
-              if (feedState.isLoading && posts.isEmpty)
-                const SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-                )
-              else if (feedState.errorMessage != null && posts.isEmpty)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.feedMargin,
-                      vertical: AppSpacing.xl,
-                    ),
-                    child: TrashlyCard(
-                      backgroundColor: colors.cardSurface,
-                      child: Column(
-                        children: <Widget>[
-                          Icon(
-                            Icons.cloud_off_outlined,
-                            size: 28,
-                            color: colors.inkMuted,
+        // Liquid Progressive Gradient Blur Top Bar + Filter Strip
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: _LiquidGradientTopChrome(
+            canvasColor: colors.canvas,
+            isDark: isDark,
+            isHeaderVisible: isHeaderVisible,
+            child: SafeArea(
+              bottom: false,
+              child: TrashlyAutoHideHeader(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Container(
+                      height: logoBarHeight,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                      ),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(
+                            color: colors.divider.withValues(alpha: 0.22),
+                            width: 0.5,
                           ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Text(
-                            feedState.errorMessage!,
-                            textAlign: TextAlign.center,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: colors.inkMuted,
-                            ),
+                        ),
+                      ),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 640),
+                          child: Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Row(
+                                  children: <Widget>[
+                                    const TrashlyLogoMark(size: 32),
+                                    const SizedBox(width: AppSpacing.xs),
+                                    Flexible(
+                                      child: Text(
+                                        'Campus Feed',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.titleMedium?.copyWith(
+                                          color: colors.inkPrimary,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: -0.3,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              TrashlyIconButton(
+                                icon: Icons.search,
+                                semanticLabel: 'Search campus feed',
+                                backgroundColor: isDark
+                                    ? null
+                                    : AppColors.lightBlueSoft,
+                                borderColor: isDark
+                                    ? null
+                                    : AppColors.lightBlueAccent
+                                        .withValues(alpha: 0.20),
+                                visualSize: 36,
+                                iconSize: 20,
+                                iconColor: isDark
+                                    ? colors.inkPrimary
+                                    : AppColors.lightBlueAccent,
+                                onPressed: () => _openSearch(context),
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                              const StitchProfileHeaderButton(),
+                            ],
                           ),
-                          const SizedBox(height: AppSpacing.sm),
-                          TrashlyButton(
-                            label: 'Retry',
-                            size: TrashlyButtonSize.compact,
-                            onPressed: () => unawaited(
-                              ref
-                                  .read(feedProvider.notifier)
-                                  .loadFeed(refresh: true),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
-                )
-              else if (posts.isEmpty)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.feedMargin,
-                      vertical: AppSpacing.xl,
-                    ),
-                    child: TrashlyCard(
-                      backgroundColor: colors.cardSurface,
-                      child: Column(
-                        children: <Widget>[
-                          Icon(
-                            Icons.forum_outlined,
-                            size: 28,
-                            color: colors.inkMuted,
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 640),
+                        child: SizedBox(
+                          height: filterBarHeight,
+                          child: FeedFilterStrip(
+                            activeFilter: feedState.activeFilter,
+                            transparentBackground: true,
+                            onSelected: (filter) => ref
+                                .read(feedProvider.notifier)
+                                .setFilter(filter),
                           ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Text(
-                            'No posts in this category yet',
-                            textAlign: TextAlign.center,
-                            style: textTheme.titleSmall,
-                          ),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
-                )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.feedMargin,
-                  ),
-                  sliver: SliverList.separated(
-                    itemCount: posts.length,
-                    separatorBuilder: (_, _) =>
-                        const SizedBox(height: AppSpacing.sm),
-                    itemBuilder: (context, index) {
-                      final post = posts[index];
-                      final notifier = ref.read(feedProvider.notifier);
-
-                      return switch (post.kind) {
-                        FeedPostKind.standard => FeedPostCard(
-                            post: post,
-                            onTap: () => _openThread(context, post.id),
-                            onUpvote: () => unawaited(
-                              notifier.toggleVote(post.id, VoteDirection.up),
-                            ),
-                            onDownvote: () => unawaited(
-                              notifier.toggleVote(post.id, VoteDirection.down),
-                            ),
-                            onToggleBookmark: () => unawaited(
-                              notifier.toggleBookmark(post.id),
-                            ),
-                            onVotePoll: (optionId) => unawaited(
-                              notifier.votePoll(post.id, optionId),
-                            ),
-                            onShare: () => _showShareFeedback(context, post),
-                            onMoreOptions: () =>
-                                _showPostOptions(context, ref, post),
-                          ),
-                        FeedPostKind.guessWho => FeedGuessWhoCard(
-                            post: post,
-                            onTap: () => _openConfession(
-                              context,
-                              post.targetConfessionId ?? post.id,
-                            ),
-                            onSubmitGuess: () => _openConfessions(
-                              context,
-                              ref,
-                              confessionId: post.targetConfessionId ?? post.id,
-                            ),
-                            onUpvote: () => unawaited(
-                              notifier.toggleVote(post.id, VoteDirection.up),
-                            ),
-                            onDownvote: () => unawaited(
-                              notifier.toggleVote(post.id, VoteDirection.down),
-                            ),
-                            onToggleBookmark: () => unawaited(
-                              notifier.toggleBookmark(post.id),
-                            ),
-                            onShare: () => _showShareFeedback(context, post),
-                            onMoreOptions: () =>
-                                _showPostOptions(context, ref, post),
-                          ),
-                        FeedPostKind.whisperAudio => FeedWhisperAudioCard(
-                            post: post,
-                            isPlaying: feedState.activeWhisperPostId == post.id,
-                            onTap: () => _openThread(context, post.id),
-                            onTogglePlay: () => unawaited(
-                              notifier.toggleWhisperPlayback(post.id),
-                            ),
-                            onUpvote: () => unawaited(
-                              notifier.toggleVote(post.id, VoteDirection.up),
-                            ),
-                            onDownvote: () => unawaited(
-                              notifier.toggleVote(post.id, VoteDirection.down),
-                            ),
-                            onToggleBookmark: () => unawaited(
-                              notifier.toggleBookmark(post.id),
-                            ),
-                            onShare: () => _showShareFeedback(context, post),
-                            onMoreOptions: () =>
-                                _showPostOptions(context, ref, post),
-                          ),
-                      };
-                    },
-                  ),
-                ),
-
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    AppSpacing.feedMargin,
-                    AppSpacing.lg,
-                    AppSpacing.feedMargin,
-                    bottomListPadding,
-                  ),
-                  child: Center(
-                    child: feedState.isLoadingMore
-                        ? const SizedBox.square(
-                            dimension: 22,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : (feedState.hasMore
-                            ? TrashlyButton(
-                                label: 'Load more',
-                                variant: TrashlyButtonVariant.subtle,
-                                size: TrashlyButtonSize.compact,
-                                onPressed: () => unawaited(
-                                  ref.read(feedProvider.notifier).loadMore(),
-                                ),
-                              )
-                            : Text(
-                                'Caught up on live chatter',
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: colors.inkMuted,
-                                ),
-                              )),
-                  ),
+                  ],
                 ),
               ),
-            ],
-          ),
-          ),
+            ),
           ),
         ),
       ],
@@ -652,19 +719,36 @@ class _CampusFeedScreenState extends ConsumerState<CampusFeedScreen> {
     );
 
     final Widget stackedContent = TrashlyAutoHideChromeHost(
-      child: Stack(
-        children: <Widget>[
-          Positioned.fill(child: feedBody),
-          AnimatedPositioned(
-            duration: reduceMotion
-                ? Duration.zero
-                : const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            right: AppSpacing.feedMargin,
-            bottom: fabBottom,
-            child: composeFab,
-          ),
-        ],
+      child: Builder(
+        builder: (chromeContext) {
+          final isChromeVisible =
+              TrashlyChromeVisibilityScope.isVisibleOf(chromeContext);
+          final pinnedMinHeight = isChromeVisible
+              ? topInset + logoBarHeight + filterBarHeight
+              : topInset;
+          final fabBottom =
+              (hasFloatingNav && isChromeVisible ? 94.0 : AppSpacing.lg) +
+                  bottomInset;
+          return Stack(
+            children: <Widget>[
+              Positioned.fill(
+                child: buildFeedBody(
+                  pinnedMinHeight,
+                  isHeaderVisible: isChromeVisible,
+                ),
+              ),
+              AnimatedPositioned(
+                duration: reduceMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                right: AppSpacing.md,
+                bottom: fabBottom,
+                child: composeFab,
+              ),
+            ],
+          );
+        },
       ),
     );
 
@@ -680,9 +764,10 @@ class _CampusFeedScreenState extends ConsumerState<CampusFeedScreen> {
   }
 }
 
-class _ComposeEntryCard extends StatelessWidget {
-  const _ComposeEntryCard({
+class _ComposeEntryRow extends StatelessWidget {
+  const _ComposeEntryRow({
     required this.initials,
+    this.emoji,
     required this.onTapCompose,
     required this.onTapPhotos,
     required this.onTapPoll,
@@ -690,6 +775,7 @@ class _ComposeEntryCard extends StatelessWidget {
   });
 
   final String initials;
+  final String? emoji;
   final VoidCallback onTapCompose;
   final VoidCallback onTapPhotos;
   final VoidCallback onTapPoll;
@@ -700,35 +786,35 @@ class _ComposeEntryCard extends StatelessWidget {
     final colors = context.trashlyColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textTheme = Theme.of(context).textTheme;
+    final actionColor = isDark ? AppColors.darkRose : AppColors.lightBlueAccent;
 
     return Material(
-      color: colors.cardSurface,
+      color: colors.canvas,
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadius.cardAll,
-        side: BorderSide(
-          color: isDark
-              ? colors.border
-              : AppColors.lightBorderCard.withValues(alpha: 0.8),
-          width: 1,
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTapCompose,
-        borderRadius: AppRadius.cardAll,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: colors.divider, width: 1),
+            ),
+          ),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.xs,
+            AppSpacing.xs,
+            AppSpacing.xs,
+          ),
           child: Row(
             children: <Widget>[
               TrashlyAvatar(
-                size: 40,
+                size: 36,
+                emoji: emoji,
                 initials: initials,
                 backgroundColor: colors.surfacePill,
-                borderColor:
-                    isDark ? colors.border : AppColors.lightBorderCard,
+                borderColor: colors.border,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   "What's on your mind?",
@@ -742,34 +828,187 @@ class _ComposeEntryCard extends StatelessWidget {
               TrashlyIconButton(
                 icon: Icons.photo_library_outlined,
                 semanticLabel: 'Attach photos',
-                visualSize: 36,
+                visualSize: 34,
                 iconSize: 19,
-                backgroundColor: colors.surfacePill,
-                iconColor: colors.inkPrimary,
+                iconColor: actionColor,
                 onPressed: onTapPhotos,
               ),
               TrashlyIconButton(
                 icon: Icons.poll_outlined,
                 semanticLabel: 'Create poll',
-                visualSize: 36,
+                visualSize: 34,
                 iconSize: 19,
-                backgroundColor: colors.surfacePill,
-                iconColor: colors.inkPrimary,
+                iconColor: actionColor,
                 onPressed: onTapPoll,
               ),
               TrashlyIconButton(
                 icon: Icons.graphic_eq,
                 semanticLabel: 'Record audio',
-                visualSize: 36,
+                visualSize: 34,
                 iconSize: 19,
-                backgroundColor: colors.surfacePill,
-                iconColor: colors.inkPrimary,
+                iconColor: actionColor,
                 onPressed: onTapAudio,
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _PinnedObstructionHeaderDelegate extends SliverPersistentHeaderDelegate {
+  const _PinnedObstructionHeaderDelegate({
+    required this.minHeight,
+    required this.maxHeight,
+  });
+
+  final double minHeight;
+  final double maxHeight;
+
+  @override
+  double get minExtent => minHeight;
+
+  @override
+  double get maxExtent => maxHeight;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return const IgnorePointer(child: SizedBox.expand());
+  }
+
+  @override
+  bool shouldRebuild(covariant _PinnedObstructionHeaderDelegate oldDelegate) {
+    return minHeight != oldDelegate.minHeight ||
+        maxHeight != oldDelegate.maxHeight;
+  }
+}
+
+/// Top chrome glass backdrop:
+/// - When the headers are expanded (`isHeaderVisible == true`), preserves the
+///   crisp 4-band frosted header gradient for maximum title/pill legibility.
+/// - In full-screen scroll mode (`isHeaderVisible == false`), renders an
+///   ultra-subtle 10-step micro-increment progressive blur constrained strictly
+///   to the status-bar/notch height (`topInset`).
+class _LiquidGradientTopChrome extends StatelessWidget {
+  const _LiquidGradientTopChrome({
+    required this.canvasColor,
+    required this.isDark,
+    required this.isHeaderVisible,
+    required this.child,
+  });
+
+  static const List<({double heightFactor, double sigma})> _headerBlurBands =
+      <({double heightFactor, double sigma})>[
+    (heightFactor: 1.00, sigma: 2.0),
+    (heightFactor: 0.84, sigma: 4.5),
+    (heightFactor: 0.64, sigma: 8.5),
+    (heightFactor: 0.42, sigma: 14.0),
+  ];
+
+  static const List<({double heightFactor, double sigma})> _notchBlurBands =
+      <({double heightFactor, double sigma})>[
+    (heightFactor: 1.00, sigma: 0.25),
+    (heightFactor: 0.90, sigma: 0.50),
+    (heightFactor: 0.80, sigma: 0.75),
+    (heightFactor: 0.70, sigma: 1.00),
+    (heightFactor: 0.60, sigma: 1.25),
+    (heightFactor: 0.50, sigma: 1.50),
+    (heightFactor: 0.40, sigma: 1.75),
+    (heightFactor: 0.30, sigma: 2.00),
+    (heightFactor: 0.20, sigma: 2.25),
+    (heightFactor: 0.10, sigma: 2.50),
+  ];
+
+  final Color canvasColor;
+  final bool isDark;
+  final bool isHeaderVisible;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final blurBands = isHeaderVisible ? _headerBlurBands : _notchBlurBands;
+    final topTintColor = isDark
+        ? canvasColor
+        : Color.lerp(canvasColor, AppColors.lightRedTint, 0.72)!;
+    final midTintColor = isDark
+        ? canvasColor
+        : Color.lerp(canvasColor, AppColors.lightOrangeTint, 0.35)!;
+    final gradient = isHeaderVisible
+        ? LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: const <double>[0.0, 0.34, 0.64, 0.86, 1.0],
+            colors: <Color>[
+              topTintColor.withValues(alpha: isDark ? 0.90 : 0.96),
+              midTintColor.withValues(alpha: isDark ? 0.72 : 0.84),
+              canvasColor.withValues(alpha: isDark ? 0.40 : 0.52),
+              canvasColor.withValues(alpha: isDark ? 0.12 : 0.18),
+              canvasColor.withValues(alpha: 0.0),
+            ],
+          )
+        : LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: const <double>[
+              0.00,
+              0.11,
+              0.22,
+              0.33,
+              0.44,
+              0.55,
+              0.66,
+              0.77,
+              0.88,
+              1.00,
+            ],
+            colors: <Color>[
+              canvasColor.withValues(alpha: isDark ? 0.12 : 0.14),
+              canvasColor.withValues(alpha: isDark ? 0.105 : 0.12),
+              canvasColor.withValues(alpha: isDark ? 0.088 : 0.10),
+              canvasColor.withValues(alpha: isDark ? 0.072 : 0.08),
+              canvasColor.withValues(alpha: isDark ? 0.056 : 0.062),
+              canvasColor.withValues(alpha: isDark ? 0.042 : 0.046),
+              canvasColor.withValues(alpha: isDark ? 0.028 : 0.031),
+              canvasColor.withValues(alpha: isDark ? 0.016 : 0.018),
+              canvasColor.withValues(alpha: isDark ? 0.006 : 0.007),
+              canvasColor.withValues(alpha: 0.0),
+            ],
+          );
+
+    return Stack(
+      children: <Widget>[
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Stack(
+              fit: StackFit.expand,
+              children: <Widget>[
+                for (final band in blurBands)
+                  FractionallySizedBox(
+                    alignment: Alignment.topCenter,
+                    widthFactor: 1.0,
+                    heightFactor: band.heightFactor,
+                    child: ClipRect(
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(
+                          sigmaX: band.sigma,
+                          sigmaY: band.sigma,
+                        ),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                  ),
+                DecoratedBox(decoration: BoxDecoration(gradient: gradient)),
+              ],
+            ),
+          ),
+        ),
+        child,
+      ],
     );
   }
 }

@@ -53,8 +53,12 @@ class TrashlyThemeToggleButton extends ConsumerWidget {
     return TrashlyIconButton(
       icon: isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
       semanticLabel: isDark ? 'Switch to light theme' : 'Switch to dark theme',
-      backgroundColor: colors.surfaceRecessed,
-      borderColor: colors.border,
+      backgroundColor:
+          isDark ? colors.surfaceRecessed : AppColors.lightBlueSoft,
+      borderColor: isDark
+          ? colors.border
+          : AppColors.lightBlueAccent.withValues(alpha: 0.22),
+      iconColor: isDark ? null : AppColors.lightBlueAccent,
       visualSize: 36,
       iconSize: 18,
       onPressed: () {
@@ -170,13 +174,13 @@ class StitchFloatingNavBar extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final capsuleBg = isDark
         ? AppColors.darkCardSurface.withValues(alpha: 0.95)
-        : AppColors.lightSurface.withValues(alpha: 0.95);
+        : AppColors.lightSurface.withValues(alpha: 0.94);
     final capsuleBorder = isDark
         ? Colors.white.withValues(alpha: 0.10)
-        : Colors.black.withValues(alpha: 0.06);
+        : AppColors.lightRose.withValues(alpha: 0.14);
     final capsuleShadow = isDark
         ? Colors.black.withValues(alpha: 0.65)
-        : AppColors.lightInkPrimary.withValues(alpha: 0.08);
+        : AppColors.lightBlue.withValues(alpha: 0.08);
 
     return SafeArea(
       top: false,
@@ -273,8 +277,7 @@ class _NavCapsuleItemState extends State<_NavCapsuleItem> {
 
   @override
   Widget build(BuildContext context) {
-    final activeBg =
-        widget.isDark ? AppColors.darkRose : AppColors.lightInkPrimary;
+    final activeBg = widget.isDark ? AppColors.darkRose : AppColors.lightRose;
     final inactiveColor =
         widget.isDark ? AppColors.darkInkNavMuted : AppColors.lightInkNavMuted;
     final dotColor = widget.isDark ? AppColors.darkRoseDot : AppColors.lightRose;
@@ -328,12 +331,13 @@ class _NavCapsuleItemState extends State<_NavCapsuleItem> {
                     decoration: BoxDecoration(
                       color: widget.isSelected ? activeBg : Colors.transparent,
                       borderRadius: BorderRadius.circular(999),
-                      boxShadow: widget.isSelected && widget.isDark
+                      boxShadow: widget.isSelected
                           ? <BoxShadow>[
                               BoxShadow(
-                                color:
-                                    AppColors.darkRose.withValues(alpha: 0.40),
-                                blurRadius: 16,
+                                color: activeBg.withValues(
+                                  alpha: widget.isDark ? 0.40 : 0.26,
+                                ),
+                                blurRadius: widget.isDark ? 16 : 14,
                                 offset: const Offset(0, 4),
                               ),
                             ]

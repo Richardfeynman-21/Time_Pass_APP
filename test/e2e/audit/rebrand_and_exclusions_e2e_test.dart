@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trashly/core/router/app_routes.dart';
+import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
 
 import '../helpers/e2e_environment.dart';
 import '../helpers/error_guard.dart';
@@ -90,7 +91,7 @@ void main() {
       '/admin/operations',
       '/admin/bans',
       '/admin/verification',
-      '/profile',
+      '/audio',
       '/clout',
       '/purge',
       '/midnight-purge',
@@ -100,7 +101,6 @@ void main() {
       '/alumni-shell',
       '/alumni',
       '/compose',
-      '/create-post',
     ];
 
     const excludedHiddenTitles = <String>[
@@ -153,7 +153,7 @@ void main() {
     );
 
     testWidgets(
-      'AUDIT_04_five_tab_shell_excludes_purge_and_hidden_destinations_across_viewports',
+      'AUDIT_04_four_tab_shell_excludes_audio_purge_and_hidden_destinations_across_viewports',
       (tester) async {
         await guardFlutterErrors(tester, () async {
           for (final viewport in <Size>[
@@ -168,12 +168,12 @@ void main() {
 
             const expectedTabs = <String>[
               'Feed',
-              'Audio',
               'Confess',
               'Campus',
               'Connect',
             ];
             const forbiddenTabs = <String>[
+              'Audio',
               'Purge',
               'Midnight Purge',
               'Movies',
@@ -183,20 +183,31 @@ void main() {
               'Alumni',
             ];
 
-            final navFinder = viewport.width < 600.0
-                ? find.byType(NavigationBar)
+            final isCompact = viewport.width < 600.0;
+            final navFinder = isCompact
+                ? find.byType(StitchFloatingNavBar)
                 : find.byType(NavigationRail);
             expect(navFinder, findsOneWidget);
 
             for (final tab in expectedTabs) {
               expect(
-                find.descendant(of: navFinder, matching: find.text(tab)),
+                find.descendant(
+                  of: navFinder,
+                  matching: isCompact
+                      ? find.bySemanticsLabel(tab)
+                      : find.text(tab),
+                ),
                 findsOneWidget,
               );
             }
             for (final forbidden in forbiddenTabs) {
               expect(
-                find.descendant(of: navFinder, matching: find.text(forbidden)),
+                find.descendant(
+                  of: navFinder,
+                  matching: isCompact
+                      ? find.bySemanticsLabel(forbidden)
+                      : find.text(forbidden),
+                ),
                 findsNothing,
               );
             }
@@ -225,6 +236,7 @@ void main() {
           AppRoutes.connect,
           AppRoutes.messages,
           AppRoutes.chatRevealPath('1'),
+          AppRoutes.profile,
         ];
 
         await guardFlutterErrors(tester, () async {

@@ -15,9 +15,9 @@ class ThemeModeNotifier extends Notifier<ThemeMode> {
     final prefs = ref.read(sharedPreferencesProvider);
     final stored = prefs?.getString(_themePrefKey);
     return switch (stored) {
+      'light' => ThemeMode.light,
       'dark' => ThemeMode.dark,
-      'system' => ThemeMode.system,
-      _ => ThemeMode.light,
+      'system' || _ => ThemeMode.system,
     };
   }
 
@@ -25,7 +25,11 @@ class ThemeModeNotifier extends Notifier<ThemeMode> {
     state = mode;
     final prefs = ref.read(sharedPreferencesProvider);
     if (prefs != null) {
-      unawaited(prefs.setString(_themePrefKey, mode.name));
+      if (mode == ThemeMode.system) {
+        unawaited(prefs.remove(_themePrefKey));
+      } else {
+        unawaited(prefs.setString(_themePrefKey, mode.name));
+      }
     }
   }
 

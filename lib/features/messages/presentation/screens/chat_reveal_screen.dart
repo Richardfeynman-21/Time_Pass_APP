@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/media/audio_playback_adapter.dart';
 import '../../../../core/media/media_upload_service.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/network/realtime_service.dart';
@@ -22,6 +23,8 @@ import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_avatar.dart';
 import '../../../../core/widgets/trashly_button.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
+import '../../../../core/widgets/trashly_media_editor.dart';
+import '../../../../core/widgets/trashly_skeleton.dart';
 import '../../../audio/domain/models/audio_models.dart';
 import '../../../audio/presentation/providers/audio_provider.dart';
 import '../../../audio/presentation/widgets/whisper_recorder_card.dart';
@@ -71,6 +74,9 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
   ChatMessage? _replyingTo;
   bool _isUploadingMedia = false;
   bool _isLoadingOlder = false;
+  AudioPlaybackAdapter? _audioPlayback;
+  String? _playingAudioMessageId;
+  double _audioProgress = 0.0;
   SessionNotifier? _sessionNotifier;
   RealtimeService? _realtimeService;
 
@@ -88,6 +94,7 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.chatId != widget.chatId) {
       _realtimeService?.stopTyping(oldWidget.chatId);
+      unawaited(_stopMessageAudio());
       setState(() {
         _replyingTo = null;
         _isSearchActive = false;
@@ -102,6 +109,8 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
     final leavingChatId = widget.chatId;
     final sessionNotifier = _sessionNotifier;
     final realtimeService = _realtimeService;
+    unawaited(_audioPlayback?.dispose());
+    _audioPlayback = null;
     unawaited(
       Future<void>.microtask(() {
         sessionNotifier?.setActiveChatId(null);
@@ -112,6 +121,112 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
       ..removeListener(_onSearchChanged)
       ..dispose();
     super.dispose();
+  }
+
+  Future<void> _stopMessageAudio() async {
+    await _audioPlayback?.stop();
+    if (!mounted) return;
+    if (_playingAudioMessageId != null || _audioProgress != 0.0) {
+      setState(() {
+        _playingAudioMessageId = null;
+        _audioProgress = 0.0;
+      });
+    }
+  }
+
+  Future<void> _toggleMessageAudio(ChatMessage msg) async {
+    if (_playingAudioMessageId == msg.id) {
+      await _stopMessageAudio();
+      return;
+    }
+
+    await _audioPlayback?.stop();
+    if (!mounted) return;
+
+    final source = await ref
+        .read(mediaUploadServiceProvider)
+        .resolvePlayableAudioSource(
+          audioUrl: msg.audioUrl,
+          mediaId: msg.audioMediaId,
+        );
+    if (!mounted) return;
+
+    if (source == null) {
+      showStitchToast(
+        context,
+        'Audio is unavailable for this voice note.',
+        icon: Icons.error_outline,
+      );
+      setState(() {
+        _playingAudioMessageId = null;
+        _audioProgress = 0.0;
+      });
+      return;
+    }
+
+    setState(() {
+      _playingAudioMessageId = msg.id;
+      _audioProgress = 0.0;
+    });
+
+    _audioPlayback ??= ref.read(audioPlaybackAdapterFactoryProvider)();
+    Future<void> playFromSource(AudioStreamSource target) {
+      return _audioPlayback!.playUrl(
+        target.url,
+        headers: target.headers,
+        onProgress: (progress) {
+          if (!mounted || _playingAudioMessageId != msg.id) return;
+          setState(() => _audioProgress = progress);
+        },
+        onCompleted: () {
+          if (!mounted || _playingAudioMessageId != msg.id) return;
+          setState(() {
+            _playingAudioMessageId = null;
+            _audioProgress = 0.0;
+          });
+        },
+        onError: (message) {
+          if (!mounted || _playingAudioMessageId != msg.id) return;
+          setState(() {
+            _playingAudioMessageId = null;
+            _audioProgress = 0.0;
+          });
+          showStitchToast(context, message, icon: Icons.error_outline);
+        },
+      );
+    }
+
+    try {
+      await playFromSource(source);
+    } catch (_) {
+      final mediaId = msg.audioMediaId?.trim() ?? '';
+      if (mediaId.isNotEmpty) {
+        final mediaService = ref.read(mediaUploadServiceProvider);
+        final freshUrl = await mediaService.fetchAudioStreamUrl(mediaId);
+        if (!mounted || _playingAudioMessageId != msg.id) return;
+        if (freshUrl != null && freshUrl != source.url) {
+          final freshSource =
+              await mediaService.resolvePlayableAudioSource(audioUrl: freshUrl);
+          if (!mounted || _playingAudioMessageId != msg.id) return;
+          if (freshSource != null) {
+            try {
+              await playFromSource(freshSource);
+              return;
+            } catch (_) {}
+          }
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _playingAudioMessageId = null;
+        _audioProgress = 0.0;
+      });
+      showStitchToast(
+        context,
+        'Could not play voice note.',
+        icon: Icons.error_outline,
+      );
+    }
   }
 
   void _onSearchChanged() {
@@ -129,12 +244,19 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
       }
       ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
       ref.read(sessionProvider.notifier).setActiveChatId(targetChatId);
-      unawaited(
-        ref.read(messagesProvider.notifier).loadConversationDetail(targetChatId),
-      );
-      unawaited(
-        ref.read(messagesProvider.notifier).markConversationRead(targetChatId),
-      );
+      unawaited(() async {
+        final notifier = ref.read(messagesProvider.notifier);
+        final alreadyInState =
+            ref.read(messagesProvider).conversationById(targetChatId) != null;
+        if (alreadyInState) {
+          unawaited(notifier.loadConversationDetail(targetChatId));
+          unawaited(notifier.markConversationRead(targetChatId));
+        } else {
+          await notifier.loadConversationDetail(targetChatId);
+          if (!mounted || widget.chatId != targetChatId) return;
+          await notifier.markConversationRead(targetChatId);
+        }
+      }());
     });
   }
 
@@ -262,9 +384,16 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
       final prepared = await mediaService.pickAndCompressImage(source);
       if (prepared == null) return;
       if (!mounted) return;
+      final edited = await showTrashlyMediaEditor(
+        context,
+        initialMedia: prepared,
+        mediaService: mediaService,
+        confirmLabel: 'Send Photo',
+      );
+      if (edited == null || !mounted) return;
       showStitchToast(context, 'Uploading photo...', icon: Icons.cloud_upload_outlined);
       final uploaded = await mediaService.uploadViaPresign(
-        media: prepared,
+        media: edited,
         purpose: MediaUploadPurpose.chatImage,
       );
       final error = await ref.read(messagesProvider.notifier).sendMessage(
@@ -300,75 +429,102 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
 
   Future<void> _openVoiceNoteSheet(ChatConversation conversation) async {
     ref.read(audioProvider.notifier).resetRecording();
+    var isSending = false;
     await showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetContext) {
-        return Consumer(
-          builder: (context, sheetRef, _) {
-            final audioState = sheetRef.watch(audioProvider);
-            final isDark = Theme.of(context).brightness == Brightness.dark;
-            final bg = isDark ? AppColors.darkCardSurface : AppColors.lightSurface;
-            final borderColor = isDark
-                ? Colors.white.withValues(alpha: 0.08)
-                : AppColors.lightBorder;
-            final isReady =
-                audioState.recordingStatus == RecordingStatus.readyToPublish &&
-                    audioState.localFilePath != null;
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return Consumer(
+              builder: (context, sheetRef, _) {
+                final audioState = sheetRef.watch(audioProvider);
+                final isDark = Theme.of(context).brightness == Brightness.dark;
+                final bg =
+                    isDark ? AppColors.darkCardSurface : AppColors.lightSurface;
+                final borderColor = isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : AppColors.lightBorder;
+                final isReady =
+                    audioState.recordingStatus == RecordingStatus.readyToPublish &&
+                        audioState.localFilePath != null;
 
-            return SafeArea(
-              child: Container(
-                margin: const EdgeInsets.all(AppSpacing.md),
-                padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: AppRadius.cardAll,
-                  border: Border.all(color: borderColor, width: 1),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    WhisperRecorderCard(
-                      selectedMask: audioState.selectedMask,
-                      recordingStatus: audioState.recordingStatus,
-                      recordingElapsedSeconds:
-                          audioState.recordingElapsedSeconds,
-                      waveformBars: audioState.waveformBars,
-                      errorMessage: audioState.errorMessage,
-                      onSelectMask:
-                          sheetRef.read(audioProvider.notifier).selectMask,
-                      onToggleRecording: () => unawaited(
-                        sheetRef
-                            .read(audioProvider.notifier)
-                            .toggleRecording(),
-                      ),
-                      onResetRecording:
-                          sheetRef.read(audioProvider.notifier).resetRecording,
-                      onClose: () => Navigator.of(sheetContext).pop(),
+                return SafeArea(
+                  child: Container(
+                    margin: const EdgeInsets.all(AppSpacing.md),
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    decoration: BoxDecoration(
+                      color: bg,
+                      borderRadius: AppRadius.cardAll,
+                      border: Border.all(color: borderColor, width: 1),
                     ),
-                    if (isReady) ...<Widget>[
-                      const SizedBox(height: AppSpacing.md),
-                      TrashlyButton(
-                        label: _isUploadingMedia
-                            ? 'Sending voice note...'
-                            : 'Send Whisper Note',
-                        isExpanded: true,
-                        onPressed: _isUploadingMedia
-                            ? null
-                            : () => unawaited(
-                                  _uploadAndSendVoiceNote(
-                                    sheetContext,
-                                    conversation,
-                                    audioState,
-                                  ),
-                                ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        WhisperRecorderCard(
+                          selectedMask: audioState.selectedMask,
+                          recordingStatus: audioState.recordingStatus,
+                          recordingElapsedSeconds:
+                              audioState.recordingElapsedSeconds,
+                          waveformBars: audioState.waveformBars,
+                          isPreviewPlaying: audioState.isPreviewPlaying,
+                          previewProgress: audioState.previewProgress,
+                          errorMessage: audioState.errorMessage,
+                          onSelectMask:
+                              sheetRef.read(audioProvider.notifier).selectMask,
+                          onToggleRecording: () => unawaited(
+                            sheetRef
+                                .read(audioProvider.notifier)
+                                .toggleRecording(),
+                          ),
+                          onTogglePreview: () => unawaited(
+                            sheetRef
+                                .read(audioProvider.notifier)
+                                .togglePreviewPlayback(),
+                          ),
+                          onResetRecording:
+                              sheetRef.read(audioProvider.notifier).resetRecording,
+                          onClose: () => Navigator.of(sheetContext).pop(),
+                        ),
+                        if (isReady) ...<Widget>[
+                          const SizedBox(height: AppSpacing.md),
+                          TrashlyButton(
+                            label: isSending
+                                ? 'Sending voice note...'
+                                : 'Send Whisper Note',
+                            isLoading: isSending,
+                            isExpanded: true,
+                            onPressed: isSending
+                                ? null
+                                : () => unawaited(() async {
+                                      if (isSending || _isUploadingMedia) {
+                                        return;
+                                      }
+                                      setSheetState(() => isSending = true);
+                                      try {
+                                        await _uploadAndSendVoiceNote(
+                                          sheetContext,
+                                          conversation,
+                                          audioState,
+                                        );
+                                      } finally {
+                                        if (sheetContext.mounted) {
+                                          setSheetState(
+                                            () => isSending = false,
+                                          );
+                                        }
+                                      }
+                                    }()),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              },
             );
           },
         );
@@ -381,6 +537,7 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
     ChatConversation conversation,
     AudioState audioState,
   ) async {
+    if (_isUploadingMedia) return;
     final path = audioState.localFilePath;
     if (path == null || path.isEmpty) return;
     setState(() => _isUploadingMedia = true);
@@ -399,6 +556,8 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
             '',
             replyToMessageId: _replyingTo?.id,
             audioMediaId: uploaded.mediaId,
+            fallbackAudioUrl: uploaded.audioUrl,
+            fallbackDurationLabel: uploaded.durationLabel,
           );
       if (!mounted) return;
       if (sheetContext.mounted) {
@@ -434,6 +593,7 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
     final bg = isDark ? AppColors.darkCardSurface : AppColors.lightSurface;
     await showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       backgroundColor: bg,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -500,6 +660,7 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
     final bg = isDark ? AppColors.darkCardSurface : AppColors.lightSurface;
     await showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       backgroundColor: bg,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -585,6 +746,7 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
 
     await showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       backgroundColor: bg,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -661,6 +823,7 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
 
     await showGeneralDialog<void>(
       context: context,
+      useRootNavigator: true,
       barrierDismissible: true,
       barrierLabel: 'Dismiss reaction menu',
       barrierColor: Colors.black.withValues(alpha: isDark ? 0.55 : 0.20),
@@ -916,7 +1079,7 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
     if (conversation == null && isLoading) {
       return Scaffold(
         backgroundColor: canvasColor,
-        body: const Center(child: CircularProgressIndicator()),
+        body: const TrashlyChatSkeleton(),
       );
     }
 
@@ -1221,11 +1384,14 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
                                   color: mutedColor,
                                 ),
                                 const SizedBox(width: AppSpacing.sm),
-                                Text(
-                                  conversation.isMuted
-                                      ? 'Unmute messages'
-                                      : 'Mute messages',
-                                  style: TextStyle(color: inkColor),
+                                Flexible(
+                                  child: Text(
+                                    conversation.isMuted
+                                        ? 'Unmute messages'
+                                        : 'Mute messages',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: inkColor),
+                                  ),
                                 ),
                               ],
                             ),
@@ -1236,9 +1402,12 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
                               children: <Widget>[
                                 Icon(Icons.search, size: 18, color: mutedColor),
                                 const SizedBox(width: AppSpacing.sm),
-                                Text(
-                                  'Search chat',
-                                  style: TextStyle(color: inkColor),
+                                Flexible(
+                                  child: Text(
+                                    'Search chat',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: inkColor),
+                                  ),
                                 ),
                               ],
                             ),
@@ -1253,9 +1422,12 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
                                   color: colors.accentBlue,
                                 ),
                                 const SizedBox(width: AppSpacing.sm),
-                                Text(
-                                  'Mutual Reveal',
-                                  style: TextStyle(color: inkColor),
+                                Flexible(
+                                  child: Text(
+                                    'Mutual Reveal',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: inkColor),
+                                  ),
                                 ),
                               ],
                             ),
@@ -1272,12 +1444,15 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
                                       : AppColors.lightDanger,
                                 ),
                                 const SizedBox(width: AppSpacing.sm),
-                                Text(
-                                  'Report',
-                                  style: TextStyle(
-                                    color: isDark
-                                        ? AppColors.darkRedText
-                                        : AppColors.lightDanger,
+                                Flexible(
+                                  child: Text(
+                                    'Report',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: isDark
+                                          ? AppColors.darkRedText
+                                          : AppColors.lightDanger,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -1293,9 +1468,12 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
                                   color: mutedColor,
                                 ),
                                 const SizedBox(width: AppSpacing.sm),
-                                Text(
-                                  'Leave chat',
-                                  style: TextStyle(color: inkColor),
+                                Flexible(
+                                  child: Text(
+                                    'Leave chat',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: inkColor),
+                                  ),
                                 ),
                               ],
                             ),
@@ -1476,6 +1654,14 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen> {
                                 isLastInGroup: isLastInGroup,
                                 reactionEmoji: msg.primaryReactionEmoji,
                                 showSeenReceipt: showSeen,
+                                isAudioPlaying:
+                                    _playingAudioMessageId == msg.id,
+                                audioProgress: _playingAudioMessageId == msg.id
+                                    ? _audioProgress
+                                    : 0.0,
+                                onToggleAudio: msg.hasAudio
+                                    ? () => unawaited(_toggleMessageAudio(msg))
+                                    : null,
                                 onLongPress: () => unawaited(
                                   _openReactionMenu(
                                     context,
@@ -1571,6 +1757,9 @@ class _RevealStatusStrip extends StatelessWidget {
         onTap: onTap,
         child: Container(
           width: double.infinity,
+          constraints: const BoxConstraints(
+            minHeight: AppSpacing.minTouchTarget,
+          ),
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.md,
             vertical: 8,

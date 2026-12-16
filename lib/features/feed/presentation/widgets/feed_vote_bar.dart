@@ -10,8 +10,8 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../domain/models/feed_models.dart';
 
-/// Bottom action rail matching Stitch `12_campus_feed_home` & `42_campus_feed_home_dark`:
-/// Like pill, Comment pill, and Share icon with >= 48x48dp touch targets.
+/// X-style lightweight horizontal engagement rail (Reply, Like, Bookmark, Share)
+/// with >= 48x48dp touch targets and tabular animated counters.
 class FeedVoteBar extends StatelessWidget {
   const FeedVoteBar({
     super.key,
@@ -22,6 +22,8 @@ class FeedVoteBar extends StatelessWidget {
     required this.onDownvote,
     required this.onOpenComments,
     required this.onShare,
+    this.isBookmarked = false,
+    this.onToggleBookmark,
   });
 
   final int score;
@@ -31,6 +33,8 @@ class FeedVoteBar extends StatelessWidget {
   final VoidCallback onDownvote;
   final VoidCallback onOpenComments;
   final VoidCallback onShare;
+  final bool isBookmarked;
+  final VoidCallback? onToggleBookmark;
 
   @override
   Widget build(BuildContext context) {
@@ -38,17 +42,144 @@ class FeedVoteBar extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textTheme = Theme.of(context).textTheme;
     final isLiked = userVote == VoteDirection.up;
+    final likeColor = isLiked
+        ? (isDark ? AppColors.darkRose : AppColors.lightRose)
+        : colors.inkMuted;
+    final bookmarkColor = isBookmarked
+        ? (isDark ? AppColors.darkRose : colors.accentBlue)
+        : colors.inkMuted;
 
-    final likeBg = isLiked
-        ? (isDark ? AppColors.darkRose : AppColors.lightInkPrimary)
-        : colors.surfacePill;
-    final likeFg = isLiked ? Colors.white : colors.inkPrimary;
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 2,
+        runSpacing: 2,
+        children: <Widget>[
+          _XMetricAction(
+            icon: Icons.chat_bubble_outline,
+            countLabel: '$commentCount',
+            color: colors.inkMuted,
+            semanticLabel: 'Comments ($commentCount)',
+            onTap: onOpenComments,
+            textTheme: textTheme,
+          ),
+          _XLikeAction(
+            score: score,
+            isLiked: isLiked,
+            color: likeColor,
+            onTap: onUpvote,
+            textTheme: textTheme,
+          ),
+          if (onToggleBookmark != null)
+            TrashlyIconButton(
+              icon: isBookmarked ? Icons.bookmark : Icons.bookmark_border,
+              semanticLabel: isBookmarked ? 'Remove bookmark' : 'Bookmark post',
+              iconSize: 18,
+              visualSize: 36,
+              iconColor: bookmarkColor,
+              onPressed: onToggleBookmark,
+            ),
+          TrashlyIconButton(
+            icon: Icons.share_outlined,
+            semanticLabel: 'Share post',
+            iconSize: 18,
+            visualSize: 36,
+            iconColor: colors.inkMuted,
+            onPressed: onShare,
+          ),
+        ],
+      ),
+    );
+  }
+}
 
-    final commentBg = isDark
-        ? const Color(0xFF16171A)
-        : AppColors.lightSurfaceContainerLow;
+class _XMetricAction extends StatelessWidget {
+  const _XMetricAction({
+    required this.icon,
+    required this.countLabel,
+    required this.color,
+    required this.semanticLabel,
+    required this.onTap,
+    required this.textTheme,
+  });
 
-    final likePill = Semantics(
+  final IconData icon;
+  final String countLabel;
+  final Color color;
+  final String semanticLabel;
+  final VoidCallback onTap;
+  final TextTheme textTheme;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      child: Material(
+        color: Colors.transparent,
+        elevation: 0,
+        borderRadius: AppRadius.fullAll,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            unawaited(HapticFeedback.selectionClick());
+            onTap();
+          },
+          borderRadius: AppRadius.fullAll,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: AppSpacing.minTouchTarget,
+              minHeight: AppSpacing.minTouchTarget,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(icon, size: 17, color: color),
+                  const SizedBox(width: 5),
+                  Text(
+                    countLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.tabular(
+                      textTheme.labelMedium ??
+                          const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                    ).copyWith(color: color, fontWeight: FontWeight.w500),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _XLikeAction extends StatelessWidget {
+  const _XLikeAction({
+    required this.score,
+    required this.isLiked,
+    required this.color,
+    required this.onTap,
+    required this.textTheme,
+  });
+
+  final int score;
+  final bool isLiked;
+  final Color color;
+  final VoidCallback onTap;
+  final TextTheme textTheme;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
       button: true,
       selected: isLiked,
       label: 'Like post ($score)',
@@ -60,7 +191,7 @@ class FeedVoteBar extends StatelessWidget {
         child: InkWell(
           onTap: () {
             unawaited(HapticFeedback.selectionClick());
-            onUpvote();
+            onTap();
           },
           borderRadius: AppRadius.fullAll,
           child: ConstrainedBox(
@@ -68,180 +199,69 @@ class FeedVoteBar extends StatelessWidget {
               minWidth: AppSpacing.minTouchTarget,
               minHeight: AppSpacing.minTouchTarget,
             ),
-            child: Center(
-              widthFactor: 1.0,
-              heightFactor: 1.0,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                curve: Curves.easeOut,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: likeBg,
-                  borderRadius: AppRadius.fullAll,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 220),
-                      switchInCurve: Curves.easeOutBack,
-                      switchOutCurve: Curves.easeIn,
-                      transitionBuilder: (child, animation) {
-                        return ScaleTransition(
-                          scale: Tween<double>(begin: 0.72, end: 1.0)
-                              .animate(animation),
-                          child: FadeTransition(opacity: animation, child: child),
-                        );
-                      },
-                      child: Icon(
-                        isLiked ? Icons.favorite : Icons.favorite_border,
-                        key: ValueKey<bool>(isLiked),
-                        size: 16,
-                        color: likeFg,
-                      ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    switchInCurve: Curves.easeOutBack,
+                    switchOutCurve: Curves.easeIn,
+                    transitionBuilder: (child, animation) {
+                      return ScaleTransition(
+                        scale: Tween<double>(begin: 0.72, end: 1.0)
+                            .animate(animation),
+                        child: FadeTransition(opacity: animation, child: child),
+                      );
+                    },
+                    child: Icon(
+                      isLiked ? Icons.favorite : Icons.favorite_border,
+                      key: ValueKey<bool>(isLiked),
+                      size: 17,
+                      color: color,
                     ),
-                    const SizedBox(width: 6),
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 180),
-                      switchInCurve: Curves.easeOutCubic,
-                      switchOutCurve: Curves.easeInCubic,
-                      transitionBuilder: (child, animation) {
-                        return FadeTransition(
-                          opacity: animation,
-                          child: SlideTransition(
-                            position: Tween<Offset>(
-                              begin: const Offset(0, 0.25),
-                              end: Offset.zero,
-                            ).animate(animation),
-                            child: child,
-                          ),
-                        );
-                      },
-                      child: Text(
-                        '$score',
-                        key: ValueKey<int>(score),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.tabular(
-                          textTheme.labelMedium ??
-                              const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                        ).copyWith(
-                          color: likeFg,
-                          fontWeight: FontWeight.w600,
+                  ),
+                  const SizedBox(width: 5),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, animation) {
+                      return FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0, 0.25),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: child,
                         ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    final commentPill = Semantics(
-      button: true,
-      label: 'Comments ($commentCount)',
-      child: Material(
-        color: Colors.transparent,
-        elevation: 0,
-        borderRadius: AppRadius.fullAll,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () {
-            unawaited(HapticFeedback.selectionClick());
-            onOpenComments();
-          },
-          borderRadius: AppRadius.fullAll,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minWidth: AppSpacing.minTouchTarget,
-              minHeight: AppSpacing.minTouchTarget,
-            ),
-            child: Center(
-              widthFactor: 1.0,
-              heightFactor: 1.0,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: commentBg,
-                  borderRadius: AppRadius.fullAll,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(
-                      Icons.chat_bubble_outline,
-                      size: 16,
-                      color: colors.inkMuted,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '$commentCount',
+                      );
+                    },
+                    child: Text(
+                      '$score',
+                      key: ValueKey<int>(score),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.tabular(
                         textTheme.labelMedium ??
                             const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
                             ),
-                      ).copyWith(color: colors.inkMuted),
+                      ).copyWith(
+                        color: color,
+                        fontWeight: isLiked ? FontWeight.w600 : FontWeight.w500,
+                      ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
         ),
       ),
-    );
-
-    final shareButton = TrashlyIconButton(
-      icon: Icons.ios_share,
-      semanticLabel: 'Share post',
-      iconSize: 18,
-      visualSize: 36,
-      iconColor: colors.inkMuted,
-      onPressed: onShare,
-    );
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Divider(
-          height: 1,
-          thickness: 1,
-          color: isDark ? colors.divider : AppColors.lightSurfaceContainer,
-        ),
-        const SizedBox(height: 6),
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Wrap(
-                spacing: AppSpacing.xs,
-                runSpacing: AppSpacing.xxs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: <Widget>[
-                  likePill,
-                  commentPill,
-                ],
-              ),
-            ),
-            shareButton,
-          ],
-        ),
-      ],
     );
   }
 }

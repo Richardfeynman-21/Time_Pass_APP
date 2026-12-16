@@ -9,6 +9,7 @@ import '../../../../core/widgets/trashly_button.dart';
 Future<void> showWebmailHelpSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
     builder: (sheetContext) {
@@ -84,6 +85,7 @@ Future<void> showWebmailHelpSheet(BuildContext context) {
 Future<void> showHonorCodeDialog(BuildContext context) {
   return showDialog<void>(
     context: context,
+    useRootNavigator: true,
     builder: (dialogContext) {
       final colors = dialogContext.trashlyColors;
       final theme = Theme.of(dialogContext);

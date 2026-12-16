@@ -92,14 +92,11 @@ abstract final class TrashlyTheme {
         height: 76,
         backgroundColor: colors.surface,
         surfaceTintColor: Colors.transparent,
-        indicatorColor:
-            isDark ? colors.accentRedTint : colors.surfaceControl,
+        indicatorColor: colors.accentRedTint,
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(
-            color: selected
-                ? (isDark ? colors.primaryAction : colors.inkPrimary)
-                : colors.inkMuted,
+            color: selected ? colors.primaryAction : colors.inkMuted,
             size: 24,
           );
         }),
@@ -108,19 +105,16 @@ abstract final class TrashlyTheme {
           return (textTheme.labelSmall ?? const TextStyle(fontSize: 11))
               .copyWith(
             fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            color: selected
-                ? (isDark ? colors.primaryAction : colors.inkPrimary)
-                : colors.inkMuted,
+            color: selected ? colors.primaryAction : colors.inkMuted,
           );
         }),
       ),
       navigationRailTheme: NavigationRailThemeData(
         elevation: 0,
         backgroundColor: colors.surface,
-        indicatorColor:
-            isDark ? colors.accentRedTint : colors.surfaceControl,
+        indicatorColor: colors.accentRedTint,
         selectedIconTheme: IconThemeData(
-          color: isDark ? colors.primaryAction : colors.inkPrimary,
+          color: colors.primaryAction,
           size: 24,
         ),
         unselectedIconTheme: IconThemeData(
@@ -130,7 +124,7 @@ abstract final class TrashlyTheme {
         selectedLabelTextStyle:
             (textTheme.labelSmall ?? const TextStyle(fontSize: 11)).copyWith(
           fontWeight: FontWeight.w600,
-          color: isDark ? colors.primaryAction : colors.inkPrimary,
+          color: colors.primaryAction,
         ),
         unselectedLabelTextStyle:
             (textTheme.labelSmall ?? const TextStyle(fontSize: 11)).copyWith(
@@ -162,21 +156,23 @@ abstract final class TrashlyTheme {
         ),
         border: OutlineInputBorder(
           borderRadius: AppRadius.inputAll,
-          borderSide: isDark
-              ? BorderSide(color: colors.border, width: 1)
-              : BorderSide.none,
+          borderSide: BorderSide(
+            color: isDark ? colors.border : colors.borderSubtle,
+            width: 1,
+          ),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: AppRadius.inputAll,
-          borderSide: isDark
-              ? BorderSide(color: colors.border, width: 1)
-              : BorderSide.none,
+          borderSide: BorderSide(
+            color: isDark ? colors.border : colors.borderSubtle,
+            width: 1,
+          ),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: AppRadius.inputAll,
           borderSide: BorderSide(
-            color: isDark ? colors.primaryAction : colors.inkPrimary,
-            width: 1,
+            color: colors.primaryAction,
+            width: 1.4,
           ),
         ),
         errorBorder: OutlineInputBorder(

@@ -172,5 +172,56 @@ void main() {
 
       expect(find.byType(WhisperRecorderCard), findsNothing);
     });
+
+    testWidgets('omits audience filter pill in post header', (tester) async {
+      final backend = TestBackendBundle();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: backend.overrides,
+          child: MaterialApp(
+            theme: TrashlyTheme.light,
+            home: const NewPostScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.bySemanticsLabel(RegExp(r'^Audience:')), findsNothing);
+      expect(find.text('Campus'), findsNothing);
+      expect(find.text('Friends'), findsNothing);
+      expect(find.text('1.8K Hostel'), findsNothing);
+    });
+
+    testWidgets('places Anon toggle in the top header beside Post button',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final backend = TestBackendBundle();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: backend.overrides,
+          child: MaterialApp(
+            theme: TrashlyTheme.light,
+            home: const NewPostScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final anonRect = tester.getRect(find.text('Anon'));
+      final postRect = tester.getRect(find.text('Post'));
+      expect((anonRect.center.dy - postRect.center.dy).abs(), lessThan(4.0));
+      expect(anonRect.right, lessThan(postRect.left));
+
+      await tester.tap(find.text('Anon'));
+      await tester.pumpAndSettle();
+      expect(find.text('Anonymous Student'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

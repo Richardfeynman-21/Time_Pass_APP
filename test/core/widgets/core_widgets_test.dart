@@ -1,5 +1,6 @@
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trashly/core/theme/app_colors.dart';
@@ -717,19 +718,29 @@ void main() {
     });
 
     testWidgets(
-        'TrashlyLogoMark renders bundled Trashly.png asset cleanly in light and dark mode',
+        'TrashlyLogoMark renders light PNG in light mode and dark SVG in dark mode',
         (tester) async {
-      for (final mode in <ThemeMode>[ThemeMode.light, ThemeMode.dark]) {
-        await _pumpScopedWidget(
-          tester,
-          themeMode: mode,
-          child: const Center(child: TrashlyLogoMark(size: 30)),
-        );
-        final image = tester.widget<Image>(find.byType(Image));
-        final provider = image.image as AssetImage;
-        expect(provider.assetName, kTrashlyLogoAssetPath);
-        expect(tester.takeException(), isNull);
-      }
+      await _pumpScopedWidget(
+        tester,
+        themeMode: ThemeMode.light,
+        child: const Center(child: TrashlyLogoMark(size: 30)),
+      );
+      final image = tester.widget<Image>(find.byType(Image));
+      final provider = image.image as AssetImage;
+      expect(provider.assetName, kTrashlyLogoAssetPath);
+      expect(find.byType(SvgPicture), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await _pumpScopedWidget(
+        tester,
+        themeMode: ThemeMode.dark,
+        child: const Center(child: TrashlyLogoMark(size: 30)),
+      );
+      final svg = tester.widget<SvgPicture>(find.byType(SvgPicture));
+      final loader = svg.bytesLoader as SvgAssetLoader;
+      expect(loader.assetName, kTrashlyDarkLogoAssetPath);
+      expect(find.byType(Image), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets(

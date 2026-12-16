@@ -30,6 +30,8 @@ class ThreadComment {
     required this.authorHandle,
     this.isOp = false,
     this.authorMeta,
+    this.authorAvatarEmoji,
+    this.authorAvatarUrl,
     this.badgeLabel,
     required this.body,
     required this.score,
@@ -43,6 +45,8 @@ class ThreadComment {
   final String authorHandle;
   final bool isOp;
   final String? authorMeta;
+  final String? authorAvatarEmoji;
+  final String? authorAvatarUrl;
   final String? badgeLabel;
   final String body;
   final int score;
@@ -57,11 +61,29 @@ class ThreadComment {
     final formattedHandle = rawHandle.isEmpty
         ? '@anonymous'
         : (rawHandle.startsWith('@') ? rawHandle : '@$rawHandle');
+    final rawAvatarEmoji = (json['author_avatar_emoji'] ??
+            json['avatar_emoji'] ??
+            json['author_emoji'])
+        ?.toString()
+        .trim();
+    final rawAvatarUrl = (json['author_avatar_url'] ??
+            json['avatar_url'] ??
+            json['author_image_url'])
+        ?.toString()
+        .trim();
     return ThreadComment(
       id: json['id']?.toString() ?? '',
       authorHandle: formattedHandle,
       isOp: json['is_op'] as bool? ?? false,
       authorMeta: json['author_meta'] as String?,
+      authorAvatarEmoji:
+          (rawAvatarEmoji != null && rawAvatarEmoji.isNotEmpty)
+              ? rawAvatarEmoji
+              : null,
+      authorAvatarUrl:
+          (rawAvatarUrl != null && rawAvatarUrl.isNotEmpty)
+              ? rawAvatarUrl
+              : null,
       badgeLabel: json['badge_label'] as String?,
       body: json['body'] as String? ?? '',
       score: (json['score'] as num?)?.toInt() ?? 0,
@@ -80,6 +102,8 @@ class ThreadComment {
     String? authorHandle,
     bool? isOp,
     String? authorMeta,
+    String? authorAvatarEmoji,
+    String? authorAvatarUrl,
     String? badgeLabel,
     String? body,
     int? score,
@@ -93,6 +117,8 @@ class ThreadComment {
       authorHandle: authorHandle ?? this.authorHandle,
       isOp: isOp ?? this.isOp,
       authorMeta: authorMeta ?? this.authorMeta,
+      authorAvatarEmoji: authorAvatarEmoji ?? this.authorAvatarEmoji,
+      authorAvatarUrl: authorAvatarUrl ?? this.authorAvatarUrl,
       badgeLabel: badgeLabel ?? this.badgeLabel,
       body: body ?? this.body,
       score: score ?? this.score,
@@ -109,9 +135,12 @@ class ThreadComment {
 class ThreadDetail {
   const ThreadDetail({
     required this.id,
+    this.kind = FeedPostKind.standard,
     required this.authorHandle,
     required this.authorMeta,
     this.authorBadge,
+    this.authorAvatarEmoji,
+    this.authorAvatarUrl,
     this.zoneLabel,
     required this.title,
     required this.body,
@@ -127,16 +156,24 @@ class ThreadDetail {
     this.isHidden = false,
     this.isReported = false,
     this.poll,
+    this.audioMediaId,
     this.audioUrl,
+    this.voiceMask,
     this.audioDurationLabel,
     this.waveformBars = const <double>[],
+    this.clues = const <String>[],
+    this.guessesRemaining = 0,
+    this.targetConfessionId,
     this.comments = const <ThreadComment>[],
   });
 
   final String id;
+  final FeedPostKind kind;
   final String authorHandle;
   final String authorMeta;
   final String? authorBadge;
+  final String? authorAvatarEmoji;
+  final String? authorAvatarUrl;
   final String? zoneLabel;
   final String title;
   final String body;
@@ -152,10 +189,30 @@ class ThreadDetail {
   final bool isHidden;
   final bool isReported;
   final PollSummary? poll;
+  final String? audioMediaId;
   final String? audioUrl;
+  final String? voiceMask;
   final String? audioDurationLabel;
   final List<double> waveformBars;
+  final List<String> clues;
+  final int guessesRemaining;
+  final String? targetConfessionId;
   final List<ThreadComment> comments;
+
+  bool get hasAudio =>
+      kind == FeedPostKind.whisperAudio ||
+      (audioUrl != null && audioUrl!.trim().isNotEmpty) ||
+      (audioMediaId != null && audioMediaId!.trim().isNotEmpty) ||
+      waveformBars.isNotEmpty ||
+      (audioDurationLabel != null && audioDurationLabel!.trim().isNotEmpty);
+
+  static FeedPostKind _parseKind(String? raw) {
+    return switch (raw) {
+      'guessWho' || 'guess_who' => FeedPostKind.guessWho,
+      'whisperAudio' || 'whisper_audio' => FeedPostKind.whisperAudio,
+      _ => FeedPostKind.standard,
+    };
+  }
 
   factory ThreadDetail.fromJson(Map<String, dynamic> json) {
     final rawImages = (json['image_urls'] as List<dynamic>? ?? const <dynamic>[])
@@ -174,18 +231,41 @@ class ThreadDetail {
             .whereType<num>()
             .map((e) => e.toDouble())
             .toList(growable: false);
+    final rawClues = (json['clues'] as List<dynamic>? ?? const <dynamic>[])
+        .map((e) => e.toString())
+        .toList(growable: false);
     final rawHandle = json['author_handle'] as String? ?? '';
     final formattedHandle = rawHandle.isEmpty
         ? '@anonymous'
         : (rawHandle.startsWith('@') ? rawHandle : '@$rawHandle');
     final pollJson = json['poll'] as Map<String, dynamic>?;
 
+    final rawAvatarEmoji = (json['author_avatar_emoji'] ??
+            json['avatar_emoji'] ??
+            json['author_emoji'])
+        ?.toString()
+        .trim();
+    final rawAvatarUrl = (json['author_avatar_url'] ??
+            json['avatar_url'] ??
+            json['author_image_url'])
+        ?.toString()
+        .trim();
+
     return ThreadDetail(
       id: json['id']?.toString() ?? '',
+      kind: _parseKind(json['kind'] as String?),
       authorHandle: formattedHandle,
       authorMeta: json['author_meta'] as String? ??
           (json['time_ago'] as String? ?? ''),
       authorBadge: json['author_badge'] as String?,
+      authorAvatarEmoji:
+          (rawAvatarEmoji != null && rawAvatarEmoji.isNotEmpty)
+              ? rawAvatarEmoji
+              : null,
+      authorAvatarUrl:
+          (rawAvatarUrl != null && rawAvatarUrl.isNotEmpty)
+              ? rawAvatarUrl
+              : null,
       zoneLabel: json['zone_label'] as String?,
       title: json['title'] as String? ?? '',
       body: json['body'] as String? ?? '',
@@ -211,9 +291,16 @@ class ThreadDetail {
       isHidden: json['is_hidden'] as bool? ?? false,
       isReported: json['is_reported'] as bool? ?? false,
       poll: pollJson != null ? PollSummary.fromJson(pollJson) : null,
+      audioMediaId: json['audio_media_id'] as String?,
       audioUrl: json['audio_url'] as String?,
+      voiceMask: json['voice_mask'] as String?,
       audioDurationLabel: json['audio_duration_label'] as String?,
       waveformBars: rawBars,
+      clues: rawClues,
+      guessesRemaining: (json['guesses_remaining'] as num?)?.toInt() ??
+          (json['guess_count'] as num?)?.toInt() ??
+          0,
+      targetConfessionId: json['target_confession_id']?.toString(),
       comments: rawComments
           .whereType<Map<String, dynamic>>()
           .map(ThreadComment.fromJson)
@@ -223,9 +310,12 @@ class ThreadDetail {
 
   ThreadDetail copyWith({
     String? id,
+    FeedPostKind? kind,
     String? authorHandle,
     String? authorMeta,
     String? authorBadge,
+    String? authorAvatarEmoji,
+    String? authorAvatarUrl,
     String? zoneLabel,
     String? title,
     String? body,
@@ -241,16 +331,24 @@ class ThreadDetail {
     bool? isHidden,
     bool? isReported,
     PollSummary? poll,
+    String? audioMediaId,
     String? audioUrl,
+    String? voiceMask,
     String? audioDurationLabel,
     List<double>? waveformBars,
+    List<String>? clues,
+    int? guessesRemaining,
+    String? targetConfessionId,
     List<ThreadComment>? comments,
   }) {
     return ThreadDetail(
       id: id ?? this.id,
+      kind: kind ?? this.kind,
       authorHandle: authorHandle ?? this.authorHandle,
       authorMeta: authorMeta ?? this.authorMeta,
       authorBadge: authorBadge ?? this.authorBadge,
+      authorAvatarEmoji: authorAvatarEmoji ?? this.authorAvatarEmoji,
+      authorAvatarUrl: authorAvatarUrl ?? this.authorAvatarUrl,
       zoneLabel: zoneLabel ?? this.zoneLabel,
       title: title ?? this.title,
       body: body ?? this.body,
@@ -266,9 +364,14 @@ class ThreadDetail {
       isHidden: isHidden ?? this.isHidden,
       isReported: isReported ?? this.isReported,
       poll: poll ?? this.poll,
+      audioMediaId: audioMediaId ?? this.audioMediaId,
       audioUrl: audioUrl ?? this.audioUrl,
+      voiceMask: voiceMask ?? this.voiceMask,
       audioDurationLabel: audioDurationLabel ?? this.audioDurationLabel,
       waveformBars: waveformBars ?? this.waveformBars,
+      clues: clues ?? this.clues,
+      guessesRemaining: guessesRemaining ?? this.guessesRemaining,
+      targetConfessionId: targetConfessionId ?? this.targetConfessionId,
       comments: comments ?? this.comments,
     );
   }

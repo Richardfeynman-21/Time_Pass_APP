@@ -35,7 +35,7 @@ Future<void> _pumpGuessWhoScreen(
 
   final Widget screen = wrapInShell
       ? TrashlyShellScaffold(
-          selectedIndex: 2,
+          selectedIndex: 1,
           onDestinationSelected: (_) {},
           title: 'Guess Who',
           body: const GuessWhoScreen(),
@@ -235,30 +235,40 @@ void main() {
         expect(find.textContaining('Clout score +10'), findsNothing);
         expect(tester.takeException(), isNull);
 
-        await tester.ensureVisible(find.text('Inspect').first);
+        await tester.ensureVisible(find.textContaining('View guesses').first);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Inspect').first);
+        await tester.tap(find.textContaining('View guesses').first);
         await tester.pumpAndSettle();
 
-        expect(find.text('Guesses for #204'), findsOneWidget);
-        expect(find.text('Aditi from CSE?'), findsOneWidget);
+        expect(find.text('Guesses'), findsOneWidget);
+        expect(find.text('20'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.textContaining('Aditi from CSE?'),
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.textContaining('Aditi from CSE?'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
 
     testWidgets(
-      'Inspect sheet opens for card #203 and shows seeded guesses',
+      'View guesses screen opens for card #202 and shows seeded guesses',
       (tester) async {
         await _pumpGuessWhoScreen(tester, viewport: const Size(412, 915));
 
-        final inspectButtons = find.text('Inspect');
-        await tester.ensureVisible(inspectButtons.at(1));
+        final viewGuessesButtons = find.textContaining('View guesses');
+        await tester.ensureVisible(viewGuessesButtons.at(1));
         await tester.pumpAndSettle();
-        await tester.tap(inspectButtons.at(1));
+        await tester.tap(viewGuessesButtons.at(1));
         await tester.pumpAndSettle();
 
-        expect(find.text('Guesses for #203'), findsOneWidget);
-        expect(find.text('Sneha from Robotics?'), findsOneWidget);
+        expect(find.text('Guesses'), findsOneWidget);
+        expect(find.text('8'), findsOneWidget);
+        expect(
+          find.textContaining('Guitarist from 4th floor wing C?'),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
       },
     );
@@ -271,9 +281,9 @@ void main() {
         await tester.tap(find.text('Post'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Write Anonymous Confession'), findsOneWidget);
+        expect(find.text('New Confession'), findsOneWidget);
         await tester.enterText(
-          find.byKey(const ValueKey<String>('composer_body_field')),
+          find.byKey(const ValueKey<String>('new_confession_body_field')),
           'Unsaved confession draft',
         );
         await tester.pump();
@@ -281,15 +291,15 @@ void main() {
         await tester.tap(find.byIcon(Icons.close));
         await tester.pumpAndSettle();
 
-        expect(find.text('Write Anonymous Confession'), findsNothing);
-        expect(find.text('Confession #205'), findsNothing);
+        expect(find.text('New Confession'), findsNothing);
+        expect(find.text('Confession #306'), findsNothing);
         expect(find.textContaining('Unsaved confession draft'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
 
     testWidgets(
-      'Write Anonymous Confession composer handles keyboard inset, blocks empty/phone/roll IDs, clamps First Letter, and publishes new card',
+      'New Confession composer handles keyboard inset, blocks empty/phone/roll IDs, and publishes new card with custom clues',
       (tester) async {
         await _pumpGuessWhoScreen(
           tester,
@@ -300,50 +310,38 @@ void main() {
         await tester.tap(find.text('Post'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Write Anonymous Confession'), findsOneWidget);
+        expect(find.text('New Confession'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         // Attempt empty submit
         await tester.ensureVisible(
-          find.widgetWithText(TrashlyButton, 'Publish Clue'),
+          find.widgetWithText(TrashlyButton, 'Publish'),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TrashlyButton, 'Publish Clue'));
+        await tester.tap(find.widgetWithText(TrashlyButton, 'Publish'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Write Anonymous Confession'), findsOneWidget);
+        expect(find.text('New Confession'), findsOneWidget);
         expect(
-          find.text('Please write a confession before publishing.'),
+          find.text('Please write your confession before publishing.'),
           findsOneWidget,
         );
 
         // Attempt phone number rejection
         await tester.enterText(
-          find.byKey(const ValueKey<String>('composer_body_field')),
+          find.byKey(const ValueKey<String>('new_confession_body_field')),
           'Call 9876543210 if you see this',
-        );
-        await tester.enterText(
-          find.byKey(const ValueKey<String>('composer_hostel_field')),
-          '1.8K',
-        );
-        await tester.enterText(
-          find.byKey(const ValueKey<String>('composer_letter_field')),
-          'k',
-        );
-        await tester.enterText(
-          find.byKey(const ValueKey<String>('composer_branch_field')),
-          'MECH',
         );
         await tester.pumpAndSettle();
 
         await tester.ensureVisible(
-          find.widgetWithText(TrashlyButton, 'Publish Clue'),
+          find.widgetWithText(TrashlyButton, 'Publish'),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TrashlyButton, 'Publish Clue'));
+        await tester.tap(find.widgetWithText(TrashlyButton, 'Publish'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Write Anonymous Confession'), findsOneWidget);
+        expect(find.text('New Confession'), findsOneWidget);
         expect(
           find.text('Phone numbers are blocked for privacy.'),
           findsOneWidget,
@@ -351,52 +349,54 @@ void main() {
 
         // Attempt roll ID rejection
         await tester.enterText(
-          find.byKey(const ValueKey<String>('composer_body_field')),
+          find.byKey(const ValueKey<String>('new_confession_body_field')),
           'Shoutout to 21CSB0A12 from robotics club',
         );
         await tester.pumpAndSettle();
 
         await tester.ensureVisible(
-          find.widgetWithText(TrashlyButton, 'Publish Clue'),
+          find.widgetWithText(TrashlyButton, 'Publish'),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TrashlyButton, 'Publish Clue'));
+        await tester.tap(find.widgetWithText(TrashlyButton, 'Publish'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Write Anonymous Confession'), findsOneWidget);
+        expect(find.text('New Confession'), findsOneWidget);
         expect(
           find.text('Student roll IDs are blocked for privacy.'),
           findsOneWidget,
         );
 
-        // Enter valid confession & verify First Letter clamped to 1 uppercase char
+        // Toggle off "Post without clues" and add custom clues + valid body.
+        await tester.ensureVisible(find.byType(Switch));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(Switch));
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.text('Add a clue'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Add a clue'));
+        await tester.pumpAndSettle();
+
         await tester.enterText(
-          find.byKey(const ValueKey<String>('composer_body_field')),
+          find.byKey(const ValueKey<String>('new_confession_body_field')),
           'Whoever left a sketchbook near the studio bench, it is safe at reception.',
         );
         await tester.enterText(
-          find.byKey(const ValueKey<String>('composer_letter_field')),
-          'rishi',
+          find.byKey(const ValueKey<String>('custom_clue_field_0')),
+          'Starts with R',
         );
         await tester.pumpAndSettle();
-
-        final letterField = tester.widget<TextFormField>(
-          find.descendant(
-            of: find.byKey(const ValueKey<String>('composer_letter_field')),
-            matching: find.byType(TextFormField),
-          ),
-        );
-        expect(letterField.controller?.text, 'R');
 
         await tester.ensureVisible(
-          find.widgetWithText(TrashlyButton, 'Publish Clue'),
+          find.widgetWithText(TrashlyButton, 'Publish'),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TrashlyButton, 'Publish Clue'));
+        await tester.tap(find.widgetWithText(TrashlyButton, 'Publish'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Write Anonymous Confession'), findsNothing);
-        expect(find.text('Confession #205'), findsOneWidget);
+        expect(find.text('New Confession'), findsNothing);
+        expect(find.text('Confession #306'), findsOneWidget);
         expect(
           find.textContaining('sketchbook near the studio bench'),
           findsOneWidget,
@@ -443,10 +443,13 @@ void main() {
                   reason:
                       'Inline drawer $viewport scale=$scale $mode shell=$wrapInShell: ${errors.map((e) => e.toString()).join('\n')}',
                 );
-                expect(find.text('Your Anonymous Guess'), findsOneWidget);
-                expect(find.text('Masked as #Alias42'), findsOneWidget);
+                expect(find.text('YOUR ANONYMIZED GUESS'), findsOneWidget);
+                expect(
+                  find.text('Masked with auto-assigned alias'),
+                  findsOneWidget,
+                );
                 final aliasText = tester.widget<Text>(
-                  find.text('Masked as #Alias42'),
+                  find.text('Masked with auto-assigned alias'),
                 );
                 expect(aliasText.overflow, isNot(TextOverflow.ellipsis));
                 expect(tester.takeException(), isNull);
@@ -458,7 +461,7 @@ void main() {
     );
 
     testWidgets(
-      'ConfessionComposerSheet renders without overflow at 360x640 1.5x with keyboard inset and blocks clue-field doxxing',
+      'NewConfessionScreen renders without overflow at 360x640 1.5x with keyboard inset and blocks clue-field doxxing',
       (tester) async {
         for (final mode in <ThemeMode>[ThemeMode.light, ThemeMode.dark]) {
           final errors = <FlutterErrorDetails>[];
@@ -483,42 +486,53 @@ void main() {
             errors,
             isEmpty,
             reason:
-                'Composer sheet 360x640 1.5x $mode: ${errors.map((e) => e.toString()).join('\n')}',
+                'NewConfessionScreen 360x640 1.5x $mode: ${errors.map((e) => e.toString()).join('\n')}',
           );
-          expect(find.text('Identity protected'), findsOneWidget);
+          expect(find.text('Posted anonymously'), findsOneWidget);
           expect(
-            find.widgetWithText(TrashlyButton, 'Publish Clue'),
+            find.widgetWithText(TrashlyButton, 'Publish'),
             findsOneWidget,
           );
           expect(tester.takeException(), isNull);
 
-          // Verify Hostel & Branch clue fields reject phone & roll IDs in UI.
+          // Toggle off "Post without clues" and add 2 custom clue rows.
+          await tester.ensureVisible(find.byType(Switch));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byType(Switch));
+          await tester.pumpAndSettle();
+
+          await tester.ensureVisible(find.text('Add a clue'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Add a clue'));
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(find.text('Add a clue'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Add a clue'));
+          await tester.pumpAndSettle();
+
+          // Verify custom clue fields reject phone & roll IDs in UI.
           await tester.enterText(
-            find.byKey(const ValueKey<String>('composer_body_field')),
+            find.byKey(const ValueKey<String>('new_confession_body_field')),
             'Saw you near the library steps today.',
           );
           await tester.enterText(
-            find.byKey(const ValueKey<String>('composer_hostel_field')),
+            find.byKey(const ValueKey<String>('custom_clue_field_0')),
             '(987) 654-3210',
           );
           await tester.enterText(
-            find.byKey(const ValueKey<String>('composer_letter_field')),
-            'A',
-          );
-          await tester.enterText(
-            find.byKey(const ValueKey<String>('composer_branch_field')),
+            find.byKey(const ValueKey<String>('custom_clue_field_1')),
             '22CSB0A12345',
           );
           await tester.pumpAndSettle();
 
           await tester.ensureVisible(
-            find.widgetWithText(TrashlyButton, 'Publish Clue'),
+            find.widgetWithText(TrashlyButton, 'Publish'),
           );
           await tester.pumpAndSettle();
-          await tester.tap(find.widgetWithText(TrashlyButton, 'Publish Clue'));
+          await tester.tap(find.widgetWithText(TrashlyButton, 'Publish'));
           await tester.pumpAndSettle();
 
-          expect(find.text('Write Anonymous Confession'), findsOneWidget);
+          expect(find.text('New Confession'), findsOneWidget);
           expect(
             find.text('Phone numbers are blocked for privacy.'),
             findsOneWidget,
@@ -529,9 +543,9 @@ void main() {
           );
           expect(tester.takeException(), isNull);
 
-          await tester.ensureVisible(find.byIcon(Icons.close));
+          await tester.ensureVisible(find.byTooltip('Close'));
           await tester.pumpAndSettle();
-          await tester.tap(find.byIcon(Icons.close));
+          await tester.tap(find.byTooltip('Close'));
           await tester.pumpAndSettle();
         }
       },

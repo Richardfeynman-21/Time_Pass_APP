@@ -118,11 +118,17 @@ class ProfileStatsRow extends StatelessWidget {
     required this.matchesCount,
     required this.postsCount,
     required this.confessionsCount,
+    this.onTapMatches,
+    this.onTapPosts,
+    this.onTapConfessions,
   });
 
   final int matchesCount;
   final int postsCount;
   final int confessionsCount;
+  final VoidCallback? onTapMatches;
+  final VoidCallback? onTapPosts;
+  final VoidCallback? onTapConfessions;
 
   @override
   Widget build(BuildContext context) {
@@ -134,7 +140,7 @@ class ProfileStatsRow extends StatelessWidget {
         borderRadius: AppRadius.inputAll,
         border: Border.all(color: colors.border, width: 1),
       ),
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
       child: IntrinsicHeight(
         child: Row(
           children: <Widget>[
@@ -142,6 +148,7 @@ class ProfileStatsRow extends StatelessWidget {
               child: _StatCell(
                 value: matchesCount.toString(),
                 label: 'Matches',
+                onTap: onTapMatches,
               ),
             ),
             VerticalDivider(width: 1, thickness: 1, color: colors.divider),
@@ -149,6 +156,7 @@ class ProfileStatsRow extends StatelessWidget {
               child: _StatCell(
                 value: postsCount.toString(),
                 label: 'Posts',
+                onTap: onTapPosts,
               ),
             ),
             VerticalDivider(width: 1, thickness: 1, color: colors.divider),
@@ -156,6 +164,7 @@ class ProfileStatsRow extends StatelessWidget {
               child: _StatCell(
                 value: confessionsCount.toString(),
                 label: 'Confessions',
+                onTap: onTapConfessions,
               ),
             ),
           ],
@@ -169,10 +178,12 @@ class _StatCell extends StatelessWidget {
   const _StatCell({
     required this.value,
     required this.label,
+    this.onTap,
   });
 
   final String value;
   final String label;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -183,29 +194,53 @@ class _StatCell extends StatelessWidget {
           .copyWith(color: colors.inkPrimary),
     );
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.xxs,
-        vertical: AppSpacing.xxs,
+    final cellContent = ConstrainedBox(
+      constraints: const BoxConstraints(
+        minHeight: AppSpacing.minTouchTarget,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: numStyle,
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: textTheme.labelSmall?.copyWith(color: colors.inkMuted),
-          ),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.xxs,
+          vertical: AppSpacing.xxs,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: <Widget>[
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: numStyle,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: textTheme.labelSmall?.copyWith(color: colors.inkMuted),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (onTap == null) {
+      return cellContent;
+    }
+
+    return Semantics(
+      button: true,
+      label: 'View $label',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: ValueKey<String>('profile_stat_${label.toLowerCase()}'),
+          onTap: onTap,
+          borderRadius: AppRadius.inputAll,
+          child: cellContent,
+        ),
       ),
     );
   }
@@ -279,11 +314,13 @@ class ProfileDeckPreviewCard extends StatelessWidget {
                       color: statusFg,
                     ),
                     const SizedBox(width: AppSpacing.xxs),
-                    Text(
-                      statusLabel,
-                      style: textTheme.labelSmall?.copyWith(
-                        color: statusFg,
-                        fontWeight: FontWeight.w600,
+                    Flexible(
+                      child: Text(
+                        statusLabel,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: statusFg,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],
@@ -642,106 +679,23 @@ class ProfileSettingsTile extends StatelessWidget {
   }
 }
 
-/// Bottom `Log out` and separated destructive `Delete account` actions.
+/// Bottom `Log out` action card on the main Profile & Settings screen.
 class ProfileAccountFooter extends StatelessWidget {
   const ProfileAccountFooter({
     super.key,
     required this.onLogout,
-    required this.onDeleteAccount,
   });
 
   final VoidCallback onLogout;
-  final VoidCallback onDeleteAccount;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.trashlyColors;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return ProfileGroupedListCard(
       children: <Widget>[
-        ProfileGroupedListCard(
-          children: <Widget>[
-            ProfileSettingsTile(
-              icon: Icons.logout,
-              title: 'Log out',
-              onTap: onLogout,
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.md),
-        Divider(height: 1, thickness: 1, color: colors.divider),
-        const SizedBox(height: AppSpacing.md),
-        Material(
-          color: colors.accentRedTint,
-          shape: RoundedRectangleBorder(
-            borderRadius: AppRadius.inputAll,
-            side: BorderSide(color: colors.accentRedBorder, width: 1),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: () {
-              unawaited(HapticFeedback.mediumImpact());
-              onDeleteAccount();
-            },
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 56),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm,
-                ),
-                child: Row(
-                  children: <Widget>[
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: colors.cardSurface,
-                        borderRadius: AppRadius.mdAll,
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        Icons.delete_forever,
-                        size: 20,
-                        color: colors.error,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Text(
-                            'Delete account',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.bodyMedium?.copyWith(
-                              color: colors.error,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 14,
-                            ),
-                          ),
-                          Text(
-                            'Permanently erase profile, matches & posts',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.labelMedium?.copyWith(
-                              color: colors.error,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Icon(Icons.chevron_right, size: 20, color: colors.error),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        ProfileSettingsTile(
+          icon: Icons.logout,
+          title: 'Log out',
+          onTap: onLogout,
         ),
       ],
     );

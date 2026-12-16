@@ -8,7 +8,7 @@ import 'trashly_logo.dart';
 class TrashlyWordmark extends StatelessWidget {
   const TrashlyWordmark({
     super.key,
-    this.markSize = 32.0,
+    this.markSize = 36.0,
     this.showLabel = true,
     this.fontSize,
     this.accentColor,

@@ -101,6 +101,18 @@ class MessagesState {
 class MessagesNotifier extends Notifier<MessagesState> {
   StreamSubscription<RealtimeEvent>? _realtimeSub;
   bool _hasAttemptedLoad = false;
+  int _inboxLoadSeq = 0;
+  MessagesFilter? _inFlightRefreshFilter;
+  final Map<String, Future<String?>> _detailFutures =
+      <String, Future<String?>>{};
+  final Set<String> _loadingMoreChatIds = <String>{};
+  final Set<String> _markingReadChatIds = <String>{};
+  final Set<String> _inFlightReactionKeys = <String>{};
+  final Set<String> _forwardingKeys = <String>{};
+  final Set<String> _revealingChatIds = <String>{};
+  final Set<String> _mutingChatIds = <String>{};
+  final Set<String> _leavingChatIds = <String>{};
+  final Set<String> _reportingKeys = <String>{};
 
   @override
   MessagesState build() {
@@ -227,19 +239,24 @@ class MessagesNotifier extends Notifier<MessagesState> {
 
   /// Fetches `GET /chats`, `GET /connect/sparks`, and `GET /connect/pulse`.
   Future<void> loadInbox({bool refresh = true}) async {
+    final filter = state.activeFilter;
     if (refresh) {
+      if (state.isLoading && _inFlightRefreshFilter == filter) return;
+      _hasAttemptedLoad = true;
+      _inFlightRefreshFilter = filter;
       state = state.copyWith(isLoading: true, clearErrorMessage: true);
     } else {
       if (!state.hasMore || state.isLoading) return;
       state = state.copyWith(isLoading: true, clearErrorMessage: true);
     }
 
+    final seq = ++_inboxLoadSeq;
     final api = ref.read(apiClientProvider);
     try {
       final chatsFuture = api.getJson(
         '/chats',
         queryParameters: <String, dynamic>{
-          'filter': state.activeFilter.name,
+          'filter': filter.name,
           if (!refresh && state.nextCursor != null) 'cursor': state.nextCursor,
         },
       );
@@ -251,7 +268,7 @@ class MessagesNotifier extends Notifier<MessagesState> {
           api.getJson('/connect/sparks'),
           api.getJson('/connect/pulse'),
         ]);
-        if (!ref.mounted) return;
+        if (!ref.mounted || seq != _inboxLoadSeq) return;
 
         final chatsPage = PaginatedResult<ChatConversation>.fromJson(
           results[0],
@@ -277,7 +294,7 @@ class MessagesNotifier extends Notifier<MessagesState> {
         );
       } else {
         final chatsJson = await chatsFuture;
-        if (!ref.mounted) return;
+        if (!ref.mounted || seq != _inboxLoadSeq) return;
         final chatsPage = PaginatedResult<ChatConversation>.fromJson(
           chatsJson,
           ChatConversation.fromJson,
@@ -298,24 +315,42 @@ class MessagesNotifier extends Notifier<MessagesState> {
           .read(sessionProvider.notifier)
           .setUnreadConnectCount(state.totalUnreadCount);
     } on ApiException catch (error) {
-      if (!ref.mounted) return;
+      if (!ref.mounted || seq != _inboxLoadSeq) return;
       state = state.copyWith(
         hasInitialized: true,
         isLoading: false,
         errorMessage: error.message,
       );
     } catch (_) {
-      if (!ref.mounted) return;
+      if (!ref.mounted || seq != _inboxLoadSeq) return;
       state = state.copyWith(
         hasInitialized: true,
         isLoading: false,
         errorMessage: 'Could not load messages. Pull down to retry.',
       );
+    } finally {
+      if (seq == _inboxLoadSeq) {
+        _inFlightRefreshFilter = null;
+      }
     }
   }
 
   /// Loads `GET /chats/{chatId}` and `GET /chats/{chatId}/messages`.
-  Future<String?> loadConversationDetail(String chatId) async {
+  Future<String?> loadConversationDetail(String chatId) {
+    final inFlight = _detailFutures[chatId];
+    if (inFlight != null) return inFlight;
+
+    final future = _performLoadConversationDetail(chatId);
+    _detailFutures[chatId] = future;
+    future.whenComplete(() {
+      if (identical(_detailFutures[chatId], future)) {
+        _detailFutures.remove(chatId);
+      }
+    });
+    return future;
+  }
+
+  Future<String?> _performLoadConversationDetail(String chatId) async {
     final api = ref.read(apiClientProvider);
     try {
       final results =
@@ -334,13 +369,19 @@ class MessagesNotifier extends Notifier<MessagesState> {
         ChatMessage.fromJson,
       );
 
+      final existingIdx =
+          state.conversations.indexWhere((c) => c.id == chatId);
+      final existing =
+          existingIdx >= 0 ? state.conversations[existingIdx] : null;
+      final preserveRead =
+          _markingReadChatIds.contains(chatId) || existing?.unreadCount == 0;
+
       final hydrated = detail.copyWith(
         messages: msgPage.items,
         nextMessagesCursor: msgPage.nextCursor,
+        unreadCount: preserveRead ? 0 : detail.unreadCount,
       );
 
-      final existingIdx =
-          state.conversations.indexWhere((c) => c.id == chatId);
       final updatedList = List<ChatConversation>.from(state.conversations);
       if (existingIdx >= 0) {
         updatedList[existingIdx] = hydrated;
@@ -361,11 +402,13 @@ class MessagesNotifier extends Notifier<MessagesState> {
     final conv = state.conversationById(chatId);
     final cursor = conv?.nextMessagesCursor;
     if (conv == null || cursor == null || cursor.isEmpty) return;
+    if (!_loadingMoreChatIds.add(chatId)) return;
     try {
       final json = await ref.read(apiClientProvider).getJson(
         '/chats/$chatId/messages',
         queryParameters: <String, dynamic>{'cursor': cursor, 'limit': 50},
       );
+      if (!ref.mounted) return;
       final page =
           PaginatedResult<ChatMessage>.fromJson(json, ChatMessage.fromJson);
       final updated = state.conversations.map((c) {
@@ -376,7 +419,10 @@ class MessagesNotifier extends Notifier<MessagesState> {
         );
       }).toList(growable: false);
       state = state.copyWith(conversations: updated);
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _loadingMoreChatIds.remove(chatId);
+    }
   }
 
   void setFilter(MessagesFilter filter) {
@@ -389,19 +435,18 @@ class MessagesNotifier extends Notifier<MessagesState> {
   /// Marks conversation read via `POST /chats/{chatId}/read`.
   Future<void> markConversationRead(String chatId) async {
     final conv = state.conversationById(chatId);
-    if (conv == null) return;
+    if (conv == null || conv.unreadCount <= 0) return;
+    if (!_markingReadChatIds.add(chatId)) return;
     final lastMsgId = conv.messages.isNotEmpty ? conv.messages.last.id : null;
 
-    if (conv.unreadCount != 0) {
-      final updated = state.conversations.map((c) {
-        if (c.id == chatId) return c.copyWith(unreadCount: 0);
-        return c;
-      }).toList(growable: false);
-      state = state.copyWith(conversations: updated);
-      ref
-          .read(sessionProvider.notifier)
-          .setUnreadConnectCount(state.totalUnreadCount);
-    }
+    final updated = state.conversations.map((c) {
+      if (c.id == chatId) return c.copyWith(unreadCount: 0);
+      return c;
+    }).toList(growable: false);
+    state = state.copyWith(conversations: updated);
+    ref
+        .read(sessionProvider.notifier)
+        .setUnreadConnectCount(state.totalUnreadCount);
 
     try {
       await ref.read(apiClientProvider).postJson(
@@ -410,7 +455,10 @@ class MessagesNotifier extends Notifier<MessagesState> {
           'last_read_message_id': ?lastMsgId,
         },
       );
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _markingReadChatIds.remove(chatId);
+    }
   }
 
   /// Sends a text, reply, image, or voice message via `POST /chats/{chatId}/messages`.
@@ -420,6 +468,8 @@ class MessagesNotifier extends Notifier<MessagesState> {
     String? replyToMessageId,
     String? mediaId,
     String? audioMediaId,
+    String? fallbackAudioUrl,
+    String? fallbackDurationLabel,
   }) async {
     final trimmed = rawText.trim();
     if (trimmed.isEmpty && mediaId == null && audioMediaId == null) {
@@ -441,7 +491,27 @@ class MessagesNotifier extends Notifier<MessagesState> {
       if (!ref.mounted) return null;
 
       final msgJson = response['message'] as Map<String, dynamic>?;
-      final created = ChatMessage.fromJson(msgJson ?? response);
+      var created = ChatMessage.fromJson(msgJson ?? response);
+      final needsAudioUrl =
+          (created.audioUrl == null || created.audioUrl!.isEmpty) &&
+              fallbackAudioUrl != null &&
+              fallbackAudioUrl.isNotEmpty;
+      final needsAudioMediaId =
+          (created.audioMediaId == null || created.audioMediaId!.isEmpty) &&
+              audioMediaId != null &&
+              audioMediaId.isNotEmpty;
+      final needsDuration =
+          (created.audioDurationLabel == null ||
+                  created.audioDurationLabel!.isEmpty) &&
+              fallbackDurationLabel != null &&
+              fallbackDurationLabel.isNotEmpty;
+      if (needsAudioUrl || needsAudioMediaId || needsDuration) {
+        created = created.copyWith(
+          audioUrl: needsAudioUrl ? fallbackAudioUrl : null,
+          audioMediaId: needsAudioMediaId ? audioMediaId : null,
+          audioDurationLabel: needsDuration ? fallbackDurationLabel : null,
+        );
+      }
       final updated = state.conversations.map((conversation) {
         if (conversation.id != chatId) return conversation;
         if (conversation.messages.any((m) => m.id == created.id)) {
@@ -470,6 +540,9 @@ class MessagesNotifier extends Notifier<MessagesState> {
     required String messageId,
     required String emoji,
   }) async {
+    final reactionKey = '$chatId:$messageId';
+    if (!_inFlightReactionKeys.add(reactionKey)) return null;
+
     final prevConversations = state.conversations;
     var removing = false;
 
@@ -514,11 +587,17 @@ class MessagesNotifier extends Notifier<MessagesState> {
       }
       return null;
     } on ApiException catch (error) {
-      state = state.copyWith(conversations: prevConversations);
+      if (ref.mounted) {
+        state = state.copyWith(conversations: prevConversations);
+      }
       return error.message;
     } catch (_) {
-      state = state.copyWith(conversations: prevConversations);
+      if (ref.mounted) {
+        state = state.copyWith(conversations: prevConversations);
+      }
       return 'Could not update reaction.';
+    } finally {
+      _inFlightReactionKeys.remove(reactionKey);
     }
   }
 
@@ -528,11 +607,15 @@ class MessagesNotifier extends Notifier<MessagesState> {
     required String messageId,
     required String targetChatId,
   }) async {
+    final forwardKey = '$chatId:$messageId:$targetChatId';
+    if (!_forwardingKeys.add(forwardKey)) return null;
+
     try {
       final response = await ref.read(apiClientProvider).postJson(
         '/chats/$chatId/messages/$messageId/forward',
         data: <String, dynamic>{'target_chat_id': targetChatId},
       );
+      if (!ref.mounted) return null;
       final forwarded = ChatMessage.fromJson(response);
       final updated = state.conversations.map((c) {
         if (c.id != targetChatId) return c;
@@ -547,16 +630,20 @@ class MessagesNotifier extends Notifier<MessagesState> {
       return error.message;
     } catch (_) {
       return 'Could not forward message.';
+    } finally {
+      _forwardingKeys.remove(forwardKey);
     }
   }
 
   /// Requests/accepts double-blind reveal via `POST /chats/{chatId}/reveal`.
   Future<String?> requestMutualReveal(String chatId) async {
+    if (!_revealingChatIds.add(chatId)) return null;
     try {
       final response = await ref.read(apiClientProvider).postJson(
         '/chats/$chatId/reveal',
         data: const <String, dynamic>{'accept': true},
       );
+      if (!ref.mounted) return null;
       final statusStr = response['reveal_status'] as String?;
       final nextStatus = MutualRevealStatus.values.firstWhere(
         (s) => s.name == statusStr,
@@ -589,11 +676,14 @@ class MessagesNotifier extends Notifier<MessagesState> {
       return error.message;
     } catch (_) {
       return 'Could not update reveal request.';
+    } finally {
+      _revealingChatIds.remove(chatId);
     }
   }
 
   /// Optimistic mute toggle via `PATCH /chats/{chatId}/mute`.
   Future<String?> toggleMute(String chatId) async {
+    if (!_mutingChatIds.add(chatId)) return null;
     final prev = state.conversations;
     bool? targetMuted;
     final updated = prev.map((c) {
@@ -602,7 +692,10 @@ class MessagesNotifier extends Notifier<MessagesState> {
       return c.copyWith(isMuted: targetMuted);
     }).toList(growable: false);
 
-    if (targetMuted == null) return null;
+    if (targetMuted == null) {
+      _mutingChatIds.remove(chatId);
+      return null;
+    }
     state = state.copyWith(conversations: updated);
 
     try {
@@ -612,16 +705,23 @@ class MessagesNotifier extends Notifier<MessagesState> {
       );
       return null;
     } on ApiException catch (error) {
-      state = state.copyWith(conversations: prev);
+      if (ref.mounted) {
+        state = state.copyWith(conversations: prev);
+      }
       return error.message;
     } catch (_) {
-      state = state.copyWith(conversations: prev);
+      if (ref.mounted) {
+        state = state.copyWith(conversations: prev);
+      }
       return 'Could not update mute preference.';
+    } finally {
+      _mutingChatIds.remove(chatId);
     }
   }
 
   /// Leaves & deletes conversation via `DELETE /chats/{chatId}`.
   Future<String?> leaveConversation(String chatId) async {
+    if (!_leavingChatIds.add(chatId)) return null;
     final prev = state.conversations;
     final updated =
         prev.where((c) => c.id != chatId).toList(growable: false);
@@ -634,11 +734,17 @@ class MessagesNotifier extends Notifier<MessagesState> {
       await ref.read(apiClientProvider).deleteJson('/chats/$chatId');
       return null;
     } on ApiException catch (error) {
-      state = state.copyWith(conversations: prev);
+      if (ref.mounted) {
+        state = state.copyWith(conversations: prev);
+      }
       return error.message;
     } catch (_) {
-      state = state.copyWith(conversations: prev);
+      if (ref.mounted) {
+        state = state.copyWith(conversations: prev);
+      }
       return 'Could not leave conversation.';
+    } finally {
+      _leavingChatIds.remove(chatId);
     }
   }
 
@@ -648,6 +754,8 @@ class MessagesNotifier extends Notifier<MessagesState> {
     String? messageId,
     String reason = 'inappropriate',
   }) async {
+    final reportKey = '$chatId:${messageId ?? ''}';
+    if (!_reportingKeys.add(reportKey)) return null;
     try {
       await ref.read(apiClientProvider).postJson(
         '/chats/$chatId/report',
@@ -661,6 +769,8 @@ class MessagesNotifier extends Notifier<MessagesState> {
       return error.message;
     } catch (_) {
       return 'Could not submit report.';
+    } finally {
+      _reportingKeys.remove(reportKey);
     }
   }
 

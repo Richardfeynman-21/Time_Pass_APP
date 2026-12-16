@@ -163,7 +163,6 @@ class _WhisperThumbnail extends StatelessWidget {
         height: 68,
         fit: BoxFit.cover,
         cacheWidth: 160,
-        cacheHeight: 160,
         errorBuilder: (_, _, _) => fallback(),
       ),
     );

@@ -99,6 +99,7 @@ class ChatMessage {
     this.replyToMessageId,
     this.replyPreviewText,
     this.mediaUrl,
+    this.audioMediaId,
     this.audioUrl,
     this.audioDurationLabel,
     this.reactions = const <String, int>{},
@@ -114,10 +115,15 @@ class ChatMessage {
   final String? replyToMessageId;
   final String? replyPreviewText;
   final String? mediaUrl;
+  final String? audioMediaId;
   final String? audioUrl;
   final String? audioDurationLabel;
   final Map<String, int> reactions;
   final String? myReaction;
+
+  bool get hasAudio =>
+      (audioUrl != null && audioUrl!.trim().isNotEmpty) ||
+      (audioMediaId != null && audioMediaId!.trim().isNotEmpty);
 
   String? get primaryReactionEmoji {
     if (myReaction != null && myReaction!.isNotEmpty) return myReaction;
@@ -145,6 +151,7 @@ class ChatMessage {
       replyToMessageId: json['reply_to_message_id']?.toString(),
       replyPreviewText: json['reply_preview_text'] as String?,
       mediaUrl: json['media_url'] as String?,
+      audioMediaId: (json['audio_media_id'] ?? json['media_id']) as String?,
       audioUrl: json['audio_url'] as String?,
       audioDurationLabel: json['audio_duration_label'] as String?,
       reactions: parsedReactions,
@@ -162,6 +169,7 @@ class ChatMessage {
     String? replyToMessageId,
     String? replyPreviewText,
     String? mediaUrl,
+    String? audioMediaId,
     String? audioUrl,
     String? audioDurationLabel,
     Map<String, int>? reactions,
@@ -178,6 +186,7 @@ class ChatMessage {
       replyToMessageId: replyToMessageId ?? this.replyToMessageId,
       replyPreviewText: replyPreviewText ?? this.replyPreviewText,
       mediaUrl: mediaUrl ?? this.mediaUrl,
+      audioMediaId: audioMediaId ?? this.audioMediaId,
       audioUrl: audioUrl ?? this.audioUrl,
       audioDurationLabel: audioDurationLabel ?? this.audioDurationLabel,
       reactions: reactions ?? this.reactions,

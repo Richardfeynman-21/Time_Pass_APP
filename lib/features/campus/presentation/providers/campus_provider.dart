@@ -2,13 +2,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
-import '../../../../core/network/paginated_result.dart';
 import '../../domain/models/campus_models.dart';
 
 /// State controller for Official Campus Hub tabs, event reminders,
 /// Ask Alumni Q&As, and saved campus opportunities.
 class CampusNotifier extends Notifier<CampusState> {
   bool _hasAttemptedLoad = false;
+  final Set<String> _togglingEventIds = <String>{};
+  final Set<String> _togglingOpportunityIds = <String>{};
+  bool _isSubmittingQuestion = false;
 
   @override
   CampusState build() {
@@ -25,68 +27,148 @@ class CampusNotifier extends Notifier<CampusState> {
     await loadAll();
   }
 
-  /// Loads events, opportunities, and alumni questions from `/campus/*`.
+  /// Extracts list entries across `items`, domain keys (`events`, etc.), `results`, or nested `data`.
+  List<Map<String, dynamic>> _extractListItems(
+    Map<String, dynamic> json,
+    List<String> keys,
+  ) {
+    dynamic raw;
+    for (final key in keys) {
+      if (json[key] is List<dynamic>) {
+        raw = json[key];
+        break;
+      }
+    }
+    if (raw == null && json['data'] is List<dynamic>) {
+      raw = json['data'];
+    }
+    if (raw == null && json['data'] is Map<String, dynamic>) {
+      final nested = json['data'] as Map<String, dynamic>;
+      for (final key in keys) {
+        if (nested[key] is List<dynamic>) {
+          raw = nested[key];
+          break;
+        }
+      }
+    }
+    return (raw as List<dynamic>? ?? const <dynamic>[])
+        .whereType<Map<String, dynamic>>()
+        .toList(growable: false);
+  }
+
+  /// Loads events, opportunities, and alumni questions independently from `/campus/*`
+  /// so a failure in one endpoint does not hide data from the others.
   Future<void> loadAll() async {
+    if (state.isLoading) return;
+    _hasAttemptedLoad = true;
     state = state.copyWith(isLoading: true, clearErrorMessage: true);
     final api = ref.read(apiClientProvider);
 
-    try {
-      final results =
-          await Future.wait<Map<String, dynamic>>(<Future<Map<String, dynamic>>>[
-        api.getJson('/campus/events', queryParameters: const {'limit': 20}),
-        api.getJson(
-          '/campus/opportunities',
-          queryParameters: const {'limit': 20},
-        ),
-        api.getJson(
-          '/campus/alumni/questions',
-          queryParameters: const {'limit': 20},
-        ),
-      ]);
+    Map<String, dynamic>? eventsJson;
+    Map<String, dynamic>? oppJson;
+    Map<String, dynamic>? questionsJson;
+    String? eventsError;
 
-      final eventsJson = results[0];
-      final oppJson = results[1];
-      final questionsJson = results[2];
-      if (!ref.mounted) return;
+    await Future.wait<void>(<Future<void>>[
+      () async {
+        try {
+          eventsJson = await api.getJson(
+            '/campus/events',
+            queryParameters: const {'limit': 20},
+          );
+        } on ApiException catch (error) {
+          eventsError = error.message;
+        } catch (_) {
+          eventsError = 'Could not load campus events. Pull down to retry.';
+        }
+      }(),
+      () async {
+        try {
+          oppJson = await api.getJson(
+            '/campus/opportunities',
+            queryParameters: const {'limit': 20},
+          );
+        } catch (_) {}
+      }(),
+      () async {
+        try {
+          questionsJson = await api.getJson(
+            '/campus/alumni/questions',
+            queryParameters: const {'limit': 20},
+          );
+        } catch (_) {}
+      }(),
+    ]);
 
-      final eventsPage =
-          PaginatedResult<CampusEvent>.fromJson(eventsJson, CampusEvent.fromJson);
-      final remindedIds =
-          (eventsJson['reminded_event_ids'] as List<dynamic>? ?? const <dynamic>[])
-              .map((e) => e.toString())
-              .toSet();
+    if (!ref.mounted) return;
 
-      final oppPage = PaginatedResult<CampusOpportunity>.fromJson(
-        oppJson,
-        CampusOpportunity.fromJson,
-      );
-      final savedIds = (oppJson['saved_opportunity_ids'] as List<dynamic>? ??
-              const <dynamic>[])
-          .map((e) => e.toString())
-          .toSet();
+    final rawEventMaps = eventsJson != null
+        ? _extractListItems(
+            eventsJson!,
+            const <String>['items', 'events', 'results'],
+          )
+        : const <Map<String, dynamic>>[];
 
-      final questionsPage = PaginatedResult<AlumniQuestion>.fromJson(
-        questionsJson,
-        AlumniQuestion.fromJson,
-      );
-
-      state = state.copyWith(
-        events: eventsPage.items,
-        remindedEventIds: remindedIds,
-        opportunities: oppPage.items,
-        savedOpportunityIds: savedIds,
-        questions: questionsPage.items,
-        isLoading: false,
-        clearErrorMessage: true,
-      );
-    } on ApiException catch (error) {
-      state = state.copyWith(isLoading: false, errorMessage: error.message);
-    } catch (_) {
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: 'Could not load Official Campus Hub. Pull down to retry.',
-      );
+    final events = <CampusEvent>[];
+    final perItemRemindedIds = <String>{};
+    for (final raw in rawEventMaps) {
+      try {
+        final parsed = CampusEvent.fromJson(raw);
+        if (parsed.id.isNotEmpty || parsed.title.isNotEmpty) {
+          events.add(parsed);
+          if (raw['is_reminded'] == true || raw['reminded'] == true) {
+            perItemRemindedIds.add(parsed.id);
+          }
+        }
+      } catch (_) {}
     }
+
+    final remindedRaw = eventsJson?['reminded_event_ids'] ??
+        (eventsJson?['data'] is Map<String, dynamic>
+            ? (eventsJson!['data'] as Map<String, dynamic>)['reminded_event_ids']
+            : null);
+    final remindedIds = <String>{
+      ...(remindedRaw as List<dynamic>? ?? const <dynamic>[])
+          .map((e) => e.toString()),
+      ...perItemRemindedIds,
+    };
+
+    final opportunities = oppJson != null
+        ? _extractListItems(
+            oppJson!,
+            const <String>['items', 'opportunities', 'results'],
+          ).map(CampusOpportunity.fromJson).toList(growable: false)
+        : state.opportunities;
+    final savedIds = oppJson != null
+        ? (oppJson!['saved_opportunity_ids'] as List<dynamic>? ??
+                const <dynamic>[])
+            .map((e) => e.toString())
+            .toSet()
+        : state.savedOpportunityIds;
+
+    final questions = questionsJson != null
+        ? _extractListItems(
+            questionsJson!,
+            const <String>['items', 'questions', 'results'],
+          ).map(AlumniQuestion.fromJson).toList(growable: false)
+        : state.questions;
+
+    if (eventsJson == null) {
+      // Allow retrying on subsequent tab visits if events failed to load.
+      _hasAttemptedLoad = false;
+    }
+
+    state = state.copyWith(
+      events: eventsJson != null ? events : state.events,
+      remindedEventIds: eventsJson != null ? remindedIds : state.remindedEventIds,
+      opportunities: opportunities,
+      savedOpportunityIds: savedIds,
+      questions: questions,
+      isLoading: false,
+      hasInitialized: true,
+      errorMessage: eventsError,
+      clearErrorMessage: eventsError == null,
+    );
   }
 
   void selectTab(CampusHubTab tab) {
@@ -96,6 +178,7 @@ class CampusNotifier extends Notifier<CampusState> {
 
   /// Optimistic reminder toggle via `POST`/`DELETE /campus/events/{eventId}/reminder`.
   Future<String?> toggleEventReminder(String eventId) async {
+    if (!_togglingEventIds.add(eventId)) return null;
     final prevReminders = state.remindedEventIds;
     final prevEvents = state.events;
 
@@ -124,6 +207,7 @@ class CampusNotifier extends Notifier<CampusState> {
       final response = wasReminded
           ? await api.deleteJson('/campus/events/$eventId/reminder')
           : await api.postJson('/campus/events/$eventId/reminder');
+      if (!ref.mounted) return null;
 
       final serverReminded = response['is_reminded'] as bool?;
       final serverCount = (response['attendee_count'] as num?)?.toInt();
@@ -146,17 +230,21 @@ class CampusNotifier extends Notifier<CampusState> {
       }
       return null;
     } on ApiException catch (error) {
+      if (!ref.mounted) return error.message;
       state = state.copyWith(
         remindedEventIds: prevReminders,
         events: prevEvents,
       );
       return error.message;
     } catch (_) {
+      if (!ref.mounted) return 'Could not update reminder.';
       state = state.copyWith(
         remindedEventIds: prevReminders,
         events: prevEvents,
       );
       return 'Could not update reminder.';
+    } finally {
+      _togglingEventIds.remove(eventId);
     }
   }
 
@@ -166,6 +254,7 @@ class CampusNotifier extends Notifier<CampusState> {
     required String targetMentor,
     required String question,
   }) async {
+    if (_isSubmittingQuestion) return false;
     final trimmedQuestion = question.trim();
     if (trimmedQuestion.isEmpty) {
       return false;
@@ -173,6 +262,7 @@ class CampusNotifier extends Notifier<CampusState> {
 
     final trimmedTopic = topic.trim();
     final trimmedMentor = targetMentor.trim();
+    _isSubmittingQuestion = true;
 
     try {
       final response = await ref.read(apiClientProvider).postJson(
@@ -195,11 +285,14 @@ class CampusNotifier extends Notifier<CampusState> {
       return true;
     } catch (_) {
       return false;
+    } finally {
+      _isSubmittingQuestion = false;
     }
   }
 
   /// Optimistic save toggle via `POST`/`DELETE /campus/opportunities/{id}/save`.
   Future<String?> toggleSavedOpportunity(String opportunityId) async {
+    if (!_togglingOpportunityIds.add(opportunityId)) return null;
     final prevSaved = state.savedOpportunityIds;
     final wasSaved = prevSaved.contains(opportunityId);
     final nextSaved = Set<String>.from(prevSaved);
@@ -217,13 +310,18 @@ class CampusNotifier extends Notifier<CampusState> {
       } else {
         await api.postJson('/campus/opportunities/$opportunityId/save');
       }
+      if (!ref.mounted) return null;
       return null;
     } on ApiException catch (error) {
+      if (!ref.mounted) return error.message;
       state = state.copyWith(savedOpportunityIds: prevSaved);
       return error.message;
     } catch (_) {
+      if (!ref.mounted) return 'Could not update saved opportunity.';
       state = state.copyWith(savedOpportunityIds: prevSaved);
       return 'Could not update saved opportunity.';
+    } finally {
+      _togglingOpportunityIds.remove(opportunityId);
     }
   }
 }
@@ -246,6 +344,7 @@ class AlumniWishlistNotifier extends Notifier<bool> {
     try {
       final json =
           await ref.read(apiClientProvider).getJson('/campus/alumni/wishlist');
+      if (!ref.mounted) return;
       state = json['is_on_wishlist'] as bool? ?? false;
     } catch (_) {}
   }
@@ -256,8 +355,10 @@ class AlumniWishlistNotifier extends Notifier<bool> {
     try {
       final json =
           await ref.read(apiClientProvider).postJson('/campus/alumni/wishlist');
+      if (!ref.mounted) return;
       state = json['is_on_wishlist'] as bool? ?? true;
     } catch (_) {
+      if (!ref.mounted) return;
       state = false;
     }
   }

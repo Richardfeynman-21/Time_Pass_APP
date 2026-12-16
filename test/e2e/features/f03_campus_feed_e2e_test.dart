@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trashly/core/router/app_routes.dart';
+import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
 
 import '../helpers/e2e_environment.dart';
 import '../helpers/error_guard.dart';
@@ -61,7 +62,9 @@ Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
 Finder _findUpvoteButton() {
   return find.byWidgetPredicate((widget) {
     if (widget is Icon) {
-      return widget.icon == Icons.arrow_upward ||
+      return widget.icon == Icons.favorite_border ||
+          widget.icon == Icons.favorite ||
+          widget.icon == Icons.arrow_upward ||
           widget.icon == Icons.arrow_upward_rounded ||
           widget.icon == Icons.keyboard_arrow_up ||
           widget.icon == Icons.north ||
@@ -76,22 +79,14 @@ Finder _findUpvoteButton() {
   });
 }
 
-Finder _findDownvoteButton() {
-  return find.byWidgetPredicate((widget) {
-    if (widget is Icon) {
-      return widget.icon == Icons.arrow_downward ||
-          widget.icon == Icons.arrow_downward_rounded ||
-          widget.icon == Icons.keyboard_arrow_down ||
-          widget.icon == Icons.south ||
-          widget.icon == Icons.thumb_down_outlined ||
-          widget.icon == Icons.thumb_down;
-    }
-    if (widget is IconButton &&
-        (widget.tooltip?.toLowerCase().contains('downvote') ?? false)) {
-      return true;
-    }
-    return false;
-  });
+Future<void> _tapFloatingNavTab(WidgetTester tester, String label) async {
+  final tab = find.descendant(
+    of: find.byType(StitchFloatingNavBar),
+    matching: find.bySemanticsLabel(label),
+  );
+  expect(tab, findsOneWidget);
+  await tester.tap(tab);
+  await pumpAndSettleBounded(tester);
 }
 
 Finder _findPlayButton() {
@@ -177,7 +172,7 @@ void main() {
 
   group('Feature 3: Campus Feed Stream (/feed)', () {
     testWidgets(
-      'F3_T1_renders_campus_feed_light_mode_with_5_tab_shell',
+      'F3_T1_renders_campus_feed_light_mode_with_4_tab_shell',
       (tester) async {
         await guardFlutterErrors(tester, () async {
           await pumpTrashlyApp(
@@ -200,20 +195,26 @@ void main() {
           expect(find.textContaining('Trending'), findsWidgets);
           expect(find.byType(FloatingActionButton), findsOneWidget);
 
-          final navBar = find.byType(NavigationBar);
+          final navBar = find.byType(StitchFloatingNavBar);
           expect(navBar, findsOneWidget);
           for (final tab in <String>[
             'Feed',
-            'Audio',
             'Confess',
             'Campus',
             'Connect',
           ]) {
             expect(
-              find.descendant(of: navBar, matching: find.text(tab)),
+              find.descendant(of: navBar, matching: find.bySemanticsLabel(tab)),
               findsOneWidget,
             );
           }
+          expect(
+            find.descendant(
+              of: navBar,
+              matching: find.bySemanticsLabel('Audio'),
+            ),
+            findsNothing,
+          );
 
           expectNoLegacyBrandOrAiSlop(tester);
         });
@@ -255,7 +256,7 @@ void main() {
               );
 
               final navFinder = viewport.width < 600.0
-                  ? find.byType(NavigationBar)
+                  ? find.byType(StitchFloatingNavBar)
                   : find.byType(NavigationRail);
               expect(navFinder, findsOneWidget);
               expect(find.text('All'), findsOneWidget);
@@ -280,7 +281,7 @@ void main() {
 
             expect(find.textContaining('Live'), findsWidgets);
             expect(find.text('All'), findsOneWidget);
-            expect(find.byType(NavigationBar), findsOneWidget);
+            expect(find.byType(StitchFloatingNavBar), findsOneWidget);
             expectNoLegacyBrandOrAiSlop(tester);
           });
         });
@@ -372,7 +373,7 @@ void main() {
     );
 
     testWidgets(
-      'F3_T2_upvote_and_downvote_toggle_updates_tabular_score',
+      'F3_T2_like_toggle_updates_tabular_score',
       (tester) async {
         await guardFlutterErrors(tester, () async {
           await pumpTrashlyApp(
@@ -394,14 +395,6 @@ void main() {
           await tester.tap(upvoteFinder.first);
           await pumpAndSettleBounded(tester);
           expect(_readAdjacentScore(tester, upvoteFinder.first), before);
-
-          final downvoteFinder = _findDownvoteButton();
-          expect(downvoteFinder, findsWidgets);
-          await tester.ensureVisible(downvoteFinder.first);
-          await pumpAndSettleBounded(tester);
-          await tester.tap(downvoteFinder.first);
-          await pumpAndSettleBounded(tester);
-          expect(_readAdjacentScore(tester, upvoteFinder.first), before - 1);
         });
       },
     );
@@ -494,7 +487,7 @@ void main() {
     );
 
     testWidgets(
-      'F3_T2_compose_fab_opens_compose_sheet_and_submits_post',
+      'F3_T2_compose_fab_opens_composer_and_submits_post',
       (tester) async {
         await guardFlutterErrors(tester, () async {
           await pumpTrashlyApp(
@@ -505,62 +498,12 @@ void main() {
 
           await _tapVisible(tester, find.byType(FloatingActionButton));
 
-          final sheetFinder = find.byType(BottomSheet);
-          expect(sheetFinder, findsOneWidget);
+          expect(find.text('New Post'), findsOneWidget);
 
-          final sheetFields = find.descendant(
-            of: sheetFinder,
-            matching: find.byType(TextField),
-          );
-          expect(sheetFields, findsWidgets);
+          final postBodyField = find.byType(TextField);
+          expect(postBodyField, findsWidgets);
 
-          Finder postBodyField = find.descendant(
-            of: sheetFinder,
-            matching: find.byWidgetPredicate((widget) {
-              if (widget is! TextField) return false;
-              final dec = widget.decoration;
-              final label = dec?.labelText ?? '';
-              final hint = dec?.hintText ?? '';
-              return label == 'Post' ||
-                  hint.toLowerCase().contains('share an update');
-            }),
-          );
-          if (postBodyField.evaluate().isEmpty) {
-            postBodyField = sheetFields.last;
-          }
-
-          final submitFinder = find.descendant(
-            of: sheetFinder,
-            matching: find.byWidgetPredicate((widget) {
-              if (widget is ElevatedButton ||
-                  widget is FilledButton ||
-                  widget is TextButton ||
-                  widget is OutlinedButton) {
-                final texts = find.descendant(
-                  of: find.byWidget(widget),
-                  matching: find.byType(Text),
-                );
-                return texts.evaluate().any((el) {
-                  final t = el.widget as Text;
-                  final s = t.data ?? t.textSpan?.toPlainText() ?? '';
-                  return RegExp(
-                    r'publish|post|submit',
-                    caseSensitive: false,
-                  ).hasMatch(s);
-                });
-              }
-              return widget.runtimeType.toString() == 'TrashlyButton' &&
-                  find
-                      .descendant(
-                        of: find.byWidget(widget),
-                        matching: find.textContaining(
-                          RegExp(r'publish|post|submit', caseSensitive: false),
-                        ),
-                      )
-                      .evaluate()
-                      .isNotEmpty;
-            }),
-          );
+          final submitFinder = find.text('Post');
           expect(submitFinder, findsWidgets);
 
           await expectKeyboardInsetHandled(
@@ -574,9 +517,9 @@ void main() {
           await tester.tap(submitFinder.first);
           await pumpAndSettleBounded(tester);
           expect(
-            find.text('New Campus Post'),
+            find.text('New Post'),
             findsOneWidget,
-            reason: 'Whitespace-only compose must keep the compose sheet open.',
+            reason: 'Whitespace-only compose must keep the composer open.',
           );
 
           const postBody = 'Midnight maggi at 1.8K canteen!';
@@ -586,9 +529,9 @@ void main() {
           await pumpAndSettleBounded(tester);
 
           expect(
-            find.text('New Campus Post'),
+            find.text('New Post'),
             findsNothing,
-            reason: 'Compose sheet must close after publishing a valid post.',
+            reason: 'Composer must close after publishing a valid post.',
           );
           expect(find.textContaining(postBody), findsWidgets);
           expectNoLegacyBrandOrAiSlop(tester);
@@ -597,7 +540,7 @@ void main() {
     );
 
     testWidgets(
-      'F3_T2_bottom_nav_switches_all_5_tabs_without_errors',
+      'F3_T2_bottom_nav_switches_all_4_tabs_without_errors',
       (tester) async {
         await guardFlutterErrors(tester, () async {
           final semantics = tester.ensureSemantics();
@@ -607,25 +550,19 @@ void main() {
               initialLocation: AppRoutes.feed,
             );
 
-            expect(
-              await _scrollFilterStripUntilFound(
-                tester,
-                find.text('Confessions'),
-              ),
-              isTrue,
-            );
-            await _tapVisible(tester, find.text('Confessions'));
+            await tester.tap(find.text('Confessions'));
+            await pumpAndSettleBounded(tester);
 
-            await tapShellDestination(tester, 'Confess');
+            await _tapFloatingNavTab(tester, 'Confess');
             expect(_currentPath(router), AppRoutes.confessions);
 
-            await tapShellDestination(tester, 'Campus');
+            await _tapFloatingNavTab(tester, 'Campus');
             expect(_currentPath(router), AppRoutes.campus);
 
-            await tapShellDestination(tester, 'Connect');
+            await _tapFloatingNavTab(tester, 'Connect');
             expect(_currentPath(router), AppRoutes.messages);
 
-            await tapShellDestination(tester, 'Feed');
+            await _tapFloatingNavTab(tester, 'Feed');
             expect(_currentPath(router), AppRoutes.feed);
 
             final confessionsPill = find.bySemanticsLabel(
@@ -642,16 +579,16 @@ void main() {
                     .flagsCollection
                     .isSelected ==
                 Tristate.isTrue;
-            final hotPill = find.bySemanticsLabel(
-              RegExp(r'(^|\n)Hot filter(\n|$)'),
+            final allPill = find.bySemanticsLabel(
+              RegExp(r'(^|\n)All filter(\n|$)'),
             );
             expect(
-              await _scrollFilterStripUntilFound(tester, hotPill),
+              await _scrollFilterStripUntilFound(tester, allPill),
               isTrue,
             );
-            expect(hotPill, findsOneWidget);
-            final hotSelected = tester
-                    .getSemantics(hotPill)
+            expect(allPill, findsOneWidget);
+            final allSelected = tester
+                    .getSemantics(allPill)
                     .getSemanticsData()
                     .flagsCollection
                     .isSelected ==
@@ -660,17 +597,17 @@ void main() {
               confessionsSelected,
               isTrue,
               reason:
-                  'Confessions filter pill must remain selected after cycling all 5 tabs.',
+                  'Confessions filter pill must remain selected after cycling all 4 tabs.',
             );
             expect(
-              hotSelected,
+              allSelected,
               isFalse,
               reason:
-                  'Hot filter pill must not reset to selected after cycling all 5 tabs.',
+                  'All filter pill must not reset to selected after cycling all 4 tabs.',
             );
             expect(
               find.textContaining(
-                RegExp(r'Guess Who|@quantum_drifter', caseSensitive: false),
+                RegExp(r'Guess Who|@anonymous', caseSensitive: false),
               ),
               findsWidgets,
               reason:
@@ -686,6 +623,47 @@ void main() {
           } finally {
             semantics.dispose();
           }
+        });
+      },
+    );
+
+    testWidgets(
+      'F3_T2_post_options_sheet_and_toast_render_above_floating_nav',
+      (tester) async {
+        await guardFlutterErrors(tester, () async {
+          await pumpTrashlyApp(
+            tester,
+            initialLocation: AppRoutes.feed,
+            viewport: Viewports.standardAndroid,
+          );
+
+          final moreBtn = find.byIcon(Icons.more_horiz).first;
+          await _tapVisible(tester, moreBtn);
+
+          expect(find.text('Post Options'), findsOneWidget);
+          expect(find.text('Cancel'), findsOneWidget);
+
+          // Tapping the lowest button in the Post Options sheet must hit Cancel directly
+          // (not be occluded by StitchFloatingNavBar underneath).
+          await tester.tap(find.text('Cancel'));
+          await pumpAndSettleBounded(tester);
+          expect(find.text('Post Options'), findsNothing);
+
+          // Reopen Post Options and trigger Copy Post Link -> toast must clear above nav bar.
+          await _tapVisible(tester, moreBtn);
+          await tester.tap(find.text('Copy Post Link'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+
+          final navRect = tester.getRect(find.byType(StitchFloatingNavBar));
+          final toastText = find.text('Post link copied to clipboard');
+          expect(toastText, findsOneWidget);
+          final toastRect = tester.getRect(toastText);
+          expect(
+            toastRect.bottom,
+            lessThan(navRect.top),
+            reason: 'Floating toast must clear above the floating bottom nav bar.',
+          );
         });
       },
     );

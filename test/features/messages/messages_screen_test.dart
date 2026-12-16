@@ -7,6 +7,7 @@ import 'package:trashly/core/theme/app_colors.dart';
 import 'package:trashly/core/theme/app_spacing.dart';
 import 'package:trashly/core/theme/app_theme.dart';
 import 'package:trashly/core/widgets/trashly_avatar.dart';
+import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
 import 'package:trashly/features/messages/domain/models/messages_models.dart';
 import 'package:trashly/features/messages/presentation/screens/chat_reveal_screen.dart';
 import 'package:trashly/features/messages/presentation/screens/messages_screen.dart';
@@ -120,10 +121,18 @@ void main() {
 
           expect(tester.takeException(), isNull);
           expect(find.text('Messages'), findsOneWidget);
-          expect(find.text('4 Active'), findsOneWidget);
-          expect(find.text('Match Deck'), findsOneWidget);
-          expect(find.text('@coffee_at_2am'), findsOneWidget);
-          expect(find.text('@neon_cipher'), findsOneWidget);
+          expect(find.text('Sparks Match Deck'), findsOneWidget);
+          expect(find.text('24 people active on campus now'), findsOneWidget);
+          expect(find.text('NEW SPARKS'), findsOneWidget);
+          expect(find.text('CHATS'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byType(ConversationTile),
+              matching: find.text('@coffee_at_2am'),
+            ),
+            findsOneWidget,
+          );
+          expect(find.text('@botanics_dept'), findsOneWidget);
           await tester.scrollUntilVisible(
             find.text('@night_owl_404'),
             120,
@@ -155,27 +164,38 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    for (final viewport in <Size>[
-      const Size(360, 640),
-      const Size(600, 960),
+    for (final (viewport, scale) in <(Size, double)>[
+      (const Size(360, 640), 1.3),
+      (const Size(360, 640), 1.5),
+      (const Size(600, 960), 1.3),
     ]) {
       testWidgets(
-          'renders cleanly at ${viewport.width.toInt()}x${viewport.height.toInt()} with 1.3x TextScaler',
+          'renders cleanly at ${viewport.width.toInt()}x${viewport.height.toInt()} with ${scale}x TextScaler',
           (tester) async {
         await _pumpMessagesScreen(
           tester,
           viewport: viewport,
-          textScale: 1.3,
+          textScale: scale,
         );
 
         expect(tester.takeException(), isNull);
         expect(find.text('Messages'), findsOneWidget);
+        final coffeeTileText = find.descendant(
+          of: find.byType(ConversationTile),
+          matching: find.text('@coffee_at_2am'),
+        );
         await tester.scrollUntilVisible(
-          find.text('@coffee_at_2am'),
+          coffeeTileText,
           120,
           scrollable: find.byType(Scrollable).first,
         );
-        expect(find.text('@coffee_at_2am'), findsOneWidget);
+        expect(coffeeTileText, findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('@campus_vinyl'),
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('@campus_vinyl'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
@@ -183,9 +203,9 @@ void main() {
     testWidgets('interactive targets satisfy >= 48dp height', (tester) async {
       await _pumpMessagesScreen(tester, viewport: const Size(360, 640));
 
-      final matchDeckSize = tester.getSize(find.text('Match Deck'));
+      final matchDeckSize = tester.getSize(find.text('Sparks Match Deck'));
       final matchDeckButton = find.ancestor(
-        of: find.text('Match Deck'),
+        of: find.text('Sparks Match Deck'),
         matching: find.byType(InkWell),
       );
       expect(matchDeckSize.height, greaterThan(0));
@@ -194,22 +214,20 @@ void main() {
         greaterThanOrEqualTo(AppSpacing.minTouchTarget),
       );
 
-      for (final chipLabel in <String>[
-        'All Chats (4)',
-        'Mutual Reveals (1)',
-      ]) {
-        final chipTarget = find.ancestor(
-          of: find.text(chipLabel),
-          matching: find.byType(InkWell),
-        );
-        expect(
-          tester.getSize(chipTarget.first).height,
-          greaterThanOrEqualTo(AppSpacing.minTouchTarget),
-        );
-      }
+      final sparkAvatarTarget = find.ancestor(
+        of: find.text('CA'),
+        matching: find.byType(InkWell),
+      );
+      expect(
+        tester.getSize(sparkAvatarTarget.first).height,
+        greaterThanOrEqualTo(AppSpacing.minTouchTarget),
+      );
 
       final tileTarget = find.ancestor(
-        of: find.text('@coffee_at_2am'),
+        of: find.descendant(
+          of: find.byType(ConversationTile),
+          matching: find.text('@coffee_at_2am'),
+        ),
         matching: find.byType(InkWell),
       );
       expect(
@@ -220,21 +238,30 @@ void main() {
   });
 
   group('MessagesScreen filtering & interactions', () {
-    testWidgets('filter chips filter conversations and show empty state recovery',
+    testWidgets('search filters conversations and shows empty state recovery',
         (tester) async {
       await _pumpMessagesScreen(tester, viewport: const Size(412, 915));
 
-      await tester.tap(find.text('Mutual Reveals (1)'));
+      await tester.enterText(find.byType(TextField), 'Kabir');
       await tester.pumpAndSettle();
 
       expect(find.text('@campus_vinyl'), findsOneWidget);
-      expect(find.text('@coffee_at_2am'), findsNothing);
-      expect(find.text("Identity Revealed: Kabir V. (EEE '25)"), findsOneWidget);
+      expect(find.text('@botanics_dept'), findsNothing);
+      expect(
+        find.text(
+          "Kabir V. (EEE '25) · Catching the SAC acoustic set tonight!",
+        ),
+        findsOneWidget,
+      );
 
-      await tester.tap(find.text('All Chats (4)'));
+      await tester.enterText(find.byType(TextField), 'zzznomatch');
       await tester.pumpAndSettle();
 
-      expect(find.text('@coffee_at_2am'), findsOneWidget);
+      expect(find.text('No matching conversations'), findsOneWidget);
+      await tester.tap(find.text('Clear search'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('@botanics_dept'), findsOneWidget);
     });
 
     testWidgets('tapping @coffee_at_2am clears unread badge and navigates',
@@ -246,13 +273,28 @@ void main() {
         onOpenChat: (id) => openedChatId = id,
       );
 
-      expect(find.text('1'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.label == 'Unread',
+        ),
+        findsOneWidget,
+      );
 
-      await tester.tap(find.text('@coffee_at_2am'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ConversationTile),
+          matching: find.text('@coffee_at_2am'),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(openedChatId, '1');
-      expect(find.text('1'), findsNothing);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.label == 'Unread',
+        ),
+        findsNothing,
+      );
     });
 
     testWidgets(
@@ -265,6 +307,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
+      final backend = TestBackendBundle();
       final router = GoRouter(
         initialLocation: AppRoutes.messages,
         routes: <RouteBase>[
@@ -283,6 +326,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          overrides: backend.overrides,
           child: MaterialApp.router(
             theme: TrashlyTheme.light,
             routerConfig: router,
@@ -291,21 +335,36 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('1'), findsOneWidget);
-      await tester.tap(find.text('@coffee_at_2am'));
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.label == 'Unread',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ConversationTile),
+          matching: find.text('@coffee_at_2am'),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(find.byType(ChatRevealScreen), findsOneWidget);
-      expect(find.text('18:42'), findsOneWidget);
+      expect(find.text('Today, 23:41'), findsOneWidget);
 
-      await tester.tap(find.byIcon(Icons.arrow_back));
+      await tester.tap(find.byIcon(Icons.arrow_back_ios_new));
       await tester.pumpAndSettle();
 
       expect(find.byType(MessagesScreen), findsOneWidget);
-      expect(find.text('1'), findsNothing);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.label == 'Unread',
+        ),
+        findsNothing,
+      );
     });
 
-    testWidgets('tapping Match Deck navigates via GoRouter to /connect',
+    testWidgets('tapping Sparks Match Deck navigates via GoRouter to /connect',
         (tester) async {
       tester.view.physicalSize = const Size(412, 915);
       tester.view.devicePixelRatio = 1.0;
@@ -314,6 +373,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
+      final backend = TestBackendBundle();
       final router = GoRouter(
         initialLocation: AppRoutes.messages,
         routes: <RouteBase>[
@@ -337,6 +397,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          overrides: backend.overrides,
           child: MaterialApp.router(
             theme: TrashlyTheme.light,
             routerConfig: router,
@@ -345,10 +406,33 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Match Deck'));
+      await tester.tap(find.text('Sparks Match Deck'));
       await tester.pumpAndSettle();
 
       expect(find.text('Connect Route'), findsOneWidget);
+    });
+
+    testWidgets('strict deck gate prompts deck creation before showing profiles or chats',
+        (tester) async {
+      final backend = TestBackendBundle(onboarded: false);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: backend.overrides,
+          child: const MaterialApp(
+            home: MessagesScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Create your Match Deck first'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('create_deck_gate_cta')),
+        findsOneWidget,
+      );
+      expect(find.text('Sparks Match Deck'), findsNothing);
+      expect(find.text('@coffee_at_2am'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets(
@@ -412,6 +496,18 @@ void main() {
 
       expect(find.text('☕'), findsNWidgets(2));
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('header renders StitchProfileHeaderButton instead of new chat icon',
+        (tester) async {
+      await _pumpMessagesScreen(tester, viewport: const Size(412, 915));
+
+      expect(find.byType(StitchProfileHeaderButton), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('messages_new_chat_button')),
+        findsNothing,
+      );
+      expect(find.byIcon(Icons.edit_square), findsNothing);
     });
   });
 }

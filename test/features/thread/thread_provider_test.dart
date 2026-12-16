@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:trashly/features/feed/domain/models/feed_models.dart';
+import 'package:trashly/features/feed/presentation/providers/feed_provider.dart';
 import 'package:trashly/features/thread/domain/models/thread_models.dart';
 import 'package:trashly/features/thread/presentation/providers/thread_provider.dart';
 
@@ -261,6 +263,78 @@ void main() {
       expect(after.score, before.score + 1);
       expect(after.isBookmarked, !before.isBookmarked);
       expect(after.totalResponses, before.totalResponses + 1);
+    });
+
+    test('votePoll updates thread poll and synchronizes with feedProvider',
+        () async {
+      final container = await createLoadedContainer();
+      await container.read(feedProvider.notifier).loadFeed();
+
+      final notifier = container.read(threadDirectoryProvider.notifier);
+      final initialThread =
+          container.read(threadDirectoryProvider).threadForId('1')!;
+      expect(initialThread.poll, isNotNull);
+      expect(initialThread.poll!.totalVotes, 40);
+
+      final err = await notifier.votePoll('1', 'o1');
+      expect(err, isNull);
+
+      final updatedThread =
+          container.read(threadDirectoryProvider).threadForId('1')!;
+      expect(updatedThread.poll!.userVotedOptionId, 'o1');
+      expect(updatedThread.poll!.totalVotes, 41);
+
+      final syncedFeedPost = container
+          .read(feedProvider)
+          .posts
+          .firstWhere((p) => p.id == '1');
+      expect(syncedFeedPost.poll?.userVotedOptionId, 'o1');
+      expect(syncedFeedPost.poll?.totalVotes, 41);
+    });
+
+    test('loads whisper audio metadata and toggles playback on thread 3',
+        () async {
+      final container = await createLoadedContainer();
+      final notifier = container.read(threadDirectoryProvider.notifier);
+
+      await notifier.loadThread('3');
+      final whisperThread =
+          container.read(threadDirectoryProvider).threadForId('3')!;
+      expect(whisperThread.kind, FeedPostKind.whisperAudio);
+      expect(whisperThread.hasAudio, isTrue);
+      expect(whisperThread.audioDurationLabel, '0:18');
+      expect(whisperThread.voiceMask, 'deepShadow');
+      expect(whisperThread.waveformBars, isNotEmpty);
+
+      await notifier.toggleWhisperPlayback('3');
+      expect(container.read(feedProvider).activeWhisperPostId, '3');
+
+      await notifier.toggleWhisperPlayback('3');
+      expect(container.read(feedProvider).activeWhisperPostId, isNull);
+    });
+
+    test('concurrent submitReply calls on the same thread post only once',
+        () async {
+      final container = await createLoadedContainer();
+      final notifier = container.read(threadDirectoryProvider.notifier);
+
+      final beforeCount =
+          container.read(threadDirectoryProvider).threadForId('1')!.totalResponses;
+
+      final results = await Future.wait<String?>(<Future<String?>>[
+        notifier.submitReply('1', 'Single reply only'),
+        notifier.submitReply('1', 'Single reply only'),
+        notifier.submitReply('1', 'Single reply only'),
+        notifier.submitReply('1', 'Single reply only'),
+      ]);
+
+      expect(results.every((err) => err == null), isTrue);
+      final updated = container.read(threadDirectoryProvider).threadForId('1')!;
+      expect(updated.totalResponses, beforeCount + 1);
+      expect(
+        updated.comments.where((c) => c.body == 'Single reply only').length,
+        1,
+      );
     });
   });
 }

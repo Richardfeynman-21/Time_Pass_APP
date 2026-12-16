@@ -293,6 +293,7 @@ void main() {
 
           final searchField = find.byType(TextField).first;
           await tester.enterText(searchField, 'zzzz_nonexistent_topic_999');
+          await tester.pump(const Duration(milliseconds: 350));
           await pumpAndSettleBounded(tester);
 
           expect(
@@ -440,7 +441,7 @@ void main() {
             initialLocation: AppRoutes.feedSearch,
           );
 
-          final channel = find.textContaining('Hot Takes');
+          final channel = find.textContaining('Film Club');
           expect(await _scrollUntilFound(tester, channel), isTrue);
           await _tapVisible(tester, channel);
 

@@ -8,10 +8,9 @@ import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/trashly_avatar.dart';
-import '../../../../core/widgets/trashly_card.dart';
 import '../../domain/models/thread_models.dart';
 
-/// Nested comment card replicating Stitch `02` (Light) & `43` (Dark).
+/// X-style connected thread comment row with vertical thread spine and zero nested boxes.
 class ThreadCommentTile extends StatelessWidget {
   const ThreadCommentTile({
     super.key,
@@ -19,209 +18,241 @@ class ThreadCommentTile extends StatelessWidget {
     required this.onUpvoteComment,
     required this.onReplyToComment,
     this.depth = 0,
+    this.hasNextSibling = false,
   });
 
   final ThreadComment comment;
   final ValueChanged<String> onUpvoteComment;
   final void Function(String commentId, String handle) onReplyToComment;
   final int depth;
+  final bool hasNextSibling;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.trashlyColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textTheme = Theme.of(context).textTheme;
-    final isNested = depth > 0;
+    final hasReplies = comment.replies.isNotEmpty;
+    final showDownConnector = hasReplies || hasNextSibling;
+    final avatarSize = depth == 0 ? 34.0 : 28.0;
 
     final avatarBg = isDark
         ? const Color(0xFF222328)
         : AppColors.lightSurfaceContainerHigh;
-    final nestedBg = isDark
-        ? const Color(0xFF16171A)
-        : AppColors.lightSurfaceContainerLow;
+    final threadLineColor = isDark
+        ? const Color(0xFF2E3038)
+        : AppColors.lightBorderCard;
 
-    final Widget commentContent = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    final Widget commentRow = Padding(
+      padding: EdgeInsets.fromLTRB(
+        depth == 0 ? AppSpacing.md : 0,
+        depth == 0 ? 10 : 4,
+        depth == 0 ? AppSpacing.xs : 0,
+        0,
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            if (!isNested) ...<Widget>[
-              TrashlyAvatar(
-                initials: _initialsFromHandle(comment.authorHandle),
-                size: 28,
-                backgroundColor: avatarBg,
-                borderColor: colors.border,
-                semanticLabel: '${comment.authorHandle} avatar',
-              ),
-              const SizedBox(width: AppSpacing.sm),
-            ],
-            Expanded(
+            // Avatar + X Vertical Thread Spine
+            SizedBox(
+              width: 34,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: <Widget>[
-                      Expanded(
-                        child: Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: <Widget>[
-                            if (isNested)
-                              Container(
-                                width: 8,
-                                height: 8,
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? AppColors.darkRose
-                                      : AppColors.lightInkPrimary,
-                                  shape: BoxShape.circle,
+                  TrashlyAvatar(
+                    imageUrl: comment.authorAvatarUrl,
+                    emoji: comment.authorAvatarEmoji,
+                    initials: _initialsFromHandle(comment.authorHandle),
+                    size: avatarSize,
+                    backgroundColor: avatarBg,
+                    borderColor: colors.border,
+                    semanticLabel: '${comment.authorHandle} avatar',
+                  ),
+                  if (showDownConnector)
+                    Expanded(
+                      child: Center(
+                        child: Container(
+                          width: 2,
+                          margin: const EdgeInsets.only(top: 4),
+                          color: threadLineColor,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(bottom: hasReplies ? 6 : 2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    // Author & Badge Row
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: <Widget>[
+                        Expanded(
+                          child: Wrap(
+                            spacing: 5,
+                            runSpacing: 2,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: <Widget>[
+                              Text(
+                                comment.authorHandle,
+                                style: textTheme.labelLarge?.copyWith(
+                                  color: colors.inkPrimary,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
-                            Text(
-                              comment.authorHandle,
-                              style: textTheme.labelLarge?.copyWith(
-                                color: colors.inkPrimary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            if (comment.isOp)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 1,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: avatarBg,
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  'OP',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w600,
-                                    color: colors.inkMuted,
+                              if (comment.isOp)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? AppColors.darkRose
+                                            .withValues(alpha: 0.18)
+                                        : AppColors.lightBlueSoft,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    'OP',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: isDark
+                                          ? AppColors.darkRose
+                                          : AppColors.lightBlueAccent,
+                                    ),
                                   ),
                                 ),
+                              Text(
+                                comment.authorMeta != null
+                                    ? '· ${comment.authorMeta}'
+                                    : '· ${comment.timeAgo}',
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: colors.inkMuted,
+                                  fontSize: 12,
+                                ),
                               ),
-                            Text(
-                              comment.authorMeta != null
-                                  ? '· ${comment.authorMeta}'
-                                  : '· ${comment.timeAgo}',
-                              style: textTheme.labelSmall?.copyWith(
-                                color: colors.inkMuted,
+                            ],
+                          ),
+                        ),
+                        if (comment.badgeLabel != null) ...<Widget>[
+                          const SizedBox(width: AppSpacing.xs),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              if (comment.badgeLabel!
+                                  .toLowerCase()
+                                  .contains('verified')) ...<Widget>[
+                                Icon(
+                                  Icons.verified,
+                                  size: 13,
+                                  color: colors.accentBlue,
+                                ),
+                                const SizedBox(width: 2),
+                              ],
+                              Text(
+                                comment.badgeLabel!,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: comment.badgeLabel!
+                                          .toLowerCase()
+                                          .contains('verified')
+                                      ? colors.accentBlue
+                                      : colors.inkMuted,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+
+                    const SizedBox(height: 3),
+
+                    // Comment Body
+                    Padding(
+                      padding: const EdgeInsets.only(right: AppSpacing.xs),
+                      child: Text(
+                        comment.body,
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: colors.inkPrimary,
+                          fontSize: 14,
+                          height: 1.38,
                         ),
                       ),
-                      if (comment.badgeLabel != null) ...<Widget>[
-                        const SizedBox(width: AppSpacing.xs),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            if (comment.badgeLabel!
-                                .toLowerCase()
-                                .contains('verified')) ...<Widget>[
-                              Icon(
-                                Icons.verified,
-                                size: 12,
-                                color: colors.accentBlue,
-                              ),
-                              const SizedBox(width: 2),
-                            ],
-                            Text(
-                              comment.badgeLabel!,
-                              style: textTheme.labelSmall?.copyWith(
-                                color: comment.badgeLabel!
-                                        .toLowerCase()
-                                        .contains('verified')
-                                    ? colors.accentBlue
-                                    : colors.inkMuted,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
+                    ),
+
+                    // Compact Action Row (48x48dp hitboxes)
+                    Wrap(
+                      spacing: AppSpacing.xs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        _CommentActionButton(
+                          key: ValueKey<String>('comment_upvote_${comment.id}'),
+                          semanticLabel:
+                              'Upvote comment by ${comment.authorHandle}',
+                          icon: Icons.north,
+                          label: '${comment.score}',
+                          isActive: comment.isUpvoted,
+                          onPressed: () => onUpvoteComment(comment.id),
+                        ),
+                        _CommentActionButton(
+                          key: ValueKey<String>('comment_reply_${comment.id}'),
+                          semanticLabel: 'Reply to ${comment.authorHandle}',
+                          icon: Icons.chat_bubble_outline,
+                          label: 'Reply',
+                          isActive: false,
+                          onPressed: () => onReplyToComment(
+                            comment.id,
+                            comment.authorHandle,
+                          ),
                         ),
                       ],
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    comment.body,
-                    style: textTheme.bodySmall?.copyWith(
-                      color: isNested ? colors.inkMuted : colors.inkPrimary,
-                      fontSize: 13.5,
-                      height: 1.4,
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Wrap(
-                    spacing: AppSpacing.xs,
-                    runSpacing: AppSpacing.xxs,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: <Widget>[
-                      _CommentActionButton(
-                        key: ValueKey<String>('comment_upvote_${comment.id}'),
-                        semanticLabel:
-                            'Upvote comment by ${comment.authorHandle}',
-                        icon: Icons.north,
-                        label: '${comment.score}',
-                        isActive: comment.isUpvoted,
-                        onPressed: () => onUpvoteComment(comment.id),
-                      ),
-                      _CommentActionButton(
-                        key: ValueKey<String>('comment_reply_${comment.id}'),
-                        semanticLabel: 'Reply to ${comment.authorHandle}',
-                        icon: Icons.reply,
-                        label: 'Reply',
-                        isActive: false,
-                        onPressed: () => onReplyToComment(
-                          comment.id,
-                          comment.authorHandle,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (comment.replies.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: AppSpacing.xs),
-                    for (var i = 0; i < comment.replies.length; i++) ...<Widget>[
-                      if (i > 0) const SizedBox(height: AppSpacing.xs),
-                      Container(
-                        padding: const EdgeInsets.all(AppSpacing.sm),
-                        decoration: BoxDecoration(
-                          color: nestedBg,
-                          borderRadius: AppRadius.mdAll,
-                        ),
-                        child: ThreadCommentTile(
-                          comment: comment.replies[i],
-                          onUpvoteComment: onUpvoteComment,
-                          onReplyToComment: onReplyToComment,
-                          depth: depth + 1,
-                        ),
-                      ),
-                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ],
         ),
-      ],
+      ),
     );
 
-    if (isNested) {
-      return commentContent;
+    if (!hasReplies) {
+      return commentRow;
     }
 
-    return TrashlyCard(
-      borderRadius: AppRadius.input,
-      backgroundColor: colors.cardSurface,
-      borderColor: isDark ? colors.border : AppColors.lightBorderCard,
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: commentContent,
+    // Flatten nested replies past depth 1 horizontally so text never gets squished
+    return ColoredBox(
+      color: colors.canvas,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          commentRow,
+          for (var i = 0; i < comment.replies.length; i++)
+            Padding(
+              padding: EdgeInsets.only(
+                left: depth == 0 ? AppSpacing.md : 0,
+                right: depth == 0 ? AppSpacing.xs : 0,
+              ),
+              child: ThreadCommentTile(
+                key: ValueKey<String>(comment.replies[i].id),
+                comment: comment.replies[i],
+                onUpvoteComment: onUpvoteComment,
+                onReplyToComment: onReplyToComment,
+                depth: depth + 1,
+                hasNextSibling: i < comment.replies.length - 1,
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -259,7 +290,7 @@ class _CommentActionButton extends StatelessWidget {
     final colors = context.trashlyColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textTheme = Theme.of(context).textTheme;
-    final activeColor = isDark ? AppColors.darkRose : colors.primaryAction;
+    final activeColor = isDark ? AppColors.darkRose : colors.accentBlue;
     final fg = isActive ? activeColor : colors.inkMuted;
 
     void handleTap() {
@@ -288,8 +319,8 @@ class _CommentActionButton extends StatelessWidget {
               heightFactor: 1.0,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.xs,
-                  vertical: AppSpacing.xs,
+                  horizontal: 6,
+                  vertical: 6,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -301,12 +332,12 @@ class _CommentActionButton extends StatelessWidget {
                       style: AppTypography.tabular(
                         textTheme.labelSmall ??
                             const TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               fontWeight: FontWeight.w500,
                             ),
                       ).copyWith(
                         color: fg,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
                       ),
                     ),
                   ],

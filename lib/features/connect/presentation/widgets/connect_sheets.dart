@@ -9,7 +9,6 @@ import '../../domain/models/connect_models.dart';
 
 /// Actions available in the profile card `more_horiz` bottom sheet.
 enum ConnectProfileOption {
-  wave,
   hide,
   report,
 }
@@ -21,6 +20,7 @@ Future<ConnectAudienceFilter?> showConnectFilterSheet(
 }) {
   return showModalBottomSheet<ConnectAudienceFilter>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
     builder: (sheetContext) {
@@ -101,6 +101,7 @@ Future<ConnectProfileOption?> showConnectOptionsSheet(
 }) {
   return showModalBottomSheet<ConnectProfileOption>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
     builder: (sheetContext) {
@@ -144,13 +145,6 @@ Future<ConnectProfileOption?> showConnectOptionsSheet(
               ),
               const SizedBox(height: AppSpacing.md),
               _OptionActionTile(
-                icon: Icons.waving_hand_outlined,
-                label: 'Send Quick Wave',
-                onTap: () =>
-                    Navigator.of(sheetContext).pop(ConnectProfileOption.wave),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              _OptionActionTile(
                 icon: Icons.visibility_off_outlined,
                 label: 'Hide Profile',
                 onTap: () =>
@@ -187,6 +181,7 @@ Future<void> showMutualMatchSheet(
 }) {
   return showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
     builder: (sheetContext) {
@@ -303,6 +298,7 @@ Future<void> showMutualMatchSheet(
 Future<void> showConnectPreferencesSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
     builder: (sheetContext) {

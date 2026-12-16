@@ -37,15 +37,41 @@ final deckPresetsProvider =
 
 /// Notifier managing user profile, match deck customization, privacy, and preferences.
 class ProfileNotifier extends Notifier<UserProfileState> {
+  Future<String?>? _refreshProfileFuture;
+  bool _isUpdatingHandle = false;
+  bool _isUpdatingBio = false;
+  bool _isUpdatingAvatar = false;
+  bool _isSavingDeck = false;
+  bool _isUpdatingAboutMe = false;
+  bool _isUpdatingPrivacy = false;
+  bool _isUpdatingNotifications = false;
+  bool _isSubmittingFeedback = false;
+  bool _isDeletingAccount = false;
+
   @override
   UserProfileState build() {
     return ref.watch(sessionProvider.select((s) => s.user));
   }
 
   /// Fetches `GET /users/me` and syncs the unified session state.
-  Future<String?> refreshProfile() async {
+  Future<String?> refreshProfile() {
+    final inFlight = _refreshProfileFuture;
+    if (inFlight != null) return inFlight;
+
+    final future = _performRefreshProfile();
+    _refreshProfileFuture = future;
+    future.whenComplete(() {
+      if (identical(_refreshProfileFuture, future)) {
+        _refreshProfileFuture = null;
+      }
+    });
+    return future;
+  }
+
+  Future<String?> _performRefreshProfile() async {
     try {
       final json = await ref.read(apiClientProvider).getJson('/users/me');
+      if (!ref.mounted) return null;
       final user = UserProfileState.fromJson(json);
       state = user;
       ref.read(sessionProvider.notifier).updateUser(user);
@@ -59,6 +85,7 @@ class ProfileNotifier extends Notifier<UserProfileState> {
 
   /// Validates `^[a-zA-Z0-9_]{3,20}$` and saves via `PATCH /users/me/handle`.
   Future<String?> updateHandle(String rawHandle) async {
+    if (_isUpdatingHandle) return null;
     final cleaned = rawHandle.trim().replaceFirst(RegExp(r'^@+'), '');
     final syntax = AuthNotifier.validateHandleSyntax(cleaned);
     if (syntax != HandleAvailability.available) {
@@ -72,11 +99,13 @@ class ProfileNotifier extends Notifier<UserProfileState> {
       };
     }
 
+    _isUpdatingHandle = true;
     try {
       final json = await ref.read(apiClientProvider).patchJson(
         '/users/me/handle',
         data: <String, dynamic>{'handle': cleaned},
       );
+      if (!ref.mounted) return null;
       final updatedHandle =
           (json['handle'] as String? ?? cleaned).replaceFirst(RegExp(r'^@+'), '');
       final updated = state.copyWith(handle: updatedHandle);
@@ -87,11 +116,14 @@ class ProfileNotifier extends Notifier<UserProfileState> {
       return error.message;
     } catch (_) {
       return 'Could not update handle. Please try again.';
+    } finally {
+      _isUpdatingHandle = false;
     }
   }
 
   /// Saves bio (`<= 120` chars) via `PATCH /users/me`.
   Future<String?> updateBio(String bio) async {
+    if (_isUpdatingBio) return null;
     final trimmed = bio.trim();
     if (trimmed.isEmpty) {
       return 'Bio cannot be empty.';
@@ -99,11 +131,13 @@ class ProfileNotifier extends Notifier<UserProfileState> {
     if (trimmed.length > 120) {
       return 'Bio must be 120 characters or less.';
     }
+    _isUpdatingBio = true;
     try {
       final json = await ref.read(apiClientProvider).patchJson(
         '/users/me',
         data: <String, dynamic>{'bio': trimmed},
       );
+      if (!ref.mounted) return null;
       final updated = json.containsKey('handle')
           ? UserProfileState.fromJson(json)
           : state.copyWith(bio: trimmed);
@@ -114,16 +148,21 @@ class ProfileNotifier extends Notifier<UserProfileState> {
       return error.message;
     } catch (_) {
       return 'Could not update bio.';
+    } finally {
+      _isUpdatingBio = false;
     }
   }
 
   /// Saves avatar emoji via `PATCH /users/me`.
   Future<String?> updateAvatarEmoji(String emoji) async {
+    if (_isUpdatingAvatar) return null;
+    _isUpdatingAvatar = true;
     try {
       final json = await ref.read(apiClientProvider).patchJson(
         '/users/me',
         data: <String, dynamic>{'avatar_emoji': emoji},
       );
+      if (!ref.mounted) return null;
       final updated = json.containsKey('handle')
           ? UserProfileState.fromJson(json)
           : state.copyWith(avatarEmoji: emoji);
@@ -134,6 +173,8 @@ class ProfileNotifier extends Notifier<UserProfileState> {
       return error.message;
     } catch (_) {
       return 'Could not update avatar.';
+    } finally {
+      _isUpdatingAvatar = false;
     }
   }
 
@@ -142,24 +183,30 @@ class ProfileNotifier extends Notifier<UserProfileState> {
     required String activeDeckId,
     required String promptLabel,
     required String promptAnswer,
+    String secondPromptLabel = '',
+    String secondPromptAnswer = '',
     required List<String> chips,
     required bool showInConnect,
   }) async {
+    if (_isSavingDeck) return null;
     final trimmedPrompt = promptLabel.trim();
     final trimmedAnswer = promptAnswer.trim();
+    final trimmedSecondPrompt = secondPromptLabel.trim();
+    final trimmedSecondAnswer = secondPromptAnswer.trim();
     if (trimmedPrompt.isEmpty) {
       return 'Please choose or enter a lead prompt.';
     }
     if (trimmedAnswer.isEmpty) {
       return 'Please enter your prompt answer.';
     }
-    if (trimmedAnswer.length > 110) {
+    if (trimmedAnswer.length > 110 || trimmedSecondAnswer.length > 110) {
       return 'Prompt answer must be 110 characters or less.';
     }
     if (chips.isEmpty || chips.length > 4) {
       return 'Select 1 to 4 vibe chips.';
     }
 
+    _isSavingDeck = true;
     try {
       final json = await ref.read(apiClientProvider).putJson(
         '/users/me/deck',
@@ -167,16 +214,23 @@ class ProfileNotifier extends Notifier<UserProfileState> {
           'active_deck_id': activeDeckId,
           'lead_prompt_label': trimmedPrompt,
           'lead_prompt_answer': trimmedAnswer,
+          if (trimmedSecondPrompt.isNotEmpty)
+            'second_prompt_label': trimmedSecondPrompt,
+          if (trimmedSecondAnswer.isNotEmpty)
+            'second_prompt_answer': trimmedSecondAnswer,
           'vibe_chips': chips,
           'show_deck_in_connect': showInConnect,
         },
       );
+      if (!ref.mounted) return null;
       final updated = json.containsKey('handle')
           ? UserProfileState.fromJson(json)
           : state.copyWith(
               activeDeckId: activeDeckId,
               leadPromptLabel: trimmedPrompt,
               leadPromptAnswer: trimmedAnswer,
+              secondPromptLabel: trimmedSecondPrompt,
+              secondPromptAnswer: trimmedSecondAnswer,
               vibeChips: chips,
               showDeckInConnect: showInConnect,
             );
@@ -187,29 +241,31 @@ class ProfileNotifier extends Notifier<UserProfileState> {
       return error.message;
     } catch (_) {
       return 'Could not save match deck.';
+    } finally {
+      _isSavingDeck = false;
     }
   }
 
-  /// Saves About Me settings via `PATCH /users/me/about`.
+  /// Saves About Me interests via `PATCH /users/me/about`.
   Future<String?> updateAboutMe({
-    required String gender,
     required List<String> interests,
   }) async {
+    if (_isUpdatingAboutMe) return null;
     if (interests.isEmpty || interests.length > 6) {
       return 'Select 1 to 6 interests.';
     }
+    _isUpdatingAboutMe = true;
     try {
       final json = await ref.read(apiClientProvider).patchJson(
         '/users/me/about',
         data: <String, dynamic>{
-          if (gender.trim().isNotEmpty) 'gender': gender.trim(),
           'interests': interests,
         },
       );
+      if (!ref.mounted) return null;
       final updated = json.containsKey('handle')
           ? UserProfileState.fromJson(json)
           : state.copyWith(
-              gender: gender,
               interests: interests,
             );
       state = updated;
@@ -219,6 +275,8 @@ class ProfileNotifier extends Notifier<UserProfileState> {
       return error.message;
     } catch (_) {
       return 'Could not save About Me settings.';
+    } finally {
+      _isUpdatingAboutMe = false;
     }
   }
 
@@ -229,6 +287,8 @@ class ProfileNotifier extends Notifier<UserProfileState> {
     required bool hideBranchAndYear,
     required bool anonymousConfessionMode,
   }) async {
+    if (_isUpdatingPrivacy) return null;
+    _isUpdatingPrivacy = true;
     try {
       final json = await ref.read(apiClientProvider).patchJson(
         '/users/me/privacy',
@@ -239,6 +299,7 @@ class ProfileNotifier extends Notifier<UserProfileState> {
           'anonymous_confession_mode': anonymousConfessionMode,
         },
       );
+      if (!ref.mounted) return null;
       final updated = json.containsKey('handle')
           ? UserProfileState.fromJson(json)
           : state.copyWith(
@@ -254,6 +315,8 @@ class ProfileNotifier extends Notifier<UserProfileState> {
       return error.message;
     } catch (_) {
       return 'Could not save privacy settings.';
+    } finally {
+      _isUpdatingPrivacy = false;
     }
   }
 
@@ -263,10 +326,12 @@ class ProfileNotifier extends Notifier<UserProfileState> {
     bool? messages,
     bool? confessions,
   }) async {
+    if (_isUpdatingNotifications) return null;
     final nextMatches = matches ?? state.notifMatches;
     final nextMessages = messages ?? state.notifMessages;
     final nextConfessions = confessions ?? state.notifConfessions;
 
+    _isUpdatingNotifications = true;
     try {
       final json = await ref.read(apiClientProvider).patchJson(
         '/users/me/notifications',
@@ -276,6 +341,7 @@ class ProfileNotifier extends Notifier<UserProfileState> {
           'notif_confessions': nextConfessions,
         },
       );
+      if (!ref.mounted) return null;
       final updated = json.containsKey('handle')
           ? UserProfileState.fromJson(json)
           : state.copyWith(
@@ -290,39 +356,19 @@ class ProfileNotifier extends Notifier<UserProfileState> {
       return error.message;
     } catch (_) {
       return 'Could not save notification preferences.';
-    }
-  }
-
-  /// Changes password via `POST /users/me/password`.
-  Future<String?> changePassword({
-    required String currentPassword,
-    required String newPassword,
-  }) async {
-    if (newPassword.length < 8) {
-      return 'New password must be at least 8 characters.';
-    }
-    try {
-      await ref.read(apiClientProvider).postJson(
-        '/users/me/password',
-        data: <String, dynamic>{
-          'current_password': currentPassword,
-          'new_password': newPassword,
-        },
-      );
-      return null;
-    } on ApiException catch (error) {
-      return error.message;
-    } catch (_) {
-      return 'Could not update password.';
+    } finally {
+      _isUpdatingNotifications = false;
     }
   }
 
   /// Submits support feedback via `POST /support/feedback`.
   Future<String?> submitFeedback(String message) async {
+    if (_isSubmittingFeedback) return null;
     final trimmed = message.trim();
     if (trimmed.isEmpty) {
       return 'Please enter feedback before sending.';
     }
+    _isSubmittingFeedback = true;
     try {
       await ref.read(apiClientProvider).postJson(
         '/support/feedback',
@@ -333,22 +379,29 @@ class ProfileNotifier extends Notifier<UserProfileState> {
       return error.message;
     } catch (_) {
       return 'Could not send feedback right now.';
+    } finally {
+      _isSubmittingFeedback = false;
     }
   }
 
   /// Permanently deletes account via `DELETE /users/me` and clears session.
   Future<String?> deleteAccount() async {
+    if (_isDeletingAccount) return null;
+    _isDeletingAccount = true;
     try {
       await ref.read(apiClientProvider).deleteJson(
         '/users/me',
         data: <String, dynamic>{'confirm': true},
       );
+      if (!ref.mounted) return null;
       await ref.read(sessionProvider.notifier).clearSessionLocally();
       return null;
     } on ApiException catch (error) {
       return error.message;
     } catch (_) {
       return 'Could not delete account right now.';
+    } finally {
+      _isDeletingAccount = false;
     }
   }
 }

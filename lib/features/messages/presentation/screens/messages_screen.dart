@@ -1,5 +1,6 @@
 import 'dart:async' show unawaited;
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/router/app_routes.dart';
+import '../../../../core/session/session_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -16,6 +18,10 @@ import '../../../../core/widgets/trashly_button.dart';
 import '../../../../core/widgets/trashly_chrome_visibility.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../../../core/widgets/trashly_logo.dart';
+import '../../../../core/widgets/trashly_shell_scaffold.dart';
+import '../../../../core/widgets/trashly_skeleton.dart';
+import '../../../connect/presentation/widgets/connect_deck_gate_view.dart';
+import '../../../profile/presentation/providers/profile_provider.dart';
 import '../../domain/models/messages_models.dart';
 import '../providers/messages_provider.dart';
 import '../widgets/conversation_tile.dart';
@@ -52,7 +58,15 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
     _searchController.addListener(_onSearchChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(ref.read(messagesProvider.notifier).ensureLoaded());
+      unawaited(() async {
+        if (ref.read(sessionProvider).status == SessionStatus.unknown) {
+          await ref.read(profileProvider.notifier).refreshProfile();
+          if (!mounted) return;
+        }
+        if (ref.read(profileProvider).hasConfiguredDeck) {
+          await ref.read(messagesProvider.notifier).ensureLoaded();
+        }
+      }());
     });
   }
 
@@ -139,6 +153,18 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<bool>(
+      profileProvider.select((p) => p.hasConfiguredDeck),
+      (previous, next) {
+        if (previous != true && next == true) {
+          unawaited(ref.read(messagesProvider.notifier).loadInbox(refresh: true));
+        }
+      },
+    );
+
+    final hasConfiguredDeck = ref.watch(
+      profileProvider.select((p) => p.hasConfiguredDeck),
+    );
     final state = ref.watch(messagesProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final canvasColor = isDark ? AppColors.darkCanvas : AppColors.lightCanvas;
@@ -165,9 +191,24 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
             // Sticky Stitch Header (auto-hides smoothly on vertical scroll)
             Container(
               decoration: BoxDecoration(
-                color: canvasColor.withValues(alpha: 0.95),
+                color: isDark ? canvasColor.withValues(alpha: 0.95) : null,
+                gradient: isDark
+                    ? null
+                    : const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: <Color>[
+                          AppColors.lightRedTint,
+                          AppColors.lightSurface,
+                        ],
+                      ),
                 border: Border(
-                  bottom: BorderSide(color: borderColor, width: 1),
+                  bottom: BorderSide(
+                    color: isDark
+                        ? borderColor
+                        : AppColors.lightRose.withValues(alpha: 0.16),
+                    width: 1,
+                  ),
                 ),
               ),
               child: SafeArea(
@@ -192,43 +233,33 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                                 onPressed: () => _handleBack(context),
                               ),
                             ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              const TrashlyLogoMark(size: 24),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  'Messages',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: -0.3,
-                                    color: inkColor,
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 52),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                const TrashlyLogoMark(size: 32),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    'Messages',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: -0.3,
+                                      color: inkColor,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TrashlyIconButton(
-                          key: const ValueKey<String>(
-                            'messages_new_chat_button',
+                          const Align(
+                            alignment: Alignment.centerRight,
+                            child: StitchProfileHeaderButton(),
                           ),
-                          icon: Icons.edit_square,
-                          semanticLabel: 'New message',
-                          iconSize: 22,
-                          iconColor: inkColor,
-                          onPressed: () => showStitchToast(
-                            context,
-                            'Select a Spark above to start a chat',
-                            icon: Icons.auto_awesome,
-                          ),
-                        ),
-                      ),
                     ],
                   ),
                 ),
@@ -236,12 +267,32 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
               ),
             ),
           ),
-          // Scrollable Main Feed
+          // Scrollable Main Feed (gated behind deck creation)
           Expanded(
             child: SafeArea(
               top: false,
               bottom: false,
-              child: RefreshIndicator(
+              child: !hasConfiguredDeck
+                  ? SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(
+                        AppSpacing.md,
+                        AppSpacing.lg,
+                        AppSpacing.md,
+                        bottomListPadding,
+                      ),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 400),
+                          child: const ConnectDeckGateView(
+                            featureTitle: 'Messages & Sparks',
+                            description:
+                                'Create your Match Deck with a lead prompt and vibe chips before viewing other profiles, sparks, or messages.',
+                            icon: Icons.chat_bubble_outline,
+                          ),
+                        ),
+                      ),
+                    )
+                  : RefreshIndicator(
                 onRefresh: () =>
                     ref.read(messagesProvider.notifier).loadInbox(refresh: true),
                 child: CustomScrollView(
@@ -277,9 +328,8 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                 ),
                 if ((!state.hasInitialized || state.isLoading) &&
                     isCompletelyEmpty)
-                  const SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: Center(child: CircularProgressIndicator()),
+                  const SliverToBoxAdapter(
+                    child: TrashlyMessagesSkeleton(),
                   )
                 else if (isCompletelyEmpty)
                   SliverToBoxAdapter(
@@ -341,12 +391,18 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                               color: inkColor,
                             ),
                           ),
-                          Text(
-                            'Swipe row for options',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w400,
-                              color: mutedColor,
+                          const SizedBox(width: AppSpacing.sm),
+                          Flexible(
+                            child: Text(
+                              'Swipe row for options',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w400,
+                                color: mutedColor,
+                              ),
                             ),
                           ),
                         ],
@@ -743,6 +799,10 @@ class _NewSparksSection extends StatelessWidget {
         : AppColors.lightBlueSoft;
     final badgeFg =
         isDark ? const Color(0xFFFB7185) : AppColors.lightBlueAccent;
+    final scaledLabelHeight =
+        MediaQuery.textScalerOf(context).scale(11.5) * 1.65;
+    final sparksListHeight =
+        math.max(88.0, (68.0 + scaledLabelHeight).ceilToDouble());
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -752,15 +812,20 @@ class _NewSparksSection extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              Text(
-                'NEW SPARKS',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.8,
-                  color: inkColor,
+              Flexible(
+                child: Text(
+                  'NEW SPARKS',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.8,
+                    color: inkColor,
+                  ),
                 ),
               ),
+              const SizedBox(width: AppSpacing.sm),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
@@ -772,6 +837,8 @@ class _NewSparksSection extends StatelessWidget {
                 ),
                 child: Text(
                   '${sparks.length} matches',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
@@ -784,7 +851,7 @@ class _NewSparksSection extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.sm),
         SizedBox(
-          height: 88,
+          height: sparksListHeight,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
@@ -880,6 +947,7 @@ class _SparkAvatarItem extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 11.5,
+                  height: 1.35,
                   fontWeight: FontWeight.w500,
                   color: inkColor,
                 ),
@@ -909,7 +977,7 @@ class _MessagesEmptyState extends StatelessWidget {
         : AppColors.lightBorder;
     final inkColor = isDark ? Colors.white : AppColors.lightInkPrimary;
     final mutedColor = isDark ? AppColors.darkInkGray : AppColors.lightInkMuted;
-    final ctaBg = isDark ? AppColors.darkRose : AppColors.lightInkPrimary;
+    final ctaBg = isDark ? AppColors.darkRose : AppColors.lightRose;
 
     return Center(
       child: Column(
@@ -1011,12 +1079,16 @@ class _MessagesEmptyState extends StatelessWidget {
                           color: Colors.white,
                         ),
                         SizedBox(width: AppSpacing.xs),
-                        Text(
-                          'Find your Sparks',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
+                        Flexible(
+                          child: Text(
+                            'Find your Sparks',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                       ],

@@ -34,7 +34,8 @@ class DemoBackendAdapter implements HttpClientAdapter {
   late Set<String> savedOpportunityIds;
   late List<Map<String, dynamic>> alumniQuestions;
   late List<Map<String, dynamic>> connectProfiles;
-  late Set<String> wavedProfileIds;
+  late List<Map<String, dynamic>> connectRequests;
+  late Set<String> sentLikeProfileIds;
   late Set<String> hiddenProfileIds;
   late Set<String> reportedProfileIds;
   late List<Map<String, dynamic>> conversations;
@@ -42,6 +43,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
   late List<String> recentSearches;
   late List<String> quickPickSuggestions;
   late List<Map<String, dynamic>> deckPresets;
+  late List<Map<String, dynamic>> myActivityItems;
 
   void _seedInitialState() {
     isOnAlumniWishlist = false;
@@ -63,13 +65,25 @@ class DemoBackendAdapter implements HttpClientAdapter {
       'matches_count': 6,
       'posts_count': 4,
       'confessions_count': 2,
-      'deck': <String, dynamic>{
-        'active_deck_id': 'coffee_chill',
-        'lead_prompt_label': 'Currently Watching',
-        'lead_prompt_answer': 'Dune: Part Two & Severance',
-        'vibe_chips': <String>['Night Owl', 'Movie Buff', 'Coffee Walk'],
-        'show_deck_in_connect': true,
-      },
+      'deck': onboarded
+          ? <String, dynamic>{
+              'active_deck_id': 'coffee_chill',
+              'lead_prompt_label': 'Currently Watching',
+              'lead_prompt_answer': 'Dune: Part Two & Severance',
+              'second_prompt_label': 'Favorite Campus Spot',
+              'second_prompt_answer': 'Library terrace after 8 PM',
+              'vibe_chips': <String>['Night Owl', 'Movie Buff', 'Coffee Walk'],
+              'show_deck_in_connect': true,
+            }
+          : <String, dynamic>{
+              'active_deck_id': '',
+              'lead_prompt_label': '',
+              'lead_prompt_answer': '',
+              'second_prompt_label': '',
+              'second_prompt_answer': '',
+              'vibe_chips': <String>[],
+              'show_deck_in_connect': false,
+            },
       'about_me': <String, dynamic>{
         'gender': 'Female',
         'interests': <String>['Indie Cinema', 'Filter Coffee', 'Hackathons'],
@@ -206,6 +220,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
     threadsById = <String, Map<String, dynamic>>{
       '1': <String, dynamic>{
         'id': '1',
+        'kind': 'movies',
         'author_handle': '@velvet_chai',
         'author_meta': "CSE '26 · 18m ago",
         'author_badge': 'OP',
@@ -221,6 +236,15 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'is_muted': false,
         'is_hidden': false,
         'is_reported': false,
+        'poll': <String, dynamic>{
+          'id': 'poll_1',
+          'question': 'Best showtime for Friday?',
+          'options': <Map<String, dynamic>>[
+            <String, dynamic>{'id': 'o1', 'text': '6:30 PM Show', 'votes': 14},
+            <String, dynamic>{'id': 'o2', 'text': '9:45 PM Show', 'votes': 26},
+          ],
+          'user_voted_option_id': null,
+        },
         'comments': <Map<String, dynamic>>[
           <String, dynamic>{
             'id': 'c1',
@@ -259,12 +283,176 @@ class DemoBackendAdapter implements HttpClientAdapter {
           },
         ],
       },
-      '2': _buildThreadStub('2', '@anonymous', 'Confession #204 · Guess Who'),
-      '3': _buildThreadStub(
-          '3', '@silent_circuit', 'Acoustic whisper from Innovation Garage'),
+      '2': <String, dynamic>{
+        ..._buildThreadStub(
+          '2',
+          '@anonymous',
+          'Acoustic session on the 1.8K terrace past midnight',
+        ),
+        'kind': 'guess_who',
+        'author_meta': 'Anonymous · 42m ago',
+        'body':
+            'You stayed until 2 AM debugging our DSP project even though your own quiz was at 8 AM.',
+        'score': 94,
+        'total_responses': 2,
+        'clues': <String>['Starts with A', "CSE '26"],
+        'guesses_remaining': 19,
+        'target_confession_id': 'conf_202',
+        'tags': <String>['#Confessions', '#GuessWho'],
+      },
+      '3': <String, dynamic>{
+        ..._buildThreadStub(
+          '3',
+          '@silent_circuit',
+          'Acoustic whisper from Innovation Garage terrace',
+        ),
+        'kind': 'whisper_audio',
+        'author_meta': "ECE '25 · 1h ago",
+        'author_badge': "ECE '25",
+        'body': 'Late-night breeze and zero assignments pending for once.',
+        'score': 37,
+        'total_responses': 1,
+        'audio_media_id': 'aud_3',
+        'audio_url': '',
+        'voice_mask': 'deepShadow',
+        'audio_duration_label': '0:18',
+        'waveform_bars': <double>[0.2, 0.5, 0.8, 0.4, 0.7, 0.9, 0.3, 0.6],
+        'tags': <String>['#Whisper', '#DeepShadow'],
+      },
       '4': _buildThreadStub(
           '4', '@hostel_observer', 'Midnight mess chai counter restocked'),
+      'my_post_1': <String, dynamic>{
+        ..._buildThreadStub(
+          'my_post_1',
+          '@campus_owl_26',
+          'Late-night filter coffee run near 1.8K mess hits different after lab',
+        ),
+        'author_badge': "CSE '26",
+        'author_meta': 'Campus Life · 2h ago',
+        'body':
+            'Brought headphones and finished half my OS assignment before the evening breeze kicked in.',
+        'score': 68,
+        'total_responses': 14,
+        'tags': <String>['#CampusLife', '#18KMess'],
+      },
+      'my_post_2': <String, dynamic>{
+        ..._buildThreadStub(
+          'my_post_2',
+          '@campus_owl_26',
+          'Unpopular opinion: 1.8K mess dosa beats every food court stall',
+        ),
+        'author_badge': "CSE '26",
+        'author_meta': 'Hostel & Mess · 3d ago',
+        'body':
+            'Crispy edges, unlimited coconut chutney at 7:30 AM, and zero wait time if you show up before the 8:15 rush.',
+        'score': 142,
+        'total_responses': 38,
+        'tags': <String>['#HostelAndMess', '#FoodDebate'],
+      },
+      'my_post_3': <String, dynamic>{
+        ..._buildThreadStub(
+          'my_post_3',
+          '@campus_owl_26',
+          'Golden hour on the main quad before evening club meetups',
+        ),
+        'author_badge': "CSE '26",
+        'author_meta': 'Campus · 1w ago',
+        'body': 'Acoustic warmups near the auditorium steps looked unreal today.',
+        'score': 215,
+        'total_responses': 29,
+        'tags': <String>['#Campus', '#Quad'],
+      },
+      'my_post_4': <String, dynamic>{
+        ..._buildThreadStub(
+          'my_post_4',
+          '@campus_owl_26',
+          'Library 2nd floor outlets near the quiet wing are all fixed',
+        ),
+        'author_badge': "CSE '26",
+        'author_meta': 'Academics · 2w ago',
+        'body': 'Tested four desks in the back corner — full charge for mid-sems prep.',
+        'score': 54,
+        'total_responses': 11,
+        'tags': <String>['#Library', '#StudySpot'],
+      },
     };
+
+    myActivityItems = <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'my_post_1',
+        'kind': 'post',
+        'category_label': 'Post · Campus Life',
+        'time_ago': '2h ago',
+        'title':
+            'Late-night filter coffee run near 1.8K mess hits different after lab',
+        'body':
+            'Brought headphones and finished half my OS assignment before the evening breeze kicked in.',
+        'score': 68,
+        'replies_count': 14,
+        'target_thread_id': 'my_post_1',
+      },
+      <String, dynamic>{
+        'id': 'my_conf_1',
+        'kind': 'confession',
+        'category_label': 'Confession · Guess Who',
+        'time_ago': 'Yesterday',
+        'body':
+            'Saw you sketching circuit diagrams on the library terrace while everyone else was panicking before the signals quiz.',
+        'clues': <String>['ECE / CSE', 'Central Library', '6:30 PM'],
+        'guesses_count': 14,
+        'status_label': '2 close',
+        'target_confession_id': 'conf_204',
+      },
+      <String, dynamic>{
+        'id': 'my_post_2',
+        'kind': 'post',
+        'category_label': 'Post · Hostel & Mess',
+        'time_ago': '3d ago',
+        'title':
+            'Unpopular opinion: 1.8K mess dosa beats every food court stall',
+        'body':
+            'Crispy edges, unlimited coconut chutney at 7:30 AM, and zero wait time if you show up before the 8:15 rush.',
+        'score': 142,
+        'replies_count': 38,
+        'target_thread_id': 'my_post_2',
+      },
+      <String, dynamic>{
+        'id': 'my_conf_2',
+        'kind': 'confession',
+        'category_label': 'Confession · Guess Who',
+        'time_ago': '5d ago',
+        'body':
+            'To the person wearing the vintage NITW hoodie in C-block corridor — your indie rock playlist taste is elite.',
+        'clues': <String>['C-Block', "'26 Batch"],
+        'guesses_count': 9,
+        'status_label': 'Active',
+        'target_confession_id': 'conf_202',
+      },
+      <String, dynamic>{
+        'id': 'my_post_3',
+        'kind': 'post',
+        'category_label': 'Post · Campus',
+        'time_ago': '1w ago',
+        'title': 'Golden hour on the main quad before evening club meetups',
+        'body': 'Acoustic warmups near the auditorium steps looked unreal today.',
+        'score': 215,
+        'replies_count': 29,
+        'target_thread_id': 'my_post_3',
+      },
+      <String, dynamic>{
+        'id': 'my_post_4',
+        'kind': 'post',
+        'category_label': 'Post · Academics',
+        'time_ago': '2w ago',
+        'title':
+            'Library 2nd floor outlets near the quiet wing are all fixed',
+        'body':
+            'Tested four desks in the back corner — full charge for mid-sems prep.',
+        'score': 54,
+        'replies_count': 11,
+        'target_thread_id': 'my_post_4',
+      },
+    ];
 
     confessions = <Map<String, dynamic>>[
       <String, dynamic>{
@@ -388,9 +576,55 @@ class DemoBackendAdapter implements HttpClientAdapter {
       },
     ];
 
-    wavedProfileIds = <String>{};
+    sentLikeProfileIds = <String>{};
     hiddenProfileIds = <String>{};
     reportedProfileIds = <String>{};
+    connectRequests = <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'req_1',
+        'requested_at_label': '12m ago',
+        'profile': <String, dynamic>{
+          'id': 'p4',
+          'emoji': '🎧',
+          'handle': '@midnight_synth',
+          'gender_label': 'Female',
+          'gender_symbol': '♀',
+          'verification_label': "Verified NITW · ECE '26",
+          'prompts': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'label': 'Weekend Ritual',
+              'answer': 'Lo-fi beats & late-night chai runs near 1.8K',
+              'icon': 'music',
+              'tone': 'blue',
+            },
+          ],
+          'vibe_tags': <String>['Music', 'Night Owl', 'Coffee Walk'],
+          'audience_tags': <String>['verifiedStudents', 'movieAndMusic', 'nightOwls'],
+        },
+      },
+      <String, dynamic>{
+        'id': 'req_2',
+        'requested_at_label': '34m ago',
+        'profile': <String, dynamic>{
+          'id': 'p5',
+          'emoji': '📷',
+          'handle': '@golden_hour_lens',
+          'gender_label': 'Male',
+          'gender_symbol': '♂',
+          'verification_label': "Verified NITW · CSE '25",
+          'prompts': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'label': 'Favorite Campus Spot',
+              'answer': 'Main quad steps right before sunset',
+              'icon': 'explore',
+              'tone': 'orange',
+            },
+          ],
+          'vibe_tags': <String>['Photography', 'Indie Film', 'Stargazing'],
+          'audience_tags': <String>['verifiedStudents', 'movieAndMusic'],
+        },
+      },
+    ];
     connectProfiles = <Map<String, dynamic>>[
       <String, dynamic>{
         'id': 'p1',
@@ -578,6 +812,15 @@ class DemoBackendAdapter implements HttpClientAdapter {
         ],
       },
     ];
+  }
+
+  bool _hasConfiguredDeck() {
+    final deck = userJson['deck'] as Map<String, dynamic>?;
+    if (deck == null) return false;
+    final deckId = (deck['active_deck_id'] as String? ?? '').trim();
+    final answer = (deck['lead_prompt_answer'] as String? ?? '').trim();
+    final chips = deck['vibe_chips'] as List<dynamic>? ?? const <dynamic>[];
+    return deckId.isNotEmpty || answer.isNotEmpty || chips.isNotEmpty;
   }
 
   Map<String, dynamic> _buildThreadStub(
@@ -817,6 +1060,27 @@ class DemoBackendAdapter implements HttpClientAdapter {
       onboarded = false;
       return _jsonResponse(200, const <String, dynamic>{'ok': true});
     }
+    if (method == 'GET' && path == '/users/me/activity') {
+      final filter = (query['filter'] ?? 'all').toLowerCase();
+      final filtered = myActivityItems.where((item) {
+        if (filter == 'post' || filter == 'posts') {
+          return item['kind'] == 'post';
+        }
+        if (filter == 'confession' || filter == 'confessions') {
+          return item['kind'] == 'confession';
+        }
+        return true;
+      }).toList();
+      final postsCount =
+          myActivityItems.where((item) => item['kind'] == 'post').length;
+      final confessionsCount =
+          myActivityItems.where((item) => item['kind'] == 'confession').length;
+      return _jsonResponse(200, <String, dynamic>{
+        'items': filtered,
+        'posts_count': postsCount,
+        'confessions_count': confessionsCount,
+      });
+    }
     if (method == 'GET' && path == '/users/me/recent-searches') {
       return _jsonResponse(200, <String, dynamic>{'terms': recentSearches});
     }
@@ -843,14 +1107,16 @@ class DemoBackendAdapter implements HttpClientAdapter {
             .where((p) =>
                 p['kind'] == 'whisper_audio' || p['kind'] == 'whisperAudio')
             .toList();
-      } else if (filter == 'movies') {
+      } else if (filter == 'polls') {
         list = list.where((p) {
           final kind = p['kind'] as String? ?? '';
           final tags = (p['tags'] as List<dynamic>? ?? const <dynamic>[])
               .map((t) => t.toString().toLowerCase());
-          return kind == 'movies' ||
-              tags.contains('#movies') ||
-              tags.contains('#cinema');
+          return p['poll'] != null ||
+              kind == 'polls' ||
+              kind == 'poll' ||
+              tags.contains('#polls') ||
+              tags.contains('#poll');
         }).toList();
       }
       return _jsonResponse(200, <String, dynamic>{
@@ -939,7 +1205,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
             'emoji': '🎬',
             'title': 'Film Club',
             'subtitle': 'Screenings & cab shares',
-            'target_filter': 'movies',
+            'target_filter': 'polls',
           },
           <String, dynamic>{
             'id': 'ch_4',
@@ -961,12 +1227,32 @@ class DemoBackendAdapter implements HttpClientAdapter {
     }
     if (method == 'POST' && path == '/posts') {
       final newId = '${++_idSeq}';
+      final rawPoll = body['poll'] as Map<String, dynamic>?;
+      final rawPollOptions =
+          rawPoll?['options'] as List<dynamic>? ?? const <dynamic>[];
+      final createdPoll = rawPollOptions.length >= 2
+          ? <String, dynamic>{
+              'id': 'poll_$newId',
+              'question': rawPoll?['question'],
+              'options': <Map<String, dynamic>>[
+                for (var i = 0; i < rawPollOptions.length; i++)
+                  <String, dynamic>{
+                    'id': 'opt_${newId}_$i',
+                    'text': rawPollOptions[i].toString(),
+                    'votes': 0,
+                  },
+              ],
+              'user_voted_option_id': null,
+            }
+          : null;
       final created = <String, dynamic>{
         'id': newId,
         'kind': body['kind'] ?? 'standard',
         'author_handle': body['is_anon'] == true
             ? '@anonymous'
             : '@${userJson['handle']}',
+        'author_avatar_emoji':
+            body['is_anon'] == true ? null : userJson['avatar_emoji'],
         'gender_label': body['is_anon'] == true ? 'Anonymous' : 'Female',
         'time_ago': 'Just now',
         'title': body['title'] ?? '',
@@ -985,8 +1271,34 @@ class DemoBackendAdapter implements HttpClientAdapter {
             ? <double>[0.4, 0.7, 0.5, 0.8]
             : <double>[],
         'tags': body['tags'] ?? <String>[],
+        'poll': ?createdPoll,
       };
       posts.insert(0, created);
+      threadsById[newId] = <String, dynamic>{
+        ...created,
+        'author_meta': '${created['gender_label']} · Just now',
+        'total_responses': 0,
+        'is_muted': false,
+        'is_hidden': false,
+        'is_reported': false,
+        'comments': <Map<String, dynamic>>[],
+      };
+      myActivityItems.insert(0, <String, dynamic>{
+        'id': newId,
+        'kind': 'post',
+        'category_label': 'Post · Campus',
+        'time_ago': 'Just now',
+        'title': created['title'],
+        'body': created['body'],
+        'score': 1,
+        'replies_count': 0,
+        'target_thread_id': newId,
+      });
+      userJson = <String, dynamic>{
+        ...userJson,
+        'posts_count':
+            myActivityItems.where((item) => item['kind'] == 'post').length,
+      };
       return _jsonResponse(201, created);
     }
 
@@ -994,6 +1306,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
     if (method == 'POST' && postVoteMatch != null) {
       final id = postVoteMatch.group(1)!;
       final dir = body['direction'] as String? ?? 'none';
+      int? updatedScore;
       for (final p in posts) {
         if (p['id'] == id) {
           final prev = p['user_vote'] as String? ?? 'none';
@@ -1004,11 +1317,28 @@ class DemoBackendAdapter implements HttpClientAdapter {
           if (dir == 'down') score -= 1;
           p['score'] = score;
           p['user_vote'] = dir;
-          return _jsonResponse(200, <String, dynamic>{
-            'score': score,
-            'user_vote': dir,
-          });
+          updatedScore = score;
         }
+      }
+      final thread = threadsById[id];
+      if (thread != null) {
+        if (updatedScore == null) {
+          final prev = thread['user_vote'] as String? ?? 'none';
+          var score = (thread['score'] as num).toInt();
+          if (prev == 'up') score -= 1;
+          if (prev == 'down') score += 1;
+          if (dir == 'up') score += 1;
+          if (dir == 'down') score -= 1;
+          updatedScore = score;
+        }
+        thread['score'] = updatedScore;
+        thread['user_vote'] = dir;
+      }
+      if (updatedScore != null) {
+        return _jsonResponse(200, <String, dynamic>{
+          'score': updatedScore,
+          'user_vote': dir,
+        });
       }
       return _jsonResponse(
           200, <String, dynamic>{'score': 1, 'user_vote': dir});
@@ -1022,6 +1352,10 @@ class DemoBackendAdapter implements HttpClientAdapter {
       for (final p in posts) {
         if (p['id'] == id) p['is_bookmarked'] = isBookmarked;
       }
+      final thread = threadsById[id];
+      if (thread != null) {
+        thread['is_bookmarked'] = isBookmarked;
+      }
       return _jsonResponse(
           200, <String, dynamic>{'is_bookmarked': isBookmarked});
     }
@@ -1031,24 +1365,62 @@ class DemoBackendAdapter implements HttpClientAdapter {
     if (method == 'POST' && postPollMatch != null) {
       final id = postPollMatch.group(1)!;
       final optionId = body['option_id'] as String? ?? '';
+      Map<String, dynamic>? updatedPoll;
+      void applyVote(Map<String, dynamic> poll) {
+        final prevOpt = poll['user_voted_option_id'] as String?;
+        final opts = poll['options'] as List<Map<String, dynamic>>;
+        for (final opt in opts) {
+          if (opt['id'] == prevOpt && (opt['votes'] as int) > 0) {
+            opt['votes'] = (opt['votes'] as int) - 1;
+          }
+          if (opt['id'] == optionId && prevOpt != optionId) {
+            opt['votes'] = (opt['votes'] as int) + 1;
+          }
+        }
+        poll['user_voted_option_id'] = optionId;
+      }
+
       for (final p in posts) {
         if (p['id'] == id && p['poll'] is Map<String, dynamic>) {
           final poll = p['poll'] as Map<String, dynamic>;
-          final prevOpt = poll['user_voted_option_id'] as String?;
-          final opts = poll['options'] as List<Map<String, dynamic>>;
-          for (final opt in opts) {
-            if (opt['id'] == prevOpt && (opt['votes'] as int) > 0) {
-              opt['votes'] = (opt['votes'] as int) - 1;
-            }
-            if (opt['id'] == optionId && prevOpt != optionId) {
-              opt['votes'] = (opt['votes'] as int) + 1;
-            }
-          }
-          poll['user_voted_option_id'] = optionId;
-          return _jsonResponse(200, <String, dynamic>{'poll': poll});
+          applyVote(poll);
+          updatedPoll = poll;
         }
       }
+      final thread = threadsById[id];
+      if (thread != null && thread['poll'] is Map<String, dynamic>) {
+        final threadPoll = thread['poll'] as Map<String, dynamic>;
+        if (!identical(threadPoll, updatedPoll)) {
+          applyVote(threadPoll);
+        }
+        updatedPoll ??= threadPoll;
+      }
+      if (updatedPoll != null) {
+        return _jsonResponse(200, <String, dynamic>{'poll': updatedPoll});
+      }
       return _jsonResponse(200, const <String, dynamic>{});
+    }
+
+    final postDeleteMatch = RegExp(r'^/posts/([^/]+)$').firstMatch(path);
+    if (method == 'DELETE' && postDeleteMatch != null) {
+      final id = postDeleteMatch.group(1)!;
+      posts.removeWhere((p) => p['id'] == id);
+      threadsById.remove(id);
+      myActivityItems.removeWhere(
+        (item) =>
+            item['kind'] == 'post' &&
+            (item['id'] == id || item['target_thread_id'] == id),
+      );
+      final updatedCount =
+          myActivityItems.where((item) => item['kind'] == 'post').length;
+      userJson = <String, dynamic>{
+        ...userJson,
+        'posts_count': updatedCount,
+      };
+      return _jsonResponse(200, <String, dynamic>{
+        'ok': true,
+        'posts_count': updatedCount,
+      });
     }
 
     final postReportMatch =
@@ -1082,14 +1454,36 @@ class DemoBackendAdapter implements HttpClientAdapter {
       if (parentId == null || parentId.isEmpty) {
         comments.add(newComment);
       } else {
-        for (final c in comments) {
-          if (c['id'] == parentId) {
-            (c['replies'] as List<Map<String, dynamic>>).add(newComment);
+        bool insertIntoParent(List<Map<String, dynamic>> nodes) {
+          for (final node in nodes) {
+            if (node['id'] == parentId) {
+              final replies =
+                  (node['replies'] as List<dynamic>? ?? <Map<String, dynamic>>[])
+                      .cast<Map<String, dynamic>>();
+              replies.add(newComment);
+              node['replies'] = replies;
+              return true;
+            }
+            final childReplies = node['replies'];
+            if (childReplies is List<Map<String, dynamic>> &&
+                insertIntoParent(childReplies)) {
+              return true;
+            }
           }
+          return false;
+        }
+
+        if (!insertIntoParent(comments)) {
+          comments.add(newComment);
         }
       }
       thread['total_responses'] =
           ((thread['total_responses'] as num?)?.toInt() ?? 0) + 1;
+      for (final p in posts) {
+        if (p['id'] == threadId) {
+          p['comment_count'] = thread['total_responses'];
+        }
+      }
       return _jsonResponse(201, <String, dynamic>{
         'comment': newComment,
         'total_responses': thread['total_responses'],
@@ -1176,6 +1570,23 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'tags': const <String>['#Confessions', '#GuessWho'],
       };
       posts.insert(0, linkedFeedPost);
+      myActivityItems.insert(0, <String, dynamic>{
+        'id': created['id'],
+        'kind': 'confession',
+        'category_label': 'Confession · Guess Who',
+        'time_ago': 'Just now',
+        'body': created['body'],
+        'clues': linkedFeedPost['clues'],
+        'guesses_count': 0,
+        'status_label': 'Active',
+        'target_confession_id': created['id'],
+      });
+      userJson = <String, dynamic>{
+        ...userJson,
+        'confessions_count': myActivityItems
+            .where((item) => item['kind'] == 'confession')
+            .length,
+      };
       return _jsonResponse(201, <String, dynamic>{
         'confession': created,
         'feed_post': linkedFeedPost,
@@ -1328,6 +1739,14 @@ class DemoBackendAdapter implements HttpClientAdapter {
       });
     }
     if (method == 'GET' && path == '/connect/deck') {
+      if (!_hasConfiguredDeck()) {
+        return _jsonResponse(403, const <String, dynamic>{
+          'error': <String, dynamic>{
+            'code': 'DECK_REQUIRED',
+            'message': 'Create your Match Deck before viewing other profiles.',
+          },
+        });
+      }
       final filter = query['filter'];
       final list = connectProfiles.where((p) {
         if (reportedProfileIds.contains(p['id'])) return false;
@@ -1342,7 +1761,6 @@ class DemoBackendAdapter implements HttpClientAdapter {
       }).toList();
       return _jsonResponse(200, <String, dynamic>{
         'profiles': list,
-        'waved_ids': wavedProfileIds.toList(),
       });
     }
     if (method == 'GET' && path == '/connect/pulse') {
@@ -1354,7 +1772,73 @@ class DemoBackendAdapter implements HttpClientAdapter {
     if (method == 'GET' && path == '/connect/sparks') {
       return _jsonResponse(200, <String, dynamic>{'sparks': sparks});
     }
+    if (method == 'GET' && path == '/connect/requests') {
+      if (!_hasConfiguredDeck()) {
+        return _jsonResponse(403, const <String, dynamic>{
+          'error': <String, dynamic>{
+            'code': 'DECK_REQUIRED',
+            'message': 'Create your Match Deck before viewing Connect requests.',
+          },
+        });
+      }
+      return _jsonResponse(200, <String, dynamic>{
+        'requests': connectRequests,
+      });
+    }
+    final connectReqActionMatch = RegExp(
+      r'^/connect/requests/([^/]+)/(accept|decline)$',
+    ).firstMatch(path);
+    if (method == 'POST' && connectReqActionMatch != null) {
+      final reqId = connectReqActionMatch.group(1)!;
+      final action = connectReqActionMatch.group(2)!;
+      final idx = connectRequests.indexWhere((r) => r['id'] == reqId);
+      if (idx < 0) {
+        return _jsonResponse(404, const <String, dynamic>{
+          'error': <String, dynamic>{
+            'code': 'NOT_FOUND',
+            'message': 'Request not found.',
+          },
+        });
+      }
+      final req = connectRequests.removeAt(idx);
+      if (action == 'decline') {
+        return _jsonResponse(200, const <String, dynamic>{'ok': true});
+      }
+      final profile = req['profile'] as Map<String, dynamic>;
+      final handle = profile['handle'] as String? ?? '@campus';
+      final cleaned = handle.replaceAll('@', '');
+      final initials = cleaned.length >= 2
+          ? cleaned.substring(0, 2).toUpperCase()
+          : 'CT';
+      final newConv = <String, dynamic>{
+        'id': 'chat_${++_idSeq}',
+        'handle': handle,
+        'initials': initials,
+        'emoji': profile['emoji'] ?? '✨',
+        'is_verified': true,
+        'is_encrypted': true,
+        'time_ago': 'Just now',
+        'unread_count': 0,
+        'is_read_receipt_shown': false,
+        'is_muted': false,
+        'reveal_status': 'anonymous',
+        'messages': <Map<String, dynamic>>[],
+      };
+      conversations.insert(0, newConv);
+      return _jsonResponse(200, <String, dynamic>{
+        'is_mutual_match': true,
+        'conversation': newConv,
+      });
+    }
     if (method == 'POST' && path == '/connect/deck/reset') {
+      if (!_hasConfiguredDeck()) {
+        return _jsonResponse(403, const <String, dynamic>{
+          'error': <String, dynamic>{
+            'code': 'DECK_REQUIRED',
+            'message': 'Create your Match Deck before viewing other profiles.',
+          },
+        });
+      }
       hiddenProfileIds.clear();
       final list = connectProfiles
           .where((p) => !reportedProfileIds.contains(p['id']))
@@ -1362,16 +1846,23 @@ class DemoBackendAdapter implements HttpClientAdapter {
       return _jsonResponse(200, <String, dynamic>{'profiles': list});
     }
     final connectActionMatch = RegExp(
-      r'^/connect/profiles/([^/]+)/(pass|wave|like|hide|report)$',
+      r'^/connect/profiles/([^/]+)/(pass|like|hide|report)$',
     ).firstMatch(path);
     if (method == 'POST' && connectActionMatch != null) {
       final profileId = connectActionMatch.group(1)!;
       final action = connectActionMatch.group(2)!;
-      if (action == 'wave') wavedProfileIds.add(profileId);
       if (action == 'hide') hiddenProfileIds.add(profileId);
       if (action == 'report') reportedProfileIds.add(profileId);
       if (action == 'like') {
-        final isMutual = profileId == 'p1';
+        sentLikeProfileIds.add(profileId);
+        final matchingReqIdx = connectRequests.indexWhere((r) {
+          final p = r['profile'] as Map<String, dynamic>?;
+          return p?['id'] == profileId;
+        });
+        final isMutual = profileId == 'p1' || matchingReqIdx >= 0;
+        if (matchingReqIdx >= 0) {
+          connectRequests.removeAt(matchingReqIdx);
+        }
         return _jsonResponse(200, <String, dynamic>{
           'is_mutual_match': isMutual,
           if (isMutual) 'conversation': conversations.first,

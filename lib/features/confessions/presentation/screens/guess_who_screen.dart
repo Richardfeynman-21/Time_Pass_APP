@@ -12,6 +12,7 @@ import '../../../../core/widgets/trashly_chrome_visibility.dart';
 import '../../../../core/widgets/trashly_logo.dart';
 import '../../../../core/widgets/trashly_pulse_dot.dart';
 import '../../../../core/widgets/trashly_shell_scaffold.dart';
+import '../../../../core/widgets/trashly_skeleton.dart';
 import '../providers/confession_provider.dart';
 import '../widgets/confession_card.dart';
 import 'guesses_screen.dart';
@@ -138,11 +139,9 @@ class _GuessWhoScreenState extends ConsumerState<GuessWhoScreen> {
                           );
                         }
                         if (state.confessions.isEmpty) {
-                          if (state.isLoading) {
-                            return const Padding(
-                              padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
-                              child: Center(child: CircularProgressIndicator()),
-                            );
+                          if ((!state.hasInitialized || state.isLoading) &&
+                              state.errorMessage == null) {
+                            return const TrashlyConfessionsSkeleton();
                           }
                           return Padding(
                             padding: const EdgeInsets.symmetric(
@@ -219,13 +218,29 @@ class _GuessWhoStickyHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.trashlyColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final textTheme = Theme.of(context).textTheme;
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.canvas,
+        color: isDark ? colors.canvas : null,
+        gradient: isDark
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: <Color>[
+                  AppColors.lightPurpleTint,
+                  colors.surface,
+                ],
+              ),
         border: Border(
-          bottom: BorderSide(color: colors.border, width: 1),
+          bottom: BorderSide(
+            color: isDark
+                ? colors.border
+                : AppColors.lightPurple.withValues(alpha: 0.22),
+            width: 1,
+          ),
         ),
       ),
       child: SafeArea(
@@ -239,7 +254,7 @@ class _GuessWhoStickyHeader extends StatelessWidget {
               ),
               child: Row(
                 children: <Widget>[
-                  const TrashlyLogoMark(size: 30),
+                  const TrashlyLogoMark(size: 36),
                   const SizedBox(width: AppSpacing.xs),
                   Expanded(
                     child: Text(
@@ -303,7 +318,7 @@ class _GuessWhoSubHeader extends StatelessWidget {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        'Campus Decryption Pool',
+                        'Anonymous Campus Clues',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: textTheme.labelSmall?.copyWith(
