@@ -1,5 +1,33 @@
 import 'package:material_ui/material_ui.dart';
 
+/// Category tabs for the Campus Confessions stream and card styling variants.
+enum ConfessionCategory {
+  all('All', Icons.auto_awesome),
+  guessWho('Guess Who', Icons.theater_comedy),
+  ngl('NGL', Icons.bolt),
+  crush('Crush', Icons.favorite),
+  shoutout('Shoutout', Icons.celebration),
+  vent('Vent', Icons.bedtime),
+  spotted('Spotted', Icons.location_on);
+
+  const ConfessionCategory(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+
+  static ConfessionCategory parse(String? raw) {
+    final normalized = (raw ?? '').trim().toLowerCase().replaceAll('_', '-');
+    return switch (normalized) {
+      'ngl' => ConfessionCategory.ngl,
+      'crush' => ConfessionCategory.crush,
+      'shoutout' => ConfessionCategory.shoutout,
+      'vent' => ConfessionCategory.vent,
+      'spotted' => ConfessionCategory.spotted,
+      _ => ConfessionCategory.guessWho,
+    };
+  }
+}
+
 /// A single anonymous guess dropped on a [ConfessionItem].
 @immutable
 class ConfessionGuess {
@@ -32,6 +60,8 @@ class ConfessionItem {
     required this.id,
     required this.number,
     required this.authorHandle,
+    this.authorAvatarEmoji,
+    this.confessionTitle = '',
     required this.genderLabel,
     required this.timeAgo,
     required this.body,
@@ -42,11 +72,16 @@ class ConfessionItem {
     required this.guessCount,
     required this.guesses,
     this.isFeatured = false,
+    this.category = ConfessionCategory.guessWho,
+    this.targetLabel,
+    this.locationLabel,
   });
 
   final String id;
   final int number;
   final String authorHandle;
+  final String? authorAvatarEmoji;
+  final String confessionTitle;
   final String genderLabel;
   final String timeAgo;
   final String body;
@@ -57,19 +92,55 @@ class ConfessionItem {
   final int guessCount;
   final List<ConfessionGuess> guesses;
   final bool isFeatured;
+  final ConfessionCategory category;
+  final String? targetLabel;
+  final String? locationLabel;
+
+  bool get isAnonymousAuthor =>
+      authorHandle.trim().isEmpty ||
+      authorHandle.trim().toLowerCase() == '@anonymous';
+
+  /// Heading shown on confession cards: uses [confessionTitle] instead of
+  /// `@anonymous` when the author posted in anonymous mode.
+  String get displayHeading {
+    if (!isAnonymousAuthor) return authorHandle;
+    final trimmedTitle = confessionTitle.trim();
+    return trimmedTitle.isNotEmpty ? trimmedTitle : 'Confession';
+  }
 
   factory ConfessionItem.fromJson(Map<String, dynamic> json) {
     final rawGuesses = json['guesses'] as List<dynamic>? ?? const <dynamic>[];
     final rawCustom = json['custom_clues'] as List<dynamic>?;
-    final rawHandle = json['author_handle'] as String? ?? '';
+    final rawHandle = (json['author_handle'] as String? ?? '').trim();
     final formattedHandle = rawHandle.isEmpty
         ? '@anonymous'
         : (rawHandle.startsWith('@') ? rawHandle : '@$rawHandle');
+    final rawEmoji = (json['author_avatar_emoji'] ??
+            json['avatar_emoji'] ??
+            json['author_emoji'])
+        ?.toString()
+        .trim();
+    final rawTitle =
+        (json['confession_title'] ?? json['title'])?.toString().trim() ?? '';
+    final rawCategory =
+        (json['category'] ?? json['type'] ?? json['kind']) as String?;
+    final parsedCategory = (rawCategory != null && rawCategory.trim().isNotEmpty)
+        ? ConfessionCategory.parse(rawCategory)
+        : (rawTitle.toLowerCase() == 'ngl'
+            ? ConfessionCategory.ngl
+            : ConfessionCategory.guessWho);
 
     return ConfessionItem(
       id: json['id']?.toString() ?? '',
       number: (json['number'] as num?)?.toInt() ?? 0,
       authorHandle: formattedHandle,
+      authorAvatarEmoji:
+          (formattedHandle != '@anonymous' &&
+                  rawEmoji != null &&
+                  rawEmoji.isNotEmpty)
+              ? rawEmoji
+              : null,
+      confessionTitle: rawTitle,
       genderLabel: json['gender_label'] as String? ?? 'Anonymous',
       timeAgo: json['time_ago'] as String? ?? 'Just now',
       body: json['body'] as String? ?? '',
@@ -83,6 +154,9 @@ class ConfessionItem {
           .map(ConfessionGuess.fromJson)
           .toList(growable: false),
       isFeatured: json['is_featured'] as bool? ?? false,
+      category: parsedCategory,
+      targetLabel: json['target_label'] as String?,
+      locationLabel: json['location_label'] as String?,
     );
   }
 
@@ -90,6 +164,8 @@ class ConfessionItem {
     String? id,
     int? number,
     String? authorHandle,
+    String? authorAvatarEmoji,
+    String? confessionTitle,
     String? genderLabel,
     String? timeAgo,
     String? body,
@@ -100,11 +176,16 @@ class ConfessionItem {
     int? guessCount,
     List<ConfessionGuess>? guesses,
     bool? isFeatured,
+    ConfessionCategory? category,
+    String? targetLabel,
+    String? locationLabel,
   }) {
     return ConfessionItem(
       id: id ?? this.id,
       number: number ?? this.number,
       authorHandle: authorHandle ?? this.authorHandle,
+      authorAvatarEmoji: authorAvatarEmoji ?? this.authorAvatarEmoji,
+      confessionTitle: confessionTitle ?? this.confessionTitle,
       genderLabel: genderLabel ?? this.genderLabel,
       timeAgo: timeAgo ?? this.timeAgo,
       body: body ?? this.body,
@@ -115,6 +196,9 @@ class ConfessionItem {
       guessCount: guessCount ?? this.guessCount,
       guesses: guesses ?? this.guesses,
       isFeatured: isFeatured ?? this.isFeatured,
+      category: category ?? this.category,
+      targetLabel: targetLabel ?? this.targetLabel,
+      locationLabel: locationLabel ?? this.locationLabel,
     );
   }
 }
@@ -124,6 +208,7 @@ class ConfessionItem {
 class ConfessionsState {
   const ConfessionsState({
     required this.confessions,
+    this.activeCategory = ConfessionCategory.all,
     this.expandedGuessCardId,
     this.nextCursor,
     this.isLoading = false,
@@ -133,6 +218,7 @@ class ConfessionsState {
   });
 
   final List<ConfessionItem> confessions;
+  final ConfessionCategory activeCategory;
   final String? expandedGuessCardId;
   final String? nextCursor;
   final bool isLoading;
@@ -140,12 +226,20 @@ class ConfessionsState {
   final bool hasInitialized;
   final String? errorMessage;
 
+  List<ConfessionItem> get filteredConfessions {
+    if (activeCategory == ConfessionCategory.all) return confessions;
+    return confessions
+        .where((item) => item.category == activeCategory)
+        .toList(growable: false);
+  }
+
   bool get hasMore => nextCursor != null && nextCursor!.isNotEmpty;
 
   static const Object _unset = Object();
 
   ConfessionsState copyWith({
     List<ConfessionItem>? confessions,
+    ConfessionCategory? activeCategory,
     String? expandedGuessCardId,
     bool clearExpandedGuessCardId = false,
     Object? nextCursor = _unset,
@@ -157,6 +251,7 @@ class ConfessionsState {
   }) {
     return ConfessionsState(
       confessions: confessions ?? this.confessions,
+      activeCategory: activeCategory ?? this.activeCategory,
       expandedGuessCardId: clearExpandedGuessCardId
           ? null
           : (expandedGuessCardId ?? this.expandedGuessCardId),

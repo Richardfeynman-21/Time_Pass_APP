@@ -2,7 +2,6 @@
 abstract final class AppRoutes {
   static const String signIn = '/sign-in';
   static const String onboardingIdentity = '/onboarding/identity';
-  static const String onboardingTour = '/onboarding/tour';
   static const String feed = '/feed';
   static const String feedSearch = '/feed/search';
   static const String createPost = '/create-post';

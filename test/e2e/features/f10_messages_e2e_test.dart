@@ -131,7 +131,11 @@ void main() {
             find.textContaining('24 people active on campus now'),
             findsOneWidget,
           );
-          expect(find.text('NEW SPARKS'), findsOneWidget);
+          expect(find.text('NEW SPARKS'), findsNothing);
+          expect(
+            find.byKey(const ValueKey<String>('messages_requests_button')),
+            findsOneWidget,
+          );
           expect(find.text('CHATS'), findsOneWidget);
 
           expect(find.textContaining('@coffee_at_2am'), findsWidgets);

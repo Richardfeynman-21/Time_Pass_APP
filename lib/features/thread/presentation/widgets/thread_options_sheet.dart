@@ -1,16 +1,10 @@
-import 'dart:async' show unawaited;
-
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_radius.dart';
-import '../../../../core/theme/app_spacing.dart';
-import '../../../../core/widgets/trashly_button.dart';
+import '../../../../core/widgets/trashly_action_sheet.dart';
 import '../../domain/models/thread_models.dart';
 
-/// Thread options sheet implementing Stitch `02` & `43` context menu actions
-/// (`Report Whisper`, `Mute Author`, `Hide from Feed`, plus archive & cancel).
+/// Unified thread options sheet (`Save Thread to Archives`, `Report Whisper`,
+/// `Mute Author`, `Hide from Feed`, plus `Cancel`).
 class ThreadOptionsSheet extends StatelessWidget {
   const ThreadOptionsSheet({
     super.key,
@@ -29,159 +23,72 @@ class ThreadOptionsSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.trashlyColors;
-    final textTheme = Theme.of(context).textTheme;
-
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.screenMargin,
-          AppSpacing.sm,
-          AppSpacing.screenMargin,
-          AppSpacing.md,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: colors.borderSubtle,
-                  borderRadius: AppRadius.fullAll,
-                ),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              'Thread Options',
-              style: textTheme.titleMedium?.copyWith(color: colors.inkPrimary),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            _SheetOptionRow(
-              icon: thread.isBookmarked
-                  ? Icons.bookmark
-                  : Icons.bookmark_border,
-              label: thread.isBookmarked
-                  ? 'Remove from Archives'
-                  : 'Save Thread to Archives',
-              onTap: () {
-                Navigator.of(context).pop();
-                onToggleArchive();
-              },
-            ),
-            const SizedBox(height: AppSpacing.xxs),
-            _SheetOptionRow(
-              icon: Icons.flag_outlined,
-              label: 'Report Whisper',
-              onTap: () {
-                Navigator.of(context).pop();
-                onReport();
-              },
-            ),
-            const SizedBox(height: AppSpacing.xxs),
-            _SheetOptionRow(
-              icon: thread.isMuted
-                  ? Icons.notifications_active_outlined
-                  : Icons.block,
-              label: thread.isMuted ? 'Unmute Author' : 'Mute Author',
-              onTap: () {
-                Navigator.of(context).pop();
-                onToggleMute();
-              },
-            ),
-            if (onHideFromFeed != null) ...<Widget>[
-              const SizedBox(height: AppSpacing.xxs),
-              _SheetOptionRow(
-                icon: Icons.visibility_off_outlined,
-                label: thread.isHidden ? 'Show in Feed' : 'Hide from Feed',
-                isDestructive: true,
-                onTap: () {
-                  Navigator.of(context).pop();
-                  onHideFromFeed!();
-                },
-              ),
-            ],
-            const SizedBox(height: AppSpacing.sm),
-            TrashlyButton(
-              label: 'Cancel',
-              variant: TrashlyButtonVariant.subtle,
-              isExpanded: true,
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SheetOptionRow extends StatelessWidget {
-  const _SheetOptionRow({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.isDestructive = false,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool isDestructive;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.trashlyColors;
-    final textTheme = Theme.of(context).textTheme;
-    final fg = isDestructive ? colors.error : colors.inkPrimary;
-    final iconColor = isDestructive ? colors.error : colors.inkMuted;
-
-    return Material(
-      color: Colors.transparent,
-      elevation: 0,
-      borderRadius: AppRadius.mdAll,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
+    final actions = <TrashlyActionItem>[
+      TrashlyActionItem(
+        icon: thread.isBookmarked ? Icons.bookmark : Icons.bookmark_border,
+        label: thread.isBookmarked
+            ? 'Remove from Archives'
+            : 'Save Thread to Archives',
+        subtitle: thread.isBookmarked
+            ? 'Remove from saved threads'
+            : 'Bookmark for later reading',
+        tone: thread.isBookmarked
+            ? TrashlyActionTone.accent
+            : TrashlyActionTone.neutral,
         onTap: () {
-          unawaited(
-            isDestructive
-                ? HapticFeedback.mediumImpact()
-                : HapticFeedback.selectionClick(),
-          );
-          onTap();
+          Navigator.of(context).pop();
+          onToggleArchive();
         },
-        borderRadius: AppRadius.mdAll,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: AppSpacing.minTouchTarget,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.sm,
-              vertical: AppSpacing.sm,
-            ),
-            child: Row(
-              children: <Widget>[
-                Icon(icon, size: 20, color: iconColor),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodyMedium?.copyWith(
-                      color: fg,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+      ),
+      TrashlyActionItem(
+        icon: thread.isMuted
+            ? Icons.notifications_active_outlined
+            : Icons.notifications_off_outlined,
+        label: thread.isMuted ? 'Unmute Author' : 'Mute Author',
+        subtitle: thread.isMuted
+            ? 'Resume alerts for this thread'
+            : 'Silence notifications from this author',
+        onTap: () {
+          Navigator.of(context).pop();
+          onToggleMute();
+        },
+      ),
+      TrashlyActionItem(
+        icon: Icons.flag_outlined,
+        label: 'Report Whisper',
+        subtitle: 'Flag for campus moderation',
+        tone: TrashlyActionTone.warning,
+        onTap: () {
+          Navigator.of(context).pop();
+          onReport();
+        },
+      ),
+    ];
+
+    final destructive = <TrashlyActionItem>[
+      if (onHideFromFeed != null)
+        TrashlyActionItem(
+          icon: thread.isHidden
+              ? Icons.visibility_outlined
+              : Icons.visibility_off_outlined,
+          label: thread.isHidden ? 'Show in Feed' : 'Hide from Feed',
+          subtitle: thread.isHidden
+              ? 'Restore this thread to your timeline'
+              : 'Remove this thread from your feed',
+          tone: TrashlyActionTone.destructive,
+          onTap: () {
+            Navigator.of(context).pop();
+            onHideFromFeed!();
+          },
         ),
+    ];
+
+    return TrashlySheetFrame(
+      title: 'Thread Options',
+      subtitle: thread.authorHandle,
+      child: TrashlyActionSheetContent(
+        actions: actions,
+        destructiveActions: destructive,
       ),
     );
   }

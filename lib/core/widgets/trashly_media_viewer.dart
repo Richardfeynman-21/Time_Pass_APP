@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_typography.dart';
+import 'trashly_cached_image.dart';
 import 'trashly_icon_button.dart';
 
 /// Descriptor for a single image item rendered by [TrashlyMediaViewer].
@@ -601,8 +602,8 @@ class _ZoomableMediaSlideState extends State<_ZoomableMediaSlide>
         errorBuilder: (_, _, _) => const _ViewerErrorPlaceholder(),
       );
     } else if (item.networkUrl != null && item.networkUrl!.trim().isNotEmpty) {
-      imageWidget = Image.network(
-        item.networkUrl!.trim(),
+      imageWidget = TrashlyCachedImage(
+        url: item.networkUrl!.trim(),
         fit: BoxFit.contain,
         loadingBuilder: (context, child, progress) {
           if (progress == null) return child;

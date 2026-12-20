@@ -6,20 +6,22 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/router/app_routes.dart';
+import '../../../../core/session/session_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/widgets/gender_required_notice.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_button.dart';
-import '../../../../core/widgets/trashly_card.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../domain/validators/confession_validator.dart';
 import '../providers/confession_provider.dart';
+import '../widgets/confession_glass_style.dart';
 
-/// New Confession composer screen replicating Stitch 37/38/39 (Light) and
-/// 50/51/52 (Dark) with live preview, optional custom clues (up to 5),
-/// validation errors, and anti-doxx protection.
+/// Post Confession composer screen matching the Liquid Glass Dark & Light
+/// templates with title presets (`Guess Who` / `NGL` + custom title),
+/// Playfair Display confession editor, optional custom clues, and sticky CTA.
 class NewConfessionScreen extends ConsumerStatefulWidget {
   const NewConfessionScreen({super.key});
 
@@ -29,27 +31,39 @@ class NewConfessionScreen extends ConsumerStatefulWidget {
 }
 
 class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
-  static const int _maxBodyLength = 300;
+  static const int _maxTitleLength = 48;
+  static const int _maxBodyLength = 280;
   static const int _maxClueCount = 5;
   static const int _maxClueLength = 48;
 
+  static const List<({String label, IconData icon})> _titlePresets =
+      <({String label, IconData icon})>[
+    (label: 'Guess Who', icon: Icons.theater_comedy),
+    (label: 'NGL', icon: Icons.bolt),
+  ];
+
+  late final TextEditingController _customTitleController;
   late final TextEditingController _bodyController;
   final List<TextEditingController> _clueControllers =
       <TextEditingController>[];
   final List<String?> _clueRowErrors = <String?>[];
 
+  String? _selectedPresetTitle = 'Guess Who';
   bool _postWithoutClues = true;
   bool _isPublishing = false;
+  String? _titleError;
   String? _bodyError;
 
   @override
   void initState() {
     super.initState();
+    _customTitleController = TextEditingController();
     _bodyController = TextEditingController();
   }
 
   @override
   void dispose() {
+    _customTitleController.dispose();
     _bodyController.dispose();
     for (final controller in _clueControllers) {
       controller.dispose();
@@ -70,6 +84,15 @@ class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
     Navigator.maybeOf(context)?.maybePop();
   }
 
+  void _selectPresetTitle(String title) {
+    unawaited(HapticFeedback.selectionClick());
+    setState(() {
+      _selectedPresetTitle = title;
+      _customTitleController.clear();
+      _titleError = null;
+    });
+  }
+
   void _togglePostWithoutClues(bool value) {
     setState(() {
       _postWithoutClues = value;
@@ -82,9 +105,7 @@ class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
   }
 
   void _addClueRow() {
-    if (_clueControllers.length >= _maxClueCount) {
-      return;
-    }
+    if (_clueControllers.length >= _maxClueCount) return;
     setState(() {
       _clueControllers.add(TextEditingController());
       _clueRowErrors.add(null);
@@ -92,9 +113,7 @@ class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
   }
 
   void _removeClueRow(int index) {
-    if (index < 0 || index >= _clueControllers.length) {
-      return;
-    }
+    if (index < 0 || index >= _clueControllers.length) return;
     setState(() {
       _clueControllers[index].dispose();
       _clueControllers.removeAt(index);
@@ -102,17 +121,25 @@ class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
     });
   }
 
+  String get _effectiveTitle {
+    final custom = _customTitleController.text.trim();
+    if (custom.isNotEmpty) return custom;
+    return _selectedPresetTitle ?? 'Guess Who';
+  }
+
   Future<void> _handlePublish() async {
     if (_isPublishing) return;
+    final rawCustomTitle = _customTitleController.text.trim();
+    String? titleError;
+    if (rawCustomTitle.isNotEmpty) {
+      titleError = ConfessionValidator.validateClue(rawCustomTitle);
+    }
+
     final rawBody = _bodyController.text;
     final trimmedBody = rawBody.trim();
-
-    String? bodyError;
-    if (trimmedBody.isEmpty) {
-      bodyError = 'Please write your confession before publishing.';
-    } else {
-      bodyError = ConfessionValidator.validateBody(rawBody);
-    }
+    final bodyError = trimmedBody.isEmpty
+        ? 'Please write your confession before publishing.'
+        : ConfessionValidator.validateBody(rawBody);
 
     var hasRowError = false;
     final nextRowErrors = List<String?>.filled(_clueControllers.length, null);
@@ -136,8 +163,9 @@ class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
       }
     }
 
-    if (bodyError != null || hasRowError) {
+    if (titleError != null || bodyError != null || hasRowError) {
       setState(() {
+        _titleError = titleError;
         _bodyError = bodyError;
         for (var i = 0; i < nextRowErrors.length; i++) {
           _clueRowErrors[i] = nextRowErrors[i];
@@ -149,6 +177,7 @@ class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
     setState(() => _isPublishing = true);
     final publishError =
         await ref.read(confessionsProvider.notifier).publishConfession(
+              confessionTitle: _effectiveTitle,
               body: rawBody,
               customClues: _postWithoutClues ? null : collectedClues,
               postWithoutClues: _postWithoutClues,
@@ -177,263 +206,677 @@ class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
     final colors = context.trashlyColors;
     final textTheme = Theme.of(context).textTheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final trimmedBody = _bodyController.text.trim();
-    final activeClues = _clueControllers
-        .map((c) => c.text.trim())
-        .where((c) => c.isNotEmpty)
-        .toList(growable: false);
+    final canvasColor = ConfessionGlassStyle.canvasColor(isDark);
+    final inkPrimary = ConfessionGlassStyle.inkPrimary(isDark);
+    final inkMuted = ConfessionGlassStyle.inkMuted(isDark);
+
+    final session = ref.watch(sessionProvider);
+    final isGenderMissing = session.isGenderMissing;
+    final initials = session.avatarInitials;
+    final handle = session.formattedHandle.isNotEmpty
+        ? session.formattedHandle
+        : '@anonymous';
+    final genderBadge = session.user.gender.trim().isNotEmpty
+        ? session.user.gender.trim()
+        : 'Anonymous';
+
+    if (isGenderMissing) {
+      return Scaffold(
+        resizeToAvoidBottomInset: true,
+        backgroundColor: canvasColor,
+        body: SafeArea(
+          child: Column(
+            children: <Widget>[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.xs),
+                  child: TrashlyIconButton(
+                    icon: Icons.close,
+                    semanticLabel: 'Close',
+                    onPressed: _handleClose,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 448),
+                      child: GenderRequiredGateView(
+                        featureTitle: 'Posting Confessions',
+                        actionLabel: 'Back to Confessions',
+                        onAction: _handleClose,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      backgroundColor: colors.canvas,
-      body: Column(
+      backgroundColor: canvasColor,
+      body: Stack(
         children: <Widget>[
-          _NewConfessionHeader(
-            isPublishing: _isPublishing,
-            onClose: _handleClose,
-            onPublish: () => unawaited(_handlePublish()),
-          ),
-          Expanded(
-            child: SafeArea(
-              top: false,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final horizontalPadding = constraints.maxWidth >= 720
-                      ? (constraints.maxWidth - 680) / 2
-                      : AppSpacing.md;
+          const Positioned.fill(child: ConfessionsAmbientBackdrop()),
+          Column(
+            children: <Widget>[
+              _PostConfessionGlassHeader(
+                initials: initials,
+                onClose: _handleClose,
+              ),
+              Expanded(
+                child: SafeArea(
+                  top: false,
+                  bottom: false,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final horizontalPadding = constraints.maxWidth >= 720
+                          ? (constraints.maxWidth - 680) / 2
+                          : AppSpacing.md;
 
-                  return SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(
-                      horizontalPadding,
-                      AppSpacing.md,
-                      horizontalPadding,
-                      AppSpacing.xxl,
-                    ),
-                    child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          Flexible(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? AppColors.darkSurfaceElevated
-                                    : colors.surfaceControl,
-                                borderRadius: AppRadius.fullAll,
-                                border: Border.all(
-                                  color: colors.border,
-                                  width: 1,
-                                ),
+                      return SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(
+                          horizontalPadding,
+                          AppSpacing.sm,
+                          horizontalPadding,
+                          AppSpacing.lg,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            // 1. CONFESSION TITLE CARD
+                            DecoratedBox(
+                              decoration: ConfessionGlassStyle.cardDecoration(
+                                isDark: isDark,
+                                radius: 28,
                               ),
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: AppSpacing.sm,
-                                  vertical: 6,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
+                                padding: const EdgeInsets.all(20),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: <Widget>[
-                                    Icon(
-                                      Icons.theater_comedy,
-                                      size: 16,
-                                      color: isDark
-                                          ? const Color(0xFFFB7185)
-                                          : colors.roseAccent,
+                                    Wrap(
+                                      spacing: AppSpacing.xs,
+                                      runSpacing: 2,
+                                      alignment: WrapAlignment.spaceBetween,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: <Widget>[
+                                        Text(
+                                          'Confession title',
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: inkPrimary,
+                                          ),
+                                        ),
+                                        Text(
+                                          'Pick a type or write your own',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: inkMuted,
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    const SizedBox(width: AppSpacing.xs),
-                                    Flexible(
-                                      child: Text(
-                                        'Posted anonymously',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: textTheme.labelSmall?.copyWith(
-                                          color: colors.inkPrimary,
-                                          fontWeight: FontWeight.w600,
+                                    const SizedBox(height: 12),
+                                    Wrap(
+                                      spacing: AppSpacing.xs,
+                                      runSpacing: AppSpacing.xs,
+                                      children: <Widget>[
+                                        for (final preset in _titlePresets)
+                                          _TitlePresetChip(
+                                            label: preset.label,
+                                            icon: preset.icon,
+                                            isSelected: _selectedPresetTitle ==
+                                                preset.label,
+                                            onTap: () =>
+                                                _selectPresetTitle(preset.label),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 12),
+                                    TextField(
+                                      key: const ValueKey<String>(
+                                        'new_confession_title_field',
+                                      ),
+                                      controller: _customTitleController,
+                                      maxLength: _maxTitleLength,
+                                      buildCounter: (
+                                        _, {
+                                        required currentLength,
+                                        required isFocused,
+                                        required maxLength,
+                                      }) =>
+                                          null,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w500,
+                                        color: inkPrimary,
+                                      ),
+                                      onChanged: (value) {
+                                        setState(() {
+                                          if (_titleError != null) {
+                                            _titleError = null;
+                                          }
+                                          if (value.trim().isNotEmpty) {
+                                            _selectedPresetTitle = null;
+                                          } else {
+                                            _selectedPresetTitle ??=
+                                                'Guess Who';
+                                          }
+                                        });
+                                      },
+                                      decoration: InputDecoration(
+                                        filled: true,
+                                        fillColor: isDark
+                                            ? Colors.white
+                                                .withValues(alpha: 0.05)
+                                            : Colors.white,
+                                        hintText:
+                                            'Or type a custom title (e.g. Library crush, Midnight chai)...',
+                                        hintStyle: TextStyle(
+                                          fontSize: 12.5,
+                                          color: isDark
+                                              ? const Color(0xFF7E879B)
+                                              : const Color(0xFF64748B),
+                                        ),
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 12,
+                                        ),
+                                        enabledBorder: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          borderSide: BorderSide(
+                                            color: _titleError != null
+                                                ? colors.error
+                                                : (isDark
+                                                    ? Colors.white
+                                                        .withValues(alpha: 0.14)
+                                                    : const Color(0xFF0B0D14)
+                                                        .withValues(
+                                                            alpha: 0.10)),
+                                            width: 1,
+                                          ),
+                                        ),
+                                        focusedBorder: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          borderSide: BorderSide(
+                                            color: _titleError != null
+                                                ? colors.error
+                                                : const Color(0xFFE5232F),
+                                            width: 1.4,
+                                          ),
                                         ),
                                       ),
                                     ),
+                                    if (_titleError != null) ...<Widget>[
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        _titleError!,
+                                        style: textTheme.labelSmall?.copyWith(
+                                          color: colors.error,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Text(
-                            '${_bodyController.text.length} / $_maxBodyLength',
-                            style: AppTypography.tabular(
-                              (textTheme.labelSmall ?? const TextStyle())
-                                  .copyWith(
-                                color: _bodyError != null
-                                    ? colors.error
-                                    : colors.inkMuted,
-                                fontWeight: _bodyError != null
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
+                            const SizedBox(height: 16),
+
+                            // 2. CONFESSION COMPOSER CARD
+                            DecoratedBox(
+                              decoration: ConfessionGlassStyle.cardDecoration(
+                                isDark: isDark,
+                                radius: 28,
                               ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      TextField(
-                        key: const ValueKey<String>('new_confession_body_field'),
-                        controller: _bodyController,
-                        maxLength: _maxBodyLength,
-                        minLines: 4,
-                        maxLines: 6,
-                        buildCounter: (
-                          _, {
-                          required currentLength,
-                          required isFocused,
-                          required maxLength,
-                        }) =>
-                            null,
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: colors.inkPrimary,
-                        ),
-                        onChanged: (_) {
-                          setState(() {
-                            if (_bodyError != null) {
-                              _bodyError = null;
-                            }
-                          });
-                        },
-                        decoration: InputDecoration(
-                          filled: true,
-                          fillColor: _bodyError != null
-                              ? colors.accentRedTint.withValues(alpha: 0.4)
-                              : (isDark
-                                  ? AppColors.darkCardSurface
-                                  : colors.surface),
-                          hintText: 'Write your confession...',
-                          hintStyle: textTheme.bodyMedium?.copyWith(
-                            color: colors.inkMuted,
-                          ),
-                          contentPadding: const EdgeInsets.all(AppSpacing.md),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: AppRadius.inputAll,
-                            borderSide: BorderSide(
-                              color: _bodyError != null
-                                  ? colors.error
-                                  : colors.border,
-                              width: _bodyError != null ? 1.5 : 1,
-                            ),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: AppRadius.inputAll,
-                            borderSide: BorderSide(
-                              color: _bodyError != null
-                                  ? colors.error
-                                  : (isDark
-                                      ? colors.primaryAction
-                                      : colors.inkPrimary),
-                              width: 1.5,
-                            ),
-                          ),
-                        ),
-                      ),
-                      AnimatedSize(
-                        duration: const Duration(milliseconds: 180),
-                        curve: Curves.easeOutCubic,
-                        alignment: Alignment.topCenter,
-                        child: _bodyError != null
-                            ? Padding(
-                                padding:
-                                    const EdgeInsets.only(top: AppSpacing.xs),
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: colors.accentRedTint,
-                                    borderRadius: AppRadius.mdAll,
-                                    border: Border.all(
-                                      color: colors.error.withValues(alpha: 0.3),
-                                      width: 1,
-                                    ),
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: AppSpacing.sm,
-                                      vertical: AppSpacing.xs,
-                                    ),
-                                    child: Row(
+                              child: Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: <Widget>[
+                                    Row(
                                       children: <Widget>[
-                                        Icon(
-                                          Icons.error,
-                                          size: 16,
-                                          color: colors.error,
+                                        ConfessionAvatarCircle(
+                                          itemKey: 'compose:$handle',
+                                          handle: handle,
+                                          initials: initials,
+                                          size: 36,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: <Widget>[
+                                              Text(
+                                                handle,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: inkPrimary,
+                                                ),
+                                              ),
+                                              Text(
+                                                'Posted anonymously',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: inkMuted,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                         const SizedBox(width: AppSpacing.xs),
-                                        Expanded(
-                                          child: Text(
-                                            _bodyError!,
-                                            style:
-                                                textTheme.labelSmall?.copyWith(
-                                              color: colors.error,
-                                              fontWeight: FontWeight.w500,
+                                        DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            color: isDark
+                                                ? Colors.white
+                                                    .withValues(alpha: 0.08)
+                                                : const Color(0xFF0B0D14)
+                                                    .withValues(alpha: 0.06),
+                                            borderRadius: AppRadius.fullAll,
+                                            border: Border.all(
+                                              color: isDark
+                                                  ? Colors.white
+                                                      .withValues(alpha: 0.14)
+                                                  : Colors.transparent,
+                                              width: 1,
+                                            ),
+                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 4,
+                                            ),
+                                            child: Text(
+                                              genderBadge,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: isDark
+                                                    ? const Color(0xFFD5DCEB)
+                                                    : const Color(0xFF334155),
+                                              ),
                                             ),
                                           ),
                                         ),
                                       ],
                                     ),
-                                  ),
-                                ),
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      TrashlyCard(
-                        backgroundColor: isDark
-                            ? AppColors.darkCardSurface
-                            : colors.surface,
-                        borderColor: colors.border,
-                        borderRadius: AppRadius.input,
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: <Widget>[
-                            Wrap(
-                              spacing: AppSpacing.sm,
-                              runSpacing: AppSpacing.xs,
-                              alignment: WrapAlignment.spaceBetween,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: <Widget>[
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: <Widget>[
-                                    Text(
-                                      'Clues (optional)',
-                                      style: textTheme.bodySmall?.copyWith(
-                                        color: colors.inkPrimary,
-                                        fontWeight: FontWeight.w600,
+                                    const SizedBox(height: 14),
+                                    TextField(
+                                      key: const ValueKey<String>(
+                                        'new_confession_body_field',
                                       ),
-                                    ),
-                                    Text(
-                                      !_postWithoutClues &&
-                                              _clueControllers.isNotEmpty
-                                          ? '${_clueControllers.length} of $_maxClueCount custom clues'
-                                          : 'Up to $_maxClueCount custom clues',
-                                      style: textTheme.labelSmall?.copyWith(
-                                        color: colors.inkMuted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: <Widget>[
-                                    Flexible(
-                                      child: Text(
-                                        'Post without clues',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: textTheme.labelSmall?.copyWith(
-                                          color: colors.inkMuted,
-                                          fontWeight: FontWeight.w500,
+                                      controller: _bodyController,
+                                      maxLength: _maxBodyLength,
+                                      minLines: 4,
+                                      maxLines: 6,
+                                      buildCounter: (
+                                        _, {
+                                        required currentLength,
+                                        required isFocused,
+                                        required maxLength,
+                                      }) =>
+                                          null,
+                                      style: AppTypography.playfairQuote(
+                                        fontSize: 18,
+                                        color: inkPrimary,
+                                      ).copyWith(height: 1.42),
+                                      onChanged: (_) {
+                                        setState(() {
+                                          if (_bodyError != null) {
+                                            _bodyError = null;
+                                          }
+                                        });
+                                      },
+                                      decoration: InputDecoration(
+                                        filled: true,
+                                        fillColor: _bodyError != null
+                                            ? colors.accentRedTint
+                                                .withValues(alpha: 0.35)
+                                            : (isDark
+                                                ? Colors.white
+                                                    .withValues(alpha: 0.04)
+                                                : const Color(0xFF0B0D14)
+                                                    .withValues(alpha: 0.03)),
+                                        hintText: 'Write your confession...',
+                                        hintStyle: AppTypography.playfairQuote(
+                                          fontSize: 17,
+                                          color: isDark
+                                              ? const Color(0xFF7E879B)
+                                              : const Color(0xFF64748B),
+                                        ),
+                                        contentPadding:
+                                            const EdgeInsets.all(14),
+                                        enabledBorder: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(16),
+                                          borderSide: BorderSide(
+                                            color: _bodyError != null
+                                                ? colors.error
+                                                : (isDark
+                                                    ? Colors.white
+                                                        .withValues(alpha: 0.10)
+                                                    : const Color(0xFF0B0D14)
+                                                        .withValues(
+                                                            alpha: 0.09)),
+                                            width: _bodyError != null ? 1.5 : 1,
+                                          ),
+                                        ),
+                                        focusedBorder: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(16),
+                                          borderSide: BorderSide(
+                                            color: _bodyError != null
+                                                ? colors.error
+                                                : const Color(0xFFE5232F),
+                                            width: 1.5,
+                                          ),
                                         ),
                                       ),
                                     ),
-                                    const SizedBox(width: AppSpacing.xs),
+                                    const SizedBox(height: 10),
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: <Widget>[
+                                        Expanded(
+                                          child: Text(
+                                            'Tap to edit your confession',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: inkMuted,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: AppSpacing.xs),
+                                        Text(
+                                          '${_bodyController.text.length} / $_maxBodyLength',
+                                          style: AppTypography.tabular(
+                                            TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: _bodyError != null
+                                                  ? colors.error
+                                                  : (isDark
+                                                      ? const Color(0xFFDCE2EE)
+                                                      : const Color(
+                                                          0xFF1E293B)),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    AnimatedSize(
+                                      duration:
+                                          const Duration(milliseconds: 180),
+                                      curve: Curves.easeOutCubic,
+                                      alignment: Alignment.topCenter,
+                                      child: _bodyError != null
+                                          ? Padding(
+                                              padding: const EdgeInsets.only(
+                                                top: AppSpacing.xs,
+                                              ),
+                                              child: DecoratedBox(
+                                                decoration: BoxDecoration(
+                                                  color: colors.accentRedTint,
+                                                  borderRadius: AppRadius.mdAll,
+                                                  border: Border.all(
+                                                    color: colors.error
+                                                        .withValues(alpha: 0.3),
+                                                    width: 1,
+                                                  ),
+                                                ),
+                                                child: Padding(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: AppSpacing.sm,
+                                                    vertical: AppSpacing.xs,
+                                                  ),
+                                                  child: Row(
+                                                    children: <Widget>[
+                                                      Icon(
+                                                        Icons.error,
+                                                        size: 16,
+                                                        color: colors.error,
+                                                      ),
+                                                      const SizedBox(
+                                                        width: AppSpacing.xs,
+                                                      ),
+                                                      Expanded(
+                                                        child: Text(
+                                                          _bodyError!,
+                                                          style: textTheme
+                                                              .labelSmall
+                                                              ?.copyWith(
+                                                            color: colors.error,
+                                                            fontWeight:
+                                                                FontWeight.w500,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            )
+                                          : const SizedBox.shrink(),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+
+                            // 3. CLUES CARD
+                            AnimatedOpacity(
+                              duration: const Duration(milliseconds: 200),
+                              opacity: _postWithoutClues ? 0.45 : 1.0,
+                              child: IgnorePointer(
+                                ignoring: _postWithoutClues,
+                                child: DecoratedBox(
+                                  decoration:
+                                      ConfessionGlassStyle.cardDecoration(
+                                    isDark: isDark,
+                                    radius: 28,
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(20),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: <Widget>[
+                                        Wrap(
+                                          spacing: AppSpacing.sm,
+                                          runSpacing: AppSpacing.xs,
+                                          alignment: WrapAlignment.spaceBetween,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: <Widget>[
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: <Widget>[
+                                                Text(
+                                                  'Clues',
+                                                  style: TextStyle(
+                                                    fontSize: 13,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: inkPrimary,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 8),
+                                                DecoratedBox(
+                                                  decoration: BoxDecoration(
+                                                    color: isDark
+                                                        ? Colors.white
+                                                            .withValues(
+                                                            alpha: 0.08,
+                                                          )
+                                                        : const Color(
+                                                                0xFF0B0D14)
+                                                            .withValues(
+                                                            alpha: 0.06,
+                                                          ),
+                                                    borderRadius:
+                                                        AppRadius.fullAll,
+                                                  ),
+                                                  child: Padding(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 2,
+                                                    ),
+                                                    child: Text(
+                                                      'Optional',
+                                                      style: TextStyle(
+                                                        fontSize: 10.5,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color: inkMuted,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            if (_clueControllers.length <
+                                                _maxClueCount)
+                                              TrashlyButton(
+                                                label: 'Add a clue',
+                                                leadingIcon: Icons.add,
+                                                variant:
+                                                    TrashlyButtonVariant.subtle,
+                                                size: TrashlyButtonSize.compact,
+                                                backgroundColor:
+                                                    ConfessionGlassStyle
+                                                        .subtlePillBg(isDark),
+                                                foregroundColor: inkPrimary,
+                                                borderColor:
+                                                    ConfessionGlassStyle
+                                                        .subtlePillBorder(
+                                                  isDark,
+                                                ),
+                                                onPressed: _addClueRow,
+                                              ),
+                                          ],
+                                        ),
+                                        AnimatedSize(
+                                          duration:
+                                              const Duration(milliseconds: 200),
+                                          curve: Curves.easeOutCubic,
+                                          alignment: Alignment.topCenter,
+                                          child: (!_postWithoutClues &&
+                                                  _clueControllers.isNotEmpty)
+                                              ? Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment
+                                                          .stretch,
+                                                  children: <Widget>[
+                                                    const SizedBox(height: 12),
+                                                    for (var i = 0;
+                                                        i <
+                                                            _clueControllers
+                                                                .length;
+                                                        i++) ...<Widget>[
+                                                      _ClueInputRow(
+                                                        controller:
+                                                            _clueControllers[i],
+                                                        index: i,
+                                                        maxLength:
+                                                            _maxClueLength,
+                                                        errorText:
+                                                            _clueRowErrors[i],
+                                                        onChanged: () {
+                                                          setState(() {
+                                                            if (_clueRowErrors[
+                                                                    i] !=
+                                                                null) {
+                                                              _clueRowErrors[
+                                                                  i] = null;
+                                                            }
+                                                          });
+                                                        },
+                                                        onRemove: () =>
+                                                            _removeClueRow(i),
+                                                      ),
+                                                      if (i <
+                                                          _clueControllers
+                                                                  .length -
+                                                              1)
+                                                        const SizedBox(
+                                                          height: 8,
+                                                        ),
+                                                    ],
+                                                  ],
+                                                )
+                                              : const SizedBox.shrink(),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+
+                            // 4. POST WITHOUT CLUES TOGGLE CARD
+                            DecoratedBox(
+                              decoration: ConfessionGlassStyle.cardDecoration(
+                                isDark: isDark,
+                                radius: 24,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Row(
+                                  children: <Widget>[
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: <Widget>[
+                                          Text(
+                                            'Post without clues',
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w700,
+                                              color: inkPrimary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            _postWithoutClues
+                                                ? 'Confession will post with no clue chips'
+                                                : 'Clues will appear on your confession',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: inkMuted,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                     Semantics(
                                       label: 'Post without clues',
                                       toggled: _postWithoutClues,
@@ -445,200 +888,63 @@ class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
                                           );
                                           _togglePostWithoutClues(val);
                                         },
-                                        activeTrackColor: isDark
-                                            ? colors.primaryAction
-                                            : colors.inkPrimary,
-                                        activeThumbColor: colors.onPrimaryAction,
+                                        activeTrackColor:
+                                            const Color(0xFFE5232F),
+                                        activeThumbColor: Colors.white,
                                       ),
                                     ),
                                   ],
                                 ),
-                              ],
-                            ),
-                            AnimatedSize(
-                              duration: const Duration(milliseconds: 220),
-                              curve: Curves.easeOutCubic,
-                              alignment: Alignment.topCenter,
-                              child: !_postWithoutClues
-                                  ? Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: <Widget>[
-                                        const SizedBox(height: AppSpacing.sm),
-                                        Divider(
-                                          height: 1,
-                                          thickness: 1,
-                                          color: colors.border,
-                                        ),
-                                        const SizedBox(height: AppSpacing.sm),
-                                        for (var i = 0;
-                                            i < _clueControllers.length;
-                                            i++) ...<Widget>[
-                                          _ClueInputRow(
-                                            controller: _clueControllers[i],
-                                            index: i,
-                                            maxLength: _maxClueLength,
-                                            errorText: _clueRowErrors[i],
-                                            onChanged: () {
-                                              setState(() {
-                                                if (_clueRowErrors[i] != null) {
-                                                  _clueRowErrors[i] = null;
-                                                }
-                                              });
-                                            },
-                                            onRemove: () => _removeClueRow(i),
-                                          ),
-                                          const SizedBox(height: AppSpacing.xs),
-                                        ],
-                                        if (_clueControllers.length <
-                                            _maxClueCount)
-                                          _DashedAddClueButton(
-                                            onPressed: _addClueRow,
-                                          ),
-                                      ],
-                                    )
-                                  : const SizedBox.shrink(),
+                              ),
                             ),
                           ],
                         ),
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.xxs,
-                        ),
-                        child: Text(
-                          'PREVIEW',
-                          style: textTheme.labelSmall?.copyWith(
-                            color: colors.inkMuted,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.6,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      TrashlyCard(
-                        backgroundColor: isDark
-                            ? AppColors.darkCardSurface
-                            : colors.surface,
-                        borderColor: colors.border,
-                        borderRadius: AppRadius.input,
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Row(
-                              children: <Widget>[
-                                Container(
-                                  width: 28,
-                                  height: 28,
-                                  decoration: BoxDecoration(
-                                    color: isDark
-                                        ? AppColors.darkSurfaceElevated
-                                        : colors.surfaceControl,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Icon(
-                                    Icons.theater_comedy,
-                                    size: 15,
-                                    color: colors.inkPrimary,
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.xs),
-                                Expanded(
-                                  child: Text(
-                                    '@anonymous',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: textTheme.labelMedium?.copyWith(
-                                      color: colors.inkPrimary,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.xs),
-                                Text(
-                                  'Just now',
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: colors.inkMuted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: AppSpacing.sm),
-                            Text(
-                              trimmedBody.isNotEmpty
-                                  ? '“$trimmedBody”'
-                                  : '“Your confession will appear here...”',
-                              style: textTheme.bodyMedium?.copyWith(
-                                color: trimmedBody.isNotEmpty
-                                    ? colors.inkPrimary
-                                    : colors.inkMuted,
-                                fontStyle: trimmedBody.isNotEmpty
-                                    ? FontStyle.normal
-                                    : FontStyle.italic,
-                                height: 1.5,
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.sm),
-                            if (_postWithoutClues)
-                              Text(
-                                'No clues attached',
-                                style: textTheme.labelSmall?.copyWith(
-                                  color: colors.inkMuted,
-                                  fontStyle: FontStyle.italic,
-                                ),
-                              )
-                            else if (activeClues.isEmpty)
-                              Text(
-                                'Add a clue above to preview',
-                                style: textTheme.labelSmall?.copyWith(
-                                  color: colors.inkMuted,
-                                  fontStyle: FontStyle.italic,
-                                ),
-                              )
-                            else
-                              Wrap(
-                                spacing: AppSpacing.xs,
-                                runSpacing: AppSpacing.xs,
-                                children: <Widget>[
-                                  for (final clue in activeClues)
-                                    DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        color: isDark
-                                            ? AppColors.darkSurfaceElevated
-                                            : colors.surfaceControl,
-                                        borderRadius: AppRadius.fullAll,
-                                        border: Border.all(
-                                          color: colors.border,
-                                          width: 1,
-                                        ),
-                                      ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 4,
-                                        ),
-                                        child: Text(
-                                          clue,
-                                          style: textTheme.labelSmall?.copyWith(
-                                            color: colors.inkPrimary,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                          ],
-                        ),
-                      ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+
+              // 5. STICKY BOTTOM ACTION FOOTER
+              Container(
+                padding: EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  12,
+                  AppSpacing.md,
+                  14 + bottomInset,
+                ),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.bottomCenter,
+                    end: Alignment.topCenter,
+                    stops: const <double>[0.0, 0.72, 1.0],
+                    colors: <Color>[
+                      canvasColor,
+                      canvasColor.withValues(alpha: 0.90),
+                      canvasColor.withValues(alpha: 0.0),
                     ],
                   ),
-                );
-                },
+                ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 680),
+                    child: TrashlyButton(
+                      label: 'Post confession',
+                      isExpanded: true,
+                      isLoading: _isPublishing,
+                      gradient: ConfessionGlassStyle.activeCrimsonGradient(),
+                      foregroundColor: Colors.white,
+                      borderColor:
+                          ConfessionGlassStyle.activePillBorder(isDark),
+                      trailingIcon: Icons.arrow_forward,
+                      onPressed: _isPublishing
+                          ? null
+                          : () => unawaited(_handlePublish()),
+                    ),
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
         ],
       ),
@@ -646,63 +952,183 @@ class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
   }
 }
 
-class _NewConfessionHeader extends StatelessWidget {
-  const _NewConfessionHeader({
-    required this.isPublishing,
+class _PostConfessionGlassHeader extends StatelessWidget {
+  const _PostConfessionGlassHeader({
+    required this.initials,
     required this.onClose,
-    required this.onPublish,
   });
 
-  final bool isPublishing;
+  final String initials;
   final VoidCallback onClose;
-  final VoidCallback onPublish;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.trashlyColors;
-    final textTheme = Theme.of(context).textTheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final inkPrimary = ConfessionGlassStyle.inkPrimary(isDark);
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.canvas,
-        border: Border(
-          bottom: BorderSide(color: colors.border, width: 1),
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.xs,
+          AppSpacing.md,
+          AppSpacing.xs,
         ),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: SizedBox(
-          height: 56,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-            child: Row(
-              children: <Widget>[
-                TrashlyIconButton(
-                  icon: Icons.close,
-                  semanticLabel: 'Close',
-                  iconSize: 22,
-                  visualSize: 40,
-                  onPressed: onClose,
-                ),
-                Expanded(
-                  child: Text(
-                    'New Confession',
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.titleMedium?.copyWith(
-                      color: colors.inkPrimary,
-                      fontWeight: FontWeight.w600,
+        child: DecoratedBox(
+          decoration: ConfessionGlassStyle.cardDecoration(
+            isDark: isDark,
+            radius: 999,
+          ),
+          child: SizedBox(
+            height: 52,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Row(
+                children: <Widget>[
+                  TrashlyIconButton(
+                    icon: Icons.close,
+                    semanticLabel: 'Close',
+                    iconSize: 18,
+                    visualSize: 36,
+                    backgroundColor: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : const Color(0xFF0B0D14).withValues(alpha: 0.06),
+                    borderColor: isDark
+                        ? Colors.white.withValues(alpha: 0.12)
+                        : Colors.transparent,
+                    iconColor: isDark
+                        ? const Color(0xFFDCE2EE)
+                        : const Color(0xFF334155),
+                    onPressed: onClose,
+                  ),
+                  Expanded(
+                    child: Text(
+                      'Post confession',
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.3,
+                        color: inkPrimary,
+                      ),
                     ),
                   ),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: <Color>[Color(0xFF3A47A6), Color(0xFF171D42)],
+                        ),
+                        border: Border.all(
+                          color: Colors.white
+                              .withValues(alpha: isDark ? 0.25 : 1.0),
+                          width: 1,
+                        ),
+                      ),
+                      child: Text(
+                        initials,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TitlePresetChip extends StatelessWidget {
+  const _TitlePresetChip({
+    required this.label,
+    required this.icon,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fgColor = isSelected
+        ? Colors.white
+        : (isDark ? const Color(0xFFC9D1E0) : const Color(0xFF334155));
+
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: AppRadius.fullAll,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: AppSpacing.minTouchTarget,
+              minHeight: AppSpacing.minTouchTarget,
+            ),
+            child: Center(
+              widthFactor: 1.0,
+              child: Container(
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                  gradient: isSelected
+                      ? ConfessionGlassStyle.activeCrimsonGradient()
+                      : null,
+                  color: isSelected
+                      ? null
+                      : (isDark
+                          ? Colors.white.withValues(alpha: 0.06)
+                          : Colors.white),
+                  borderRadius: AppRadius.fullAll,
+                  border: Border.all(
+                    color: isSelected
+                        ? ConfessionGlassStyle.activePillBorder(isDark)
+                        : (isDark
+                            ? Colors.white.withValues(alpha: 0.12)
+                            : const Color(0xFF0B0D14).withValues(alpha: 0.08)),
+                    width: 1,
+                  ),
                 ),
-                TrashlyButton(
-                  label: 'Publish',
-                  size: TrashlyButtonSize.compact,
-                  isLoading: isPublishing,
-                  onPressed: isPublishing ? null : onPublish,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(icon, size: 15, color: fgColor),
+                    const SizedBox(width: 6),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: fgColor,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -752,8 +1178,10 @@ class _ClueInputRow extends StatelessWidget {
                   required maxLength,
                 }) =>
                     null,
-                style: textTheme.bodySmall?.copyWith(
-                  color: colors.inkPrimary,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: ConfessionGlassStyle.inkPrimary(isDark),
                 ),
                 onChanged: (_) => onChanged(),
                 decoration: InputDecoration(
@@ -761,32 +1189,38 @@ class _ClueInputRow extends StatelessWidget {
                   fillColor: hasError
                       ? colors.accentRedTint.withValues(alpha: 0.4)
                       : (isDark
-                          ? AppColors.darkSurfaceElevated
-                          : colors.surfaceControl),
+                          ? Colors.white.withValues(alpha: 0.06)
+                          : Colors.white),
                   hintText: 'Type a custom clue...',
-                  hintStyle: textTheme.bodySmall?.copyWith(
-                    color: colors.inkMuted,
+                  hintStyle: TextStyle(
+                    fontSize: 12.5,
+                    color: isDark
+                        ? const Color(0xFF6E778B)
+                        : const Color(0xFF94A3B8),
                   ),
                   contentPadding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
+                    horizontal: 12,
                     vertical: 10,
                   ),
                   constraints: const BoxConstraints(
                     minHeight: AppSpacing.minTouchTarget,
                   ),
                   enabledBorder: OutlineInputBorder(
-                    borderRadius: AppRadius.mdAll,
+                    borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide(
-                      color: hasError ? colors.error : colors.border,
+                      color: hasError
+                          ? colors.error
+                          : (isDark
+                              ? Colors.white.withValues(alpha: 0.14)
+                              : const Color(0xFF0B0D14)
+                                  .withValues(alpha: 0.10)),
                       width: 1,
                     ),
                   ),
                   focusedBorder: OutlineInputBorder(
-                    borderRadius: AppRadius.mdAll,
+                    borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide(
-                      color: hasError
-                          ? colors.error
-                          : (isDark ? colors.primaryAction : colors.inkPrimary),
+                      color: hasError ? colors.error : const Color(0xFFE5232F),
                       width: 1.2,
                     ),
                   ),
@@ -797,13 +1231,15 @@ class _ClueInputRow extends StatelessWidget {
             TrashlyIconButton(
               icon: Icons.close,
               semanticLabel: 'Remove clue ${index + 1}',
-              iconColor: colors.inkMuted,
+              iconColor: ConfessionGlassStyle.inkMuted(isDark),
               backgroundColor: isDark
-                  ? AppColors.darkSurfaceElevated
-                  : colors.surfaceControl,
-              borderColor: colors.border,
-              visualSize: 40,
-              iconSize: 18,
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : const Color(0xFF0B0D14).withValues(alpha: 0.05),
+              borderColor: isDark
+                  ? Colors.white.withValues(alpha: 0.12)
+                  : const Color(0xFF0B0D14).withValues(alpha: 0.08),
+              visualSize: 36,
+              iconSize: 16,
               onPressed: onRemove,
             ),
           ],
@@ -821,103 +1257,5 @@ class _ClueInputRow extends StatelessWidget {
           ),
       ],
     );
-  }
-}
-
-class _DashedAddClueButton extends StatelessWidget {
-  const _DashedAddClueButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.trashlyColors;
-    final textTheme = Theme.of(context).textTheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Semantics(
-      button: true,
-      label: 'Add a clue',
-      child: Material(
-        color: isDark ? AppColors.darkSurfaceElevated : colors.surfaceControl,
-        borderRadius: AppRadius.mdAll,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onPressed,
-          borderRadius: AppRadius.mdAll,
-          child: CustomPaint(
-            painter: _DashedRoundedRectPainter(
-              color: colors.border,
-              radius: AppRadius.md,
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                minHeight: AppSpacing.minTouchTarget,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.xs,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: <Widget>[
-                    Icon(Icons.add, size: 18, color: colors.inkPrimary),
-                    const SizedBox(width: AppSpacing.xs),
-                    Text(
-                      'Add a clue',
-                      style: textTheme.labelMedium?.copyWith(
-                        color: colors.inkPrimary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DashedRoundedRectPainter extends CustomPainter {
-  const _DashedRoundedRectPainter({
-    required this.color,
-    required this.radius,
-  });
-
-  final Color color;
-  final double radius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2;
-
-    final rrect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      Radius.circular(radius),
-    );
-    final path = Path()..addRRect(rrect);
-    const dashWidth = 6.0;
-    const dashSpace = 4.0;
-
-    for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        final next = (distance + dashWidth).clamp(0.0, metric.length);
-        canvas.drawPath(metric.extractPath(distance, next), paint);
-        distance += dashWidth + dashSpace;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashedRoundedRectPainter oldDelegate) {
-    return color != oldDelegate.color || radius != oldDelegate.radius;
   }
 }

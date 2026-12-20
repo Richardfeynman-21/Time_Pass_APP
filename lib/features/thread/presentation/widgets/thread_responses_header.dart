@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/widgets/trashly_action_sheet.dart';
 import '../../../../core/widgets/trashly_badge.dart';
 import '../../domain/models/thread_models.dart';
 
@@ -20,10 +20,17 @@ class ThreadResponsesHeader extends StatelessWidget {
   final CommentSortOrder sortOrder;
   final ValueChanged<CommentSortOrder> onSortChanged;
 
+  IconData _iconFor(CommentSortOrder option) {
+    return switch (option) {
+      CommentSortOrder.best => Icons.auto_awesome_outlined,
+      CommentSortOrder.topRated => Icons.trending_up_rounded,
+      CommentSortOrder.newest => Icons.schedule_rounded,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.trashlyColors;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final textTheme = Theme.of(context).textTheme;
 
     return Container(
@@ -66,11 +73,16 @@ class ThreadResponsesHeader extends StatelessWidget {
           PopupMenuButton<CommentSortOrder>(
             initialValue: sortOrder,
             tooltip: 'Sort responses',
-            color: colors.cardSurface,
+            color: TrashlyMenuSurface.background(context),
+            surfaceTintColor: Colors.transparent,
             elevation: 0,
+            menuPadding: const EdgeInsets.symmetric(vertical: 6),
             shape: RoundedRectangleBorder(
-              borderRadius: AppRadius.mdAll,
-              side: BorderSide(color: colors.border, width: 1),
+              borderRadius: const BorderRadius.all(Radius.circular(18)),
+              side: BorderSide(
+                color: TrashlyMenuSurface.outerBorder(context),
+                width: 1,
+              ),
             ),
             onSelected: onSortChanged,
             itemBuilder: (context) => <PopupMenuEntry<CommentSortOrder>>[
@@ -78,27 +90,11 @@ class ThreadResponsesHeader extends StatelessWidget {
                 PopupMenuItem<CommentSortOrder>(
                   value: option,
                   height: AppSpacing.minTouchTarget,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(
-                        option == sortOrder ? Icons.check : Icons.sort,
-                        size: 16,
-                        color: option == sortOrder
-                            ? (isDark ? AppColors.darkRose : colors.primaryAction)
-                            : colors.inkMuted,
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Text(
-                        option.label,
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: colors.inkPrimary,
-                          fontWeight: option == sortOrder
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                        ),
-                      ),
-                    ],
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: TrashlyPopupMenuRow(
+                    icon: _iconFor(option),
+                    label: option.label,
+                    isSelected: option == sortOrder,
                   ),
                 ),
             ],

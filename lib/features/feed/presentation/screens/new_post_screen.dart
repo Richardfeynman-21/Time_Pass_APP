@@ -16,6 +16,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/widgets/gender_required_notice.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_avatar.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
@@ -391,6 +392,44 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textTheme = Theme.of(context).textTheme;
     final session = ref.watch(sessionProvider);
+    if (session.isGenderMissing) {
+      return Scaffold(
+        resizeToAvoidBottomInset: true,
+        backgroundColor: colors.canvas,
+        body: SafeArea(
+          child: Column(
+            children: <Widget>[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.xs),
+                  child: TrashlyIconButton(
+                    icon: Icons.close,
+                    semanticLabel: 'Close composer',
+                    onPressed: _closeComposer,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 448),
+                      child: GenderRequiredGateView(
+                        featureTitle: 'Posting',
+                        actionLabel: 'Back to Feed',
+                        onAction: _closeComposer,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final userHandle = session.formattedHandle.isEmpty
         ? 'Campus User'
         : session.formattedHandle;
@@ -603,6 +642,11 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
                       children: <Widget>[
                         TrashlyAvatar(
                           size: 44,
+                          assetPath: _isAnon
+                              ? TrashlyAnonAvatars.assetForKey(
+                                  'new_post_preview',
+                                )
+                              : null,
                           emoji: _isAnon ? null : userAvatarEmoji,
                           initials: _isAnon ? 'AS' : userInitials,
                           backgroundColor: colors.surfacePill,

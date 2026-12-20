@@ -1,6 +1,6 @@
 import 'dart:async' show unawaited;
 import 'dart:io' show Platform;
-import 'dart:math' as math;
+import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +13,7 @@ import '../../../../core/session/session_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/gender_required_notice.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_button.dart';
 import '../../../../core/widgets/trashly_chrome_visibility.dart';
@@ -20,6 +21,8 @@ import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../../../core/widgets/trashly_logo.dart';
 import '../../../../core/widgets/trashly_shell_scaffold.dart';
 import '../../../../core/widgets/trashly_skeleton.dart';
+import '../../../connect/presentation/providers/connect_provider.dart';
+import '../../../connect/presentation/screens/connect_requests_screen.dart';
 import '../../../connect/presentation/widgets/connect_deck_gate_view.dart';
 import '../../../profile/presentation/providers/profile_provider.dart';
 import '../../domain/models/messages_models.dart';
@@ -48,13 +51,15 @@ class MessagesScreen extends ConsumerStatefulWidget {
   ConsumerState<MessagesScreen> createState() => _MessagesScreenState();
 }
 
-class _MessagesScreenState extends ConsumerState<MessagesScreen> {
+class _MessagesScreenState extends ConsumerState<MessagesScreen>
+    with WidgetsBindingObserver {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _searchController.addListener(_onSearchChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -63,15 +68,31 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
           await ref.read(profileProvider.notifier).refreshProfile();
           if (!mounted) return;
         }
-        if (ref.read(profileProvider).hasConfiguredDeck) {
-          await ref.read(messagesProvider.notifier).ensureLoaded();
+        if (!ref.read(sessionProvider).isGenderMissing &&
+            ref.read(profileProvider).hasConfiguredDeck) {
+          await Future.wait<void>(<Future<void>>[
+            ref.read(messagesProvider.notifier).ensureLoaded(),
+            ref.read(connectProvider.notifier).ensureRequestsLoaded(),
+          ]);
         }
       }());
     });
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        mounted &&
+        ref.read(sessionProvider).activeChatId == null &&
+        !ref.read(sessionProvider).isGenderMissing &&
+        ref.read(profileProvider).hasConfiguredDeck) {
+      unawaited(ref.read(messagesProvider.notifier).refreshIfStale());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _searchController
       ..removeListener(_onSearchChanged)
       ..dispose();
@@ -111,13 +132,27 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
     showStitchToast(context, 'Match Deck opens from the app router.');
   }
 
+  void _handleOpenRequests(BuildContext context) {
+    unawaited(HapticFeedback.selectionClick());
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      unawaited(router.push(AppRoutes.connectRequests));
+      return;
+    }
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const ConnectRequestsScreen(),
+        ),
+      ),
+    );
+  }
+
   void _handleOpenChat(
     BuildContext context,
     ChatConversation conversation,
   ) {
-    unawaited(
-      ref.read(messagesProvider.notifier).markConversationRead(conversation.id),
-    );
+    ref.read(messagesProvider.notifier).clearLocalUnread(conversation.id);
     if (widget.onOpenChat != null) {
       widget.onOpenChat!(conversation.id);
       return;
@@ -156,16 +191,27 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
     ref.listen<bool>(
       profileProvider.select((p) => p.hasConfiguredDeck),
       (previous, next) {
-        if (previous != true && next == true) {
-          unawaited(ref.read(messagesProvider.notifier).loadInbox(refresh: true));
+        if (previous != true &&
+            next == true &&
+            !ref.read(sessionProvider).isGenderMissing) {
+          unawaited(ref.read(messagesProvider.notifier).ensureLoaded());
+          unawaited(ref.read(connectProvider.notifier).ensureRequestsLoaded());
         }
       },
     );
 
+    final isGenderMissing = ref.watch(
+      sessionProvider.select((s) => s.isGenderMissing),
+    );
     final hasConfiguredDeck = ref.watch(
       profileProvider.select((p) => p.hasConfiguredDeck),
     );
     final state = ref.watch(messagesProvider);
+    final connectRequestsCount = ref.watch(
+      connectProvider.select((s) => s.requestsCount),
+    );
+    final totalRequestsCount =
+        connectRequestsCount + state.incomingRevealRequestsCount;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final canvasColor = isDark ? AppColors.darkCanvas : AppColors.lightCanvas;
     final borderColor = isDark
@@ -188,30 +234,21 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
         color: canvasColor,
         child: Column(
           children: <Widget>[
-            // Sticky Stitch Header (auto-hides smoothly on vertical scroll)
-            Container(
-              decoration: BoxDecoration(
-                color: isDark ? canvasColor.withValues(alpha: 0.95) : null,
-                gradient: isDark
-                    ? null
-                    : const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: <Color>[
-                          AppColors.lightRedTint,
-                          AppColors.lightSurface,
-                        ],
+            // Sticky Frosted Instagram DM Header (auto-hides smoothly on vertical scroll)
+            ClipRect(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: canvasColor.withValues(alpha: 0.86),
+                    border: Border(
+                      bottom: BorderSide(
+                        color: borderColor.withValues(alpha: isDark ? 1.0 : 0.7),
+                        width: 0.5,
                       ),
-                border: Border(
-                  bottom: BorderSide(
-                    color: isDark
-                        ? borderColor
-                        : AppColors.lightRose.withValues(alpha: 0.16),
-                    width: 1,
+                    ),
                   ),
-                ),
-              ),
-              child: SafeArea(
+                  child: SafeArea(
                 bottom: false,
                 child: TrashlyAutoHideHeader(
                   child: SizedBox(
@@ -266,13 +303,41 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                 ),
               ),
             ),
+              ),
+            ),
           ),
-          // Scrollable Main Feed (gated behind deck creation)
+          // Scrollable Main Feed (gated behind gender & deck creation)
           Expanded(
             child: SafeArea(
               top: false,
               bottom: false,
-              child: !hasConfiguredDeck
+              child: isGenderMissing
+                  ? SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(
+                        AppSpacing.md,
+                        AppSpacing.lg,
+                        AppSpacing.md,
+                        bottomListPadding,
+                      ),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 400),
+                          child: GenderRequiredGateView(
+                            featureTitle: 'Match Deck & Messages',
+                            actionLabel: 'Back to Campus Feed',
+                            onAction: () {
+                              final router = GoRouter.maybeOf(context);
+                              if (router != null) {
+                                router.go(AppRoutes.feed);
+                              } else {
+                                Navigator.of(context).maybePop();
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                    )
+                  : !hasConfiguredDeck
                   ? SingleChildScrollView(
                       padding: EdgeInsets.fromLTRB(
                         AppSpacing.md,
@@ -293,9 +358,14 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                       ),
                     )
                   : RefreshIndicator(
-                onRefresh: () =>
-                    ref.read(messagesProvider.notifier).loadInbox(refresh: true),
+                onRefresh: () => Future.wait<void>(<Future<void>>[
+                  ref
+                      .read(messagesProvider.notifier)
+                      .loadInbox(refresh: true, force: true),
+                  ref.read(connectProvider.notifier).loadRequests(),
+                ]),
                 child: CustomScrollView(
+                scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: <Widget>[
                 // Search Bar + Glowing Sparks Match Deck Card
@@ -347,37 +417,14 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                     ),
                   )
                 else ...<Widget>[
-                  // Horizontal New Sparks Row
-                  if (state.sparks.isNotEmpty)
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: AppSpacing.md),
-                        child: _NewSparksSection(
-                          isDark: isDark,
-                          sparks: state.sparks,
-                          onTapSpark: (spark) {
-                            if (spark.conversationId != null) {
-                              final match = state.conversationById(
-                                spark.conversationId!,
-                              );
-                              if (match != null) {
-                                _handleOpenChat(context, match);
-                                return;
-                              }
-                            }
-                            _handleOpenMatchDeck(context);
-                          },
-                        ),
-                      ),
-                    ),
-                  // Chats Section Header
+                  // Chats + Instagram-style Requests Bar
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(
                         AppSpacing.md,
-                        AppSpacing.md,
-                        AppSpacing.md,
                         AppSpacing.sm,
+                        AppSpacing.sm,
+                        AppSpacing.xs,
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -393,16 +440,10 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                           ),
                           const SizedBox(width: AppSpacing.sm),
                           Flexible(
-                            child: Text(
-                              'Swipe row for options',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.end,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w400,
-                                color: mutedColor,
-                              ),
+                            child: _RequestsLinkButton(
+                              isDark: isDark,
+                              totalRequestsCount: totalRequestsCount,
+                              onTap: () => _handleOpenRequests(context),
                             ),
                           ),
                         ],
@@ -463,49 +504,30 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                     )
                   else
                     SliverPadding(
-                      padding: EdgeInsets.fromLTRB(
-                        AppSpacing.md,
-                        0,
-                        AppSpacing.md,
-                        bottomListPadding,
-                      ),
+                      padding: EdgeInsets.only(bottom: bottomListPadding),
                       sliver: SliverList.builder(
                         itemCount: filtered.length,
                         itemBuilder: (context, index) {
                           final conversation = filtered[index];
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: ConversationTile(
-                              key: ValueKey<String>(conversation.id),
-                              conversation: conversation,
-                              onTap: () =>
-                                  _handleOpenChat(context, conversation),
-                              onToggleMute: () {
-                                final wasMuted = conversation.isMuted;
-                                unawaited(
-                                  ref
-                                      .read(messagesProvider.notifier)
-                                      .toggleMute(conversation.id),
-                                );
-                                showStitchToast(
-                                  context,
-                                  wasMuted
-                                      ? 'Notifications unmuted'
-                                      : 'Conversation muted',
-                                );
-                              },
-                              onDelete: () {
-                                unawaited(
-                                  ref
-                                      .read(messagesProvider.notifier)
-                                      .leaveConversation(conversation.id),
-                                );
-                                showStitchToast(
-                                  context,
-                                  'Conversation deleted',
-                                );
-                              },
-                            ),
+                          return ConversationTile(
+                            key: ValueKey<String>(conversation.id),
+                            conversation: conversation,
+                            onTap: () =>
+                                _handleOpenChat(context, conversation),
+                            onMarkAsRead: () {
+                              if (conversation.unreadCount <= 0) {
+                                return;
+                              }
+                              unawaited(
+                                ref
+                                    .read(messagesProvider.notifier)
+                                    .markConversationRead(conversation.id),
+                              );
+                              showStitchToast(
+                                context,
+                                'Marked as read',
+                              );
+                            },
                           );
                         },
                       ),
@@ -548,43 +570,42 @@ class _SearchMessagesField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = isDark
-        ? AppColors.darkSurfaceElevated
-        : AppColors.lightSurfaceSubtle;
-    final borderColor = isDark
-        ? Colors.white.withValues(alpha: 0.08)
-        : AppColors.lightBorder;
+    final bg = isDark ? const Color(0xFF262626) : const Color(0xFFEFEFEF);
     final inkColor = isDark ? Colors.white : AppColors.lightInkPrimary;
-    final mutedColor = isDark ? AppColors.darkInkGray : AppColors.lightInkMuted;
+    final mutedColor = isDark ? AppColors.darkInkGray : const Color(0xFF6B7280);
 
     return Container(
       constraints: const BoxConstraints(
-        minHeight: AppSpacing.minTouchTarget,
+        minHeight: 42,
       ),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: AppRadius.fullAll,
-        border: Border.all(color: borderColor, width: 1),
       ),
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
       child: Row(
         children: <Widget>[
-          Icon(Icons.search, size: 19, color: mutedColor),
+          Icon(Icons.search, size: 18, color: mutedColor),
           const SizedBox(width: AppSpacing.xs),
           Expanded(
             child: TextField(
               controller: controller,
-              style: TextStyle(fontSize: 14, color: inkColor),
+              style: TextStyle(fontSize: 14, height: 1.25, color: inkColor),
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
                 isDense: true,
                 filled: false,
+                constraints: const BoxConstraints(),
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
                 hintText: 'Search messages',
-                hintStyle: TextStyle(fontSize: 14, color: mutedColor),
-                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                hintStyle: TextStyle(
+                  fontSize: 14,
+                  height: 1.25,
+                  color: mutedColor,
+                ),
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
               ),
             ),
           ),
@@ -644,7 +665,7 @@ class _SparksMatchDeckCardState extends State<_SparksMatchDeckCard>
     final exploreBg =
         widget.isDark ? AppColors.darkCardSurface : AppColors.lightSurface;
     final exploreFg =
-        widget.isDark ? const Color(0xFFFB7185) : AppColors.lightBlueAccent;
+        widget.isDark ? const Color(0xFFFF5C77) : AppColors.lightRose;
 
     Widget buildCard(double glowT) {
       final activeCopy =
@@ -666,20 +687,20 @@ class _SparksMatchDeckCardState extends State<_SparksMatchDeckCard>
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: <Color>[
-                    AppColors.sparksGradientStart,
-                    AppColors.sparksGradientMid,
-                    AppColors.sparksGradientEnd,
+                    Color(0xFFFF3B5C),
+                    Color(0xFFE11D48),
+                    Color(0xFF9F1239),
                   ],
                 ),
-                borderRadius: AppRadius.inputAll,
+                borderRadius: BorderRadius.circular(18),
                 boxShadow: <BoxShadow>[
                   BoxShadow(
-                    color: AppColors.sparksGradientEnd.withValues(
-                      alpha: 0.35 + glowT * 0.15,
+                    color: const Color(0xFFE11D48).withValues(
+                      alpha: 0.28 + glowT * 0.14,
                     ),
-                    blurRadius: 20 + glowT * 6,
+                    blurRadius: 18 + glowT * 6,
                     spreadRadius: -2,
-                    offset: Offset(0, 8 + glowT * 2),
+                    offset: Offset(0, 6 + glowT * 2),
                   ),
                 ],
               ),
@@ -780,179 +801,86 @@ class _SparksMatchDeckCardState extends State<_SparksMatchDeckCard>
   }
 }
 
-class _NewSparksSection extends StatelessWidget {
-  const _NewSparksSection({
+class _RequestsLinkButton extends StatelessWidget {
+  const _RequestsLinkButton({
     required this.isDark,
-    required this.sparks,
-    required this.onTapSpark,
-  });
-
-  final bool isDark;
-  final List<SparkItem> sparks;
-  final ValueChanged<SparkItem> onTapSpark;
-
-  @override
-  Widget build(BuildContext context) {
-    final inkColor = isDark ? Colors.white : AppColors.lightInkPrimary;
-    final badgeBg = isDark
-        ? AppColors.darkRose.withValues(alpha: 0.16)
-        : AppColors.lightBlueSoft;
-    final badgeFg =
-        isDark ? const Color(0xFFFB7185) : AppColors.lightBlueAccent;
-    final scaledLabelHeight =
-        MediaQuery.textScalerOf(context).scale(11.5) * 1.65;
-    final sparksListHeight =
-        math.max(88.0, (68.0 + scaledLabelHeight).ceilToDouble());
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: <Widget>[
-              Flexible(
-                child: Text(
-                  'NEW SPARKS',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.8,
-                    color: inkColor,
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: badgeBg,
-                  borderRadius: AppRadius.fullAll,
-                ),
-                child: Text(
-                  '${sparks.length} matches',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: badgeFg,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        SizedBox(
-          height: sparksListHeight,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-            itemCount: sparks.length,
-            separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.md),
-            itemBuilder: (context, index) {
-              final spark = sparks[index];
-              return _SparkAvatarItem(
-                spark: spark,
-                isDark: isDark,
-                onTap: () => onTapSpark(spark),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _SparkAvatarItem extends StatelessWidget {
-  const _SparkAvatarItem({
-    required this.spark,
-    required this.isDark,
+    required this.totalRequestsCount,
     required this.onTap,
   });
 
-  final SparkItem spark;
   final bool isDark;
+  final int totalRequestsCount;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final canvasColor = isDark ? AppColors.darkCanvas : AppColors.lightCanvas;
-    final avatarBg =
-        isDark ? AppColors.darkSurfaceElevated : AppColors.lightSurfaceSubtle;
-    final inkColor = isDark ? Colors.white : AppColors.lightInkPrimary;
+    final accent = isDark ? const Color(0xFFFF5C77) : AppColors.lightRose;
+    final pillBg = isDark
+        ? AppColors.darkRose.withValues(alpha: 0.16)
+        : AppColors.lightRose.withValues(alpha: 0.10);
 
     return Semantics(
       button: true,
-      label: 'Spark ${spark.handle}',
-      child: InkWell(
-        onTap: () {
-          unawaited(HapticFeedback.selectionClick());
-          onTap();
-        },
-        borderRadius: AppRadius.inputAll,
-        child: SizedBox(
-          width: 64,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Container(
-                padding: const EdgeInsets.all(2.5),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: spark.ringColors,
-                  ),
-                  shape: BoxShape.circle,
-                ),
-                child: Container(
-                  padding: const EdgeInsets.all(2),
-                  decoration: BoxDecoration(
-                    color: canvasColor,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Container(
-                    width: 54,
-                    height: 54,
-                    decoration: BoxDecoration(
-                      color: avatarBg,
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
+      label: totalRequestsCount > 0
+          ? 'Requests, $totalRequestsCount pending'
+          : 'Requests',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const ValueKey<String>('messages_requests_button'),
+          onTap: onTap,
+          borderRadius: AppRadius.fullAll,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: AppSpacing.minTouchTarget,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Flexible(
                     child: Text(
-                      spark.initials,
+                      'Requests',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w600,
-                        color: inkColor,
+                        color: accent,
                       ),
                     ),
                   ),
-                ),
+                  if (totalRequestsCount > 0) ...<Widget>[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: pillBg,
+                        borderRadius: AppRadius.fullAll,
+                      ),
+                      child: Text(
+                        '$totalRequestsCount',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: accent,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 2),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: accent,
+                  ),
+                ],
               ),
-              const SizedBox(height: 5),
-              Text(
-                spark.handle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.35,
-                  fontWeight: FontWeight.w500,
-                  color: inkColor,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

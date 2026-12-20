@@ -1,5 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:trashly/core/cache/local_cache_store.dart';
+import 'package:trashly/core/network/realtime_service.dart';
+import 'package:trashly/features/confessions/presentation/providers/confession_provider.dart';
 import 'package:trashly/features/feed/domain/models/feed_models.dart';
 import 'package:trashly/features/feed/presentation/providers/feed_provider.dart';
 
@@ -289,6 +292,115 @@ void main() {
           .where((item) => item == '#SpringSpree26')
           .length;
       expect(occurrences, 1);
+    });
+  });
+
+  group('Comment count parsing & synchronization', () {
+    test('FeedPost.fromJson falls back to total_responses when comment_count is absent', () {
+      final post = FeedPost.fromJson(const <String, dynamic>{
+        'id': 'p_fallback',
+        'kind': 'standard',
+        'author_handle': '@tester',
+        'time_ago': 'Just now',
+        'title': 'Fallback test',
+        'body': 'Checking total_responses fallback.',
+        'score': 5,
+        'total_responses': 9,
+      });
+
+      expect(post.commentCount, 9);
+    });
+
+    test('syncFromThread updates in-memory feed, disk cache, and search results',
+        () async {
+      final backend = TestBackendBundle();
+      final cacheStore = PrefsLocalCacheStore(MemoryKeyValueBackend());
+      final container = ProviderContainer(
+        overrides: [
+          ...backend.overrides,
+          localCacheStoreProvider.overrideWithValue(cacheStore),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(feedProvider.notifier).loadFeed();
+      container.read(feedSearchProvider.notifier).setQuery('Interstellar');
+      await Future<void>.delayed(const Duration(milliseconds: 360));
+
+      container.read(feedProvider.notifier).syncFromThread(
+            '1',
+            totalResponses: 17,
+          );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      final feedPost =
+          container.read(feedProvider).posts.firstWhere((p) => p.id == '1');
+      expect(feedPost.commentCount, 17);
+
+      final searchPost = container
+          .read(searchResultsProvider)
+          .firstWhere((p) => p.id == '1');
+      expect(searchPost.commentCount, 17);
+
+      final cachedEntry = cacheStore.readJson<Map<String, dynamic>>(
+        'feed_page1_all',
+        parser: (data) => Map<String, dynamic>.from(data as Map),
+      );
+      expect(cachedEntry, isNotNull);
+      final cachedItems =
+          (cachedEntry!.value['items'] as List<dynamic>).cast<Map<String, dynamic>>();
+      final cachedPost1 = cachedItems.firstWhere((item) => item['id'] == '1');
+      expect(cachedPost1['comment_count'], 17);
+    });
+
+    test('feed.post.metrics event accepts total_responses fallback', () async {
+      final backend = TestBackendBundle();
+      final container = ProviderContainer(overrides: backend.overrides);
+      addTearDown(container.dispose);
+
+      await container.read(feedProvider.notifier).loadFeed();
+      backend.realtimeService.emit(
+        const RealtimeEvent(
+          type: 'feed.post.metrics',
+          payload: <String, dynamic>{
+            'post_id': '1',
+            'score': 150,
+            'total_responses': 22,
+          },
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      final updated =
+          container.read(feedProvider).posts.firstWhere((p) => p.id == '1');
+      expect(updated.score, 150);
+      expect(updated.commentCount, 22);
+    });
+
+    test('submitGuess syncs updated guess count to matching Guess Who feed post',
+        () async {
+      final backend = TestBackendBundle();
+      final container = ProviderContainer(overrides: backend.overrides);
+      addTearDown(container.dispose);
+
+      await container.read(feedProvider.notifier).loadFeed();
+      await container.read(confessionsProvider.notifier).loadConfessions();
+
+      final err = await container
+          .read(confessionsProvider.notifier)
+          .submitGuess(confessionId: 'conf_202', rawGuess: 'Could be Ananya?');
+      expect(err, isNull);
+
+      final expectedCount = container
+          .read(confessionsProvider)
+          .confessions
+          .firstWhere((c) => c.id == 'conf_202')
+          .guessCount;
+      final feedPost = container
+          .read(feedProvider)
+          .posts
+          .firstWhere((p) => p.targetConfessionId == 'conf_202');
+      expect(feedPost.commentCount, expectedCount);
     });
   });
 }

@@ -178,17 +178,17 @@ void main() {
           expectThemeApplied(tester, Brightness.light);
           expectNoLegacyBrandOrAiSlop(tester);
 
-          expect(find.textContaining('Guess Who'), findsWidgets);
-          expect(find.textContaining('Post'), findsWidgets);
+          expect(find.text('Confessions'), findsOneWidget);
+          expect(find.byType(FloatingActionButton), findsOneWidget);
 
           expect(find.textContaining('#204'), findsWidgets);
           expect(find.textContaining('CSE'), findsWidgets);
           expect(find.textContaining('guesses dropped'), findsWidgets);
-          expect(find.textContaining('Drop a guess'), findsWidgets);
+          expect(find.text('Reply'), findsWidgets);
 
           await _scrollIntoView(tester, find.textContaining('#202'));
           expect(find.textContaining('ECE'), findsWidgets);
-          expect(find.textContaining('View guesses'), findsWidgets);
+          expect(find.text('View replies'), findsWidgets);
 
           final navBar = find.byType(StitchFloatingNavBar);
           expect(navBar, findsOneWidget);
@@ -213,9 +213,9 @@ void main() {
 
           final beforeCount = _extractGuessCount(tester, r'\d+\s*guesses');
 
-          final dropGuessBtn = find.textContaining('Drop a guess').first;
-          await _scrollIntoView(tester, dropGuessBtn);
-          await tester.tap(dropGuessBtn);
+          final replyBtn = find.text('Reply').first;
+          await _scrollIntoView(tester, replyBtn);
+          await tester.tap(replyBtn);
           await pumpAndSettleBounded(tester);
 
           final guessField = find.byType(TextField).last;
@@ -245,16 +245,16 @@ void main() {
             initialLocation: AppRoutes.confessions,
           );
 
-          final viewGuessesBtn = find.textContaining('View guesses').first;
-          await _scrollIntoView(tester, viewGuessesBtn);
-          await tester.tap(viewGuessesBtn);
+          final viewRepliesBtn = find.text('View replies').first;
+          await _scrollIntoView(tester, viewRepliesBtn);
+          await tester.tap(viewRepliesBtn);
           await pumpAndSettleBounded(tester);
 
           expect(
             find.text('Guesses'),
             findsOneWidget,
             reason:
-                'Tapping View guesses must open GuessesScreen with the "Guesses" header.',
+                'Tapping View replies must open GuessesScreen with the "Guesses" header.',
           );
           expect(
             find.textContaining(
@@ -282,11 +282,11 @@ void main() {
             initialLocation: AppRoutes.confessions,
           );
 
-          await _scrollIntoView(tester, find.textContaining('Post'));
-          await tester.tap(find.textContaining('Post').first);
+          final postFab = find.byType(FloatingActionButton).first;
+          await tester.tap(postFab);
           await pumpAndSettleBounded(tester);
 
-          expect(find.text('New Confession'), findsOneWidget);
+          expect(find.text('Post confession'), findsWidgets);
 
           final bodyField = _findComposerFieldByHint('write your confession');
           expect(bodyField, findsOneWidget);
@@ -310,7 +310,7 @@ void main() {
           await tester.enterText(clueField, 'Library 2nd floor');
           await pumpAndSettleBounded(tester);
 
-          final publishBtn = find.text('Publish').first;
+          final publishBtn = find.text('Post confession').last;
           await _scrollIntoView(tester, publishBtn);
           await tester.tap(publishBtn);
           await pumpAndSettleBounded(tester);
@@ -335,8 +335,8 @@ void main() {
             initialLocation: AppRoutes.confessions,
           );
 
-          await _scrollIntoView(tester, find.textContaining('Post'));
-          await tester.tap(find.textContaining('Post').first);
+          final postFab = find.byType(FloatingActionButton).first;
+          await tester.tap(postFab);
           await pumpAndSettleBounded(tester);
 
           final targetBody = find.byType(TextField).first;
@@ -372,11 +372,11 @@ void main() {
           expectThemeApplied(tester, Brightness.dark);
           expectNoLegacyBrandOrAiSlop(tester);
 
-          await _scrollIntoView(tester, find.textContaining('Post'));
-          await tester.tap(find.textContaining('Post').first);
+          final postFab = find.byType(FloatingActionButton).first;
+          await tester.tap(postFab);
           await pumpAndSettleBounded(tester);
 
-          expect(find.text('New Confession'), findsOneWidget);
+          expect(find.text('Post confession'), findsWidgets);
           expectNoLegacyBrandOrAiSlop(tester);
         });
       },
@@ -391,8 +391,8 @@ void main() {
             initialLocation: AppRoutes.confessions,
           );
 
-          await _scrollIntoView(tester, find.textContaining('Post'));
-          await tester.tap(find.textContaining('Post').first);
+          final postFab = find.byType(FloatingActionButton).first;
+          await tester.tap(postFab);
           await pumpAndSettleBounded(tester);
 
           final bodyField = _findComposerFieldByHint('write your confession');
@@ -402,13 +402,13 @@ void main() {
           await tester.enterText(bodyField, 'Call me at 9876543210 tonight');
           await pumpAndSettleBounded(tester);
 
-          final publishBtn = find.text('Publish').first;
+          final publishBtn = find.text('Post confession').last;
           await _scrollIntoView(tester, publishBtn);
           await tester.tap(publishBtn);
           await pumpAndSettleBounded(tester);
 
           final composerStillOpen =
-              find.text('New Confession').evaluate().isNotEmpty;
+              find.text('Post confession').evaluate().isNotEmpty;
           if (!composerStillOpen) {
             expect(
               find.textContaining('9876543210'),
@@ -426,8 +426,7 @@ void main() {
           }
 
           if (!composerStillOpen) {
-            await _scrollIntoView(tester, find.textContaining('Post'));
-            await tester.tap(find.textContaining('Post').first);
+            await tester.tap(find.byType(FloatingActionButton).first);
             await pumpAndSettleBounded(tester);
           }
 
@@ -440,13 +439,13 @@ void main() {
           );
           await pumpAndSettleBounded(tester);
 
-          final publishBtn2 = find.text('Publish').first;
+          final publishBtn2 = find.text('Post confession').last;
           await _scrollIntoView(tester, publishBtn2);
           await tester.tap(publishBtn2);
           await pumpAndSettleBounded(tester);
 
           final composerStillOpen2 =
-              find.text('New Confession').evaluate().isNotEmpty;
+              find.text('Post confession').evaluate().isNotEmpty;
           if (!composerStillOpen2) {
             expect(
               find.textContaining('22CSB0A12'),
@@ -475,8 +474,8 @@ void main() {
             initialLocation: AppRoutes.confessions,
           );
 
-          await _scrollIntoView(tester, find.textContaining('Post'));
-          await tester.tap(find.textContaining('Post').first);
+          final postFab = find.byType(FloatingActionButton).first;
+          await tester.tap(postFab);
           await pumpAndSettleBounded(tester);
 
           await _scrollIntoView(tester, find.byType(Switch));
@@ -520,9 +519,9 @@ void main() {
 
           final beforeCount = _extractGuessCount(tester, r'\d+\s*guesses');
 
-          final dropGuessBtn = find.textContaining('Drop a guess').first;
-          await _scrollIntoView(tester, dropGuessBtn);
-          await tester.tap(dropGuessBtn);
+          final replyBtn = find.text('Reply').first;
+          await _scrollIntoView(tester, replyBtn);
+          await tester.tap(replyBtn);
           await pumpAndSettleBounded(tester);
 
           final guessField = find.byType(TextField).last;
@@ -536,18 +535,18 @@ void main() {
 
           expect(_extractGuessCount(tester, r'\d+\s*guesses'), beforeCount);
 
-          await _scrollIntoView(tester, find.textContaining('Post'));
-          await tester.tap(find.textContaining('Post').first);
+          final postFab = find.byType(FloatingActionButton).first;
+          await tester.tap(postFab);
           await pumpAndSettleBounded(tester);
 
-          final publishBtn = find.text('Publish').first;
+          final publishBtn = find.text('Post confession').last;
           await _scrollIntoView(tester, publishBtn);
           await tester.tap(publishBtn);
           await pumpAndSettleBounded(tester);
 
           expect(
-            find.text('New Confession'),
-            findsOneWidget,
+            find.text('Post confession'),
+            findsWidgets,
             reason: 'Empty confession must not close and publish a blank card.',
           );
         });
@@ -564,9 +563,9 @@ void main() {
             viewport: Viewports.smallAndroid,
           );
 
-          final dropGuessBtn = find.textContaining('Drop a guess').first;
-          await _scrollIntoView(tester, dropGuessBtn);
-          await tester.tap(dropGuessBtn);
+          final replyBtn = find.text('Reply').first;
+          await _scrollIntoView(tester, replyBtn);
+          await tester.tap(replyBtn);
           await pumpAndSettleBounded(tester);
 
           await expectKeyboardInsetHandled(
@@ -575,8 +574,8 @@ void main() {
             submitButtonFinder: _findSendGuessButton(),
           );
 
-          await _scrollIntoView(tester, find.textContaining('Post'));
-          await tester.tap(find.textContaining('Post').first);
+          final postFab = find.byType(FloatingActionButton).first;
+          await tester.tap(postFab);
           await pumpAndSettleBounded(tester);
 
           final bodyField = _findComposerFieldByHint('write your confession');
@@ -584,7 +583,7 @@ void main() {
           await expectKeyboardInsetHandled(
             tester,
             bodyField,
-            submitButtonFinder: find.text('Publish'),
+            submitButtonFinder: find.text('Post confession').last,
           );
         });
       },

@@ -460,6 +460,7 @@ class TrashlyShellScaffold extends StatefulWidget {
     this.floatingActionButton,
     this.showThemeToggle = false,
     this.hasUnreadConnect = false,
+    this.animateBodyTransitions = true,
   });
 
   final int selectedIndex;
@@ -470,6 +471,7 @@ class TrashlyShellScaffold extends StatefulWidget {
   final Widget? floatingActionButton;
   final bool showThemeToggle;
   final bool hasUnreadConnect;
+  final bool animateBodyTransitions;
 
   @override
   State<TrashlyShellScaffold> createState() => _TrashlyShellScaffoldState();
@@ -503,7 +505,8 @@ class _TrashlyShellScaffoldState extends State<TrashlyShellScaffold>
     if (widget.selectedIndex != oldWidget.selectedIndex) {
       _chromeVisibilityController.show();
       _slideDirection = widget.selectedIndex > oldWidget.selectedIndex ? 1 : -1;
-      if (MediaQuery.disableAnimationsOf(context)) {
+      if (!widget.animateBodyTransitions ||
+          MediaQuery.disableAnimationsOf(context)) {
         _tabTransitionController.value = 1.0;
       } else {
         unawaited(_tabTransitionController.forward(from: 0.0));
@@ -530,22 +533,24 @@ class _TrashlyShellScaffoldState extends State<TrashlyShellScaffold>
       child: NotificationListener<ScrollNotification>(
         onNotification: _chromeVisibilityController.handleScrollNotification,
         child: RepaintBoundary(
-          child: AnimatedBuilder(
-            animation: _tabTransitionCurve,
-            builder: (context, child) {
-              final progress = _tabTransitionCurve.value;
-              final opacity = 0.35 + (0.65 * progress);
-              final dx = _slideDirection * 16.0 * (1.0 - progress);
-              return Opacity(
-                opacity: opacity.clamp(0.0, 1.0),
-                child: Transform.translate(
-                  offset: Offset(dx, 0),
-                  child: child,
-                ),
-              );
-            },
-            child: widget.body,
-          ),
+          child: widget.animateBodyTransitions
+              ? AnimatedBuilder(
+                  animation: _tabTransitionCurve,
+                  builder: (context, child) {
+                    final progress = _tabTransitionCurve.value;
+                    final opacity = 0.35 + (0.65 * progress);
+                    final dx = _slideDirection * 16.0 * (1.0 - progress);
+                    return Opacity(
+                      opacity: opacity.clamp(0.0, 1.0),
+                      child: Transform.translate(
+                        offset: Offset(dx, 0),
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: widget.body,
+                )
+              : widget.body,
         ),
       ),
     );
@@ -646,6 +651,158 @@ class _TrashlyShellScaffoldState extends State<TrashlyShellScaffold>
             Expanded(child: animatedBody),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Interactive horizontal [PageView] container for [StatefulShellRoute] branches.
+///
+/// Keeps visited tabs alive with preserved scroll positions, gates offscreen
+/// tickers when idle, and syncs tab changes smoothly in both directions
+/// (finger swipe -> route branch, nav pill tap -> page animation).
+class TrashlyShellPageView extends StatefulWidget {
+  const TrashlyShellPageView({
+    super.key,
+    required this.currentIndex,
+    required this.children,
+    required this.onPageChanged,
+  });
+
+  final int currentIndex;
+  final List<Widget> children;
+  final ValueChanged<int> onPageChanged;
+
+  @override
+  State<TrashlyShellPageView> createState() => _TrashlyShellPageViewState();
+}
+
+class _TrashlyShellPageViewState extends State<TrashlyShellPageView> {
+  late final PageController _pageController;
+  late int _lastReportedPageIndex;
+  bool _isProgrammaticTransition = false;
+  bool _isScrolling = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastReportedPageIndex = widget.currentIndex;
+    _pageController = PageController(initialPage: widget.currentIndex);
+  }
+
+  @override
+  void didUpdateWidget(covariant TrashlyShellPageView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.currentIndex == oldWidget.currentIndex) return;
+    if (widget.currentIndex == _lastReportedPageIndex) return;
+
+    final previous = _lastReportedPageIndex;
+    final target = widget.currentIndex;
+    _lastReportedPageIndex = target;
+
+    if (!_pageController.hasClients) return;
+
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final isAdjacent = (target - previous).abs() == 1;
+    if (reduceMotion || !isAdjacent) {
+      _isProgrammaticTransition = true;
+      _pageController.jumpToPage(target);
+      _isProgrammaticTransition = false;
+      return;
+    }
+
+    _isProgrammaticTransition = true;
+    setState(() => _isScrolling = true);
+    unawaited(
+      _pageController
+          .animateToPage(
+            target,
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutCubic,
+          )
+          .whenComplete(() {
+        _isProgrammaticTransition = false;
+        if (mounted && _isScrolling) {
+          setState(() => _isScrolling = false);
+        }
+      }),
+    );
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  bool _handleScrollNotification(ScrollNotification notification) {
+    if (notification.depth != 0) return false;
+    if (notification is ScrollStartNotification) {
+      if (!_isScrolling && mounted) {
+        setState(() => _isScrolling = true);
+      }
+    } else if (notification is ScrollEndNotification) {
+      if (_isScrolling && !_isProgrammaticTransition && mounted) {
+        setState(() => _isScrolling = false);
+      }
+    }
+    return false;
+  }
+
+  void _handlePageChanged(int index) {
+    if (_isProgrammaticTransition) return;
+    if (index == _lastReportedPageIndex) return;
+    _lastReportedPageIndex = index;
+    unawaited(HapticFeedback.selectionClick());
+    widget.onPageChanged(index);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return NotificationListener<ScrollNotification>(
+      onNotification: _handleScrollNotification,
+      child: PageView.builder(
+        controller: _pageController,
+        physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
+        itemCount: widget.children.length,
+        onPageChanged: _handlePageChanged,
+        itemBuilder: (context, index) {
+          final isTickerEnabled = index == widget.currentIndex || _isScrolling;
+          return _KeepAliveShellBranch(
+            enabled: isTickerEnabled,
+            child: widget.children[index],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _KeepAliveShellBranch extends StatefulWidget {
+  const _KeepAliveShellBranch({
+    required this.enabled,
+    required this.child,
+  });
+
+  final bool enabled;
+  final Widget child;
+
+  @override
+  State<_KeepAliveShellBranch> createState() => _KeepAliveShellBranchState();
+}
+
+class _KeepAliveShellBranchState extends State<_KeepAliveShellBranch>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return RepaintBoundary(
+      child: TickerMode(
+        enabled: widget.enabled,
+        child: widget.child,
       ),
     );
   }

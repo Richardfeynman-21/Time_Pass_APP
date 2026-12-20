@@ -104,14 +104,19 @@ class ThreadStickyReplyBar extends StatelessWidget {
                         : const SizedBox.shrink(),
                   ),
                   Container(
-                    constraints: const BoxConstraints(minHeight: 44),
                     padding: const EdgeInsets.only(left: 14, right: 2),
                     decoration: BoxDecoration(
                       color: capsuleBg,
                       borderRadius: AppRadius.fullAll,
-                      border: Border.all(color: colors.border, width: 1),
+                      border: Border.all(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : colors.border,
+                        width: 1,
+                      ),
                     ),
                     child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: <Widget>[
                         Icon(
                           Icons.lock_outline,
@@ -130,19 +135,23 @@ class ThreadStickyReplyBar extends StatelessWidget {
                             style: textTheme.bodySmall?.copyWith(
                               color: colors.inkPrimary,
                               fontSize: 14,
+                              height: 1.25,
                             ),
                             decoration: InputDecoration(
                               hintText: 'Reply as $currentUserHandle…',
                               hintStyle: textTheme.bodySmall?.copyWith(
                                 color: colors.inkMuted,
                                 fontSize: 14,
+                                height: 1.25,
                               ),
                               isDense: true,
+                              filled: false,
+                              constraints: const BoxConstraints(),
                               border: InputBorder.none,
                               enabledBorder: InputBorder.none,
                               focusedBorder: InputBorder.none,
                               contentPadding: const EdgeInsets.symmetric(
-                                vertical: 10,
+                                vertical: 8,
                               ),
                             ),
                           ),

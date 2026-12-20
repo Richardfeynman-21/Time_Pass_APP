@@ -65,6 +65,14 @@ class JustAudioPlaybackAdapter implements AudioPlaybackAdapter {
   }) {
     return _play(
       load: (player) async {
+        final parsed = Uri.tryParse(url);
+        if (parsed != null && parsed.scheme == 'file') {
+          final filePath = parsed.toFilePath();
+          final file = File(filePath);
+          if (file.existsSync() && file.lengthSync() > 0) {
+            return player.setFilePath(filePath);
+          }
+        }
         // Prefer downloading & caching authenticated/same-origin URLs first
         // so ExoPlayer plays a verified local `.m4a` file without local proxy
         // restrictions, cross-origin redirect header leaks, or range failures.

@@ -43,6 +43,8 @@ flutter:
     - assets/images/app_logo.png
     - assets/images/Trashly.png
     - assets/images/Trashly_dark.svg
+    - assets/images/anon_avatar_1.png
+    - assets/images/anon_avatar_2.png
 
 flutter_launcher_icons:
   android: true

@@ -1,35 +1,74 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/cache/local_cache_store.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/network/paginated_result.dart';
+import '../../../../core/session/session_provider.dart';
 import '../../../feed/domain/models/feed_models.dart';
 import '../../../feed/presentation/providers/feed_provider.dart';
+import '../../../profile/presentation/providers/my_activity_provider.dart';
 import '../../domain/models/confession_models.dart';
 import '../../domain/validators/confession_validator.dart';
 
 /// Riverpod 3 [Notifier] managing Guess Who confessions, inline drawers, and publishing.
 class ConfessionsNotifier extends Notifier<ConfessionsState> {
+  static const Duration _detailFreshnessWindow = Duration(seconds: 45);
+
   bool _hasAttemptedLoad = false;
   final Set<String> _loadingDetailIds = <String>{};
+  final Map<String, DateTime> _lastDetailFetchedAt = <String, DateTime>{};
   final Set<String> _submittingGuessIds = <String>{};
   bool _isPublishing = false;
 
   @override
   ConfessionsState build() {
+    ref.listen<SessionStatus>(
+      sessionProvider.select((s) => s.status),
+      (prev, next) {
+        if (next == SessionStatus.unauthenticated &&
+            prev != null &&
+            prev != SessionStatus.unauthenticated) {
+          ref.invalidateSelf();
+        }
+      },
+    );
     return const ConfessionsState(confessions: <ConfessionItem>[]);
   }
 
   Future<void> ensureLoaded() async {
     if (_hasAttemptedLoad) return;
     _hasAttemptedLoad = true;
+    _hydrateConfessionsFromCache();
     await loadConfessions(refresh: true);
+  }
+
+  void _hydrateConfessionsFromCache() {
+    final entry = ref.read(localCacheStoreProvider).readJson<Map<String, dynamic>>(
+      'confessions_page1',
+      parser: (data) => Map<String, dynamic>.from(data as Map),
+    );
+    if (entry == null) return;
+    final page =
+        PaginatedResult<ConfessionItem>.fromJson(entry.value, ConfessionItem.fromJson);
+    if (page.items.isEmpty) return;
+    state = state.copyWith(
+      confessions: page.items,
+      nextCursor: page.nextCursor,
+      hasInitialized: true,
+      clearErrorMessage: true,
+    );
   }
 
   /// Fetches `GET /confessions?cursor=...&limit=20`.
   Future<void> loadConfessions({bool refresh = true}) async {
     if (refresh) {
       if (state.isLoading) return;
+      if (state.confessions.isEmpty) {
+        _hydrateConfessionsFromCache();
+      }
       state = state.copyWith(isLoading: true, clearErrorMessage: true);
     } else {
       if (!state.hasMore || state.isLoadingMore || state.isLoading) return;
@@ -44,6 +83,11 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
           if (!refresh && state.nextCursor != null) 'cursor': state.nextCursor,
         },
       );
+      if (refresh) {
+        unawaited(
+          ref.read(localCacheStoreProvider).writeJson('confessions_page1', json),
+        );
+      }
       final page =
           PaginatedResult<ConfessionItem>.fromJson(json, ConfessionItem.fromJson);
       state = state.copyWith(
@@ -76,8 +120,42 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
   Future<void> loadMore() => loadConfessions(refresh: false);
 
   /// Fetches `GET /confessions/{confessionId}` and `GET /confessions/{confessionId}/guesses`.
-  Future<String?> loadConfessionDetail(String confessionId) async {
+  Future<String?> loadConfessionDetail(
+    String confessionId, {
+    bool force = false,
+  }) async {
+    final existingIdx =
+        state.confessions.indexWhere((c) => c.id == confessionId);
+    final lastFetched = _lastDetailFetchedAt[confessionId];
+    if (!force &&
+        existingIdx >= 0 &&
+        lastFetched != null &&
+        DateTime.now().difference(lastFetched) < _detailFreshnessWindow) {
+      return null;
+    }
     if (!_loadingDetailIds.add(confessionId)) return null;
+    final cache = ref.read(localCacheStoreProvider);
+    if (existingIdx < 0 || state.confessions[existingIdx].guesses.isEmpty) {
+      final cachedEntry = cache.readLruEntry<Map<String, dynamic>>(
+        'confession_details',
+        confessionId,
+        parser: (data) => Map<String, dynamic>.from(data as Map),
+      );
+      if (cachedEntry != null) {
+        final detailJson =
+            cachedEntry.value['detail'] as Map<String, dynamic>?;
+        final guessesJson =
+            cachedEntry.value['guesses'] as Map<String, dynamic>?;
+        if (detailJson != null && guessesJson != null) {
+          _applyConfessionDetailPayloads(
+            confessionId: confessionId,
+            detailJson: detailJson,
+            guessesJson: guessesJson,
+          );
+        }
+      }
+    }
+
     try {
       final api = ref.read(apiClientProvider);
       final detailJson = await api.getJson('/confessions/$confessionId');
@@ -86,29 +164,25 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
         queryParameters: const <String, dynamic>{'limit': 30},
       );
       if (!ref.mounted) return null;
+      _lastDetailFetchedAt[confessionId] = DateTime.now();
 
-      final item = ConfessionItem.fromJson(detailJson);
-      final guessesPage = PaginatedResult<ConfessionGuess>.fromJson(
-        guessesJson,
-        ConfessionGuess.fromJson,
+      unawaited(
+        cache.writeLruEntry(
+          'confession_details',
+          confessionId,
+          <String, dynamic>{
+            'detail': detailJson,
+            'guesses': guessesJson,
+          },
+          maxEntries: 20,
+        ),
       );
-      final guessCount = (guessesJson['guess_count'] as num?)?.toInt() ??
-          item.guessCount;
 
-      final merged = item.copyWith(
-        guessCount: guessCount,
-        guesses: guessesPage.items.isNotEmpty ? guessesPage.items : item.guesses,
+      _applyConfessionDetailPayloads(
+        confessionId: confessionId,
+        detailJson: detailJson,
+        guessesJson: guessesJson,
       );
-
-      final existingIdx =
-          state.confessions.indexWhere((c) => c.id == confessionId);
-      final updatedList = List<ConfessionItem>.from(state.confessions);
-      if (existingIdx >= 0) {
-        updatedList[existingIdx] = merged;
-      } else {
-        updatedList.add(merged);
-      }
-      state = state.copyWith(confessions: updatedList);
       return null;
     } on ApiException catch (error) {
       return error.message;
@@ -119,6 +193,35 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
     }
   }
 
+  void _applyConfessionDetailPayloads({
+    required String confessionId,
+    required Map<String, dynamic> detailJson,
+    required Map<String, dynamic> guessesJson,
+  }) {
+    final item = ConfessionItem.fromJson(detailJson);
+    final guessesPage = PaginatedResult<ConfessionGuess>.fromJson(
+      guessesJson,
+      ConfessionGuess.fromJson,
+    );
+    final guessCount =
+        (guessesJson['guess_count'] as num?)?.toInt() ?? item.guessCount;
+
+    final merged = item.copyWith(
+      guessCount: guessCount,
+      guesses: guessesPage.items.isNotEmpty ? guessesPage.items : item.guesses,
+    );
+
+    final existingIdx =
+        state.confessions.indexWhere((c) => c.id == confessionId);
+    final updatedList = List<ConfessionItem>.from(state.confessions);
+    if (existingIdx >= 0) {
+      updatedList[existingIdx] = merged;
+    } else {
+      updatedList.add(merged);
+    }
+    state = state.copyWith(confessions: updatedList);
+  }
+
   List<String>? customCluesFor(String confessionId) {
     for (final item in state.confessions) {
       if (item.id == confessionId) {
@@ -126,6 +229,12 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
       }
     }
     return null;
+  }
+
+  /// Switches the visible confession category filter chip.
+  void setCategory(ConfessionCategory category) {
+    if (state.activeCategory == category) return;
+    state = state.copyWith(activeCategory: category);
   }
 
   /// Toggles the inline "Drop a guess" drawer for [confessionId].
@@ -150,6 +259,9 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
     required String confessionId,
     required String rawGuess,
   }) async {
+    if (ref.read(sessionProvider).isGenderMissing) {
+      return 'Posting guesses is disabled because your account gender is not specified.';
+    }
     final error = ConfessionValidator.validateGuess(rawGuess);
     if (error != null) {
       return error;
@@ -176,16 +288,26 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
               timeAgo: 'Just now',
             );
       final nextCount = (response['guess_count'] as num?)?.toInt();
+      final guessesRemaining = (response['guesses_remaining'] as num?)?.toInt();
+      int? updatedGuessCount;
 
       final updated = state.confessions.map((item) {
         if (item.id != confessionId) return item;
+        updatedGuessCount = nextCount ?? (item.guessCount + 1);
         return item.copyWith(
-          guessCount: nextCount ?? (item.guessCount + 1),
+          guessCount: updatedGuessCount,
           guesses: <ConfessionGuess>[newGuess, ...item.guesses],
         );
       }).toList(growable: false);
 
       state = state.copyWith(confessions: updated);
+      if (updatedGuessCount != null) {
+        ref.read(feedProvider.notifier).syncGuessCountForConfession(
+              confessionId,
+              guessCount: updatedGuessCount!,
+              guessesRemaining: guessesRemaining,
+            );
+      }
       return null;
     } on ApiException catch (error) {
       return error.message;
@@ -198,13 +320,24 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
 
   /// Validates and publishes a new anonymous confession via `POST /confessions`.
   Future<String?> publishConfession({
+    String confessionTitle = '',
     required String body,
     String firstLetter = '',
     String branch = '',
     List<String>? customClues,
     bool postWithoutClues = false,
   }) async {
+    if (ref.read(sessionProvider).isGenderMissing) {
+      return 'Posting confessions is disabled because your account gender is not specified.';
+    }
     if (_isPublishing) return null;
+    final trimmedTitle = confessionTitle.trim();
+    if (trimmedTitle.isNotEmpty) {
+      final titleError = ConfessionValidator.validateClue(trimmedTitle);
+      if (titleError != null) {
+        return titleError;
+      }
+    }
     final bodyError = ConfessionValidator.validateBody(body);
     if (bodyError != null) {
       return bodyError;
@@ -244,6 +377,7 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
       final response = await ref.read(apiClientProvider).postJson(
         '/confessions',
         data: <String, dynamic>{
+          if (trimmedTitle.isNotEmpty) 'confession_title': trimmedTitle,
           'body': body.trim(),
           if (resolvedInitial.isNotEmpty)
             'first_letter_clue': resolvedInitial,
@@ -265,6 +399,11 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
 
       state = state.copyWith(
         confessions: <ConfessionItem>[newItem, ...demotedExisting],
+        activeCategory:
+            state.activeCategory != ConfessionCategory.all &&
+                    state.activeCategory != newItem.category
+                ? ConfessionCategory.all
+                : state.activeCategory,
         clearExpandedGuessCardId: true,
       );
 
@@ -274,6 +413,7 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
             .read(feedProvider.notifier)
             .prependExternalPost(FeedPost.fromJson(feedPostJson));
       }
+      ref.read(myActivityProvider.notifier).invalidateCache();
       return null;
     } on ApiException catch (error) {
       return error.message;
@@ -281,6 +421,24 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
       return 'Could not publish confession. Please try again.';
     } finally {
       _isPublishing = false;
+    }
+  }
+
+  /// Reports an anonymous confession via `POST /confessions/{id}/report`.
+  Future<String?> reportConfession(
+    String confessionId, {
+    required String reason,
+  }) async {
+    try {
+      await ref.read(apiClientProvider).postJson(
+        '/confessions/$confessionId/report',
+        data: <String, dynamic>{'reason': reason},
+      );
+      return null;
+    } on ApiException catch (error) {
+      return error.message;
+    } catch (_) {
+      return 'Could not submit report. Please try again.';
     }
   }
 }

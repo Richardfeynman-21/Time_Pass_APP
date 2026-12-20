@@ -29,6 +29,7 @@ class ThreadComment {
     required this.id,
     required this.authorHandle,
     this.isOp = false,
+    this.genderLabel,
     this.authorMeta,
     this.authorAvatarEmoji,
     this.authorAvatarUrl,
@@ -44,6 +45,7 @@ class ThreadComment {
   final String id;
   final String authorHandle;
   final bool isOp;
+  final String? genderLabel;
   final String? authorMeta;
   final String? authorAvatarEmoji;
   final String? authorAvatarUrl;
@@ -75,6 +77,7 @@ class ThreadComment {
       id: json['id']?.toString() ?? '',
       authorHandle: formattedHandle,
       isOp: json['is_op'] as bool? ?? false,
+      genderLabel: (json['gender_label'] ?? json['gender']) as String?,
       authorMeta: json['author_meta'] as String?,
       authorAvatarEmoji:
           (rawAvatarEmoji != null && rawAvatarEmoji.isNotEmpty)
@@ -101,6 +104,7 @@ class ThreadComment {
     String? id,
     String? authorHandle,
     bool? isOp,
+    String? genderLabel,
     String? authorMeta,
     String? authorAvatarEmoji,
     String? authorAvatarUrl,
@@ -116,6 +120,7 @@ class ThreadComment {
       id: id ?? this.id,
       authorHandle: authorHandle ?? this.authorHandle,
       isOp: isOp ?? this.isOp,
+      genderLabel: genderLabel ?? this.genderLabel,
       authorMeta: authorMeta ?? this.authorMeta,
       authorAvatarEmoji: authorAvatarEmoji ?? this.authorAvatarEmoji,
       authorAvatarUrl: authorAvatarUrl ?? this.authorAvatarUrl,
@@ -138,6 +143,7 @@ class ThreadDetail {
     this.kind = FeedPostKind.standard,
     required this.authorHandle,
     required this.authorMeta,
+    this.genderLabel,
     this.authorBadge,
     this.authorAvatarEmoji,
     this.authorAvatarUrl,
@@ -171,6 +177,7 @@ class ThreadDetail {
   final FeedPostKind kind;
   final String authorHandle;
   final String authorMeta;
+  final String? genderLabel;
   final String? authorBadge;
   final String? authorAvatarEmoji;
   final String? authorAvatarUrl;
@@ -257,6 +264,7 @@ class ThreadDetail {
       authorHandle: formattedHandle,
       authorMeta: json['author_meta'] as String? ??
           (json['time_ago'] as String? ?? ''),
+      genderLabel: (json['gender_label'] ?? json['gender']) as String?,
       authorBadge: json['author_badge'] as String?,
       authorAvatarEmoji:
           (rawAvatarEmoji != null && rawAvatarEmoji.isNotEmpty)
@@ -313,6 +321,7 @@ class ThreadDetail {
     FeedPostKind? kind,
     String? authorHandle,
     String? authorMeta,
+    String? genderLabel,
     String? authorBadge,
     String? authorAvatarEmoji,
     String? authorAvatarUrl,
@@ -346,6 +355,7 @@ class ThreadDetail {
       kind: kind ?? this.kind,
       authorHandle: authorHandle ?? this.authorHandle,
       authorMeta: authorMeta ?? this.authorMeta,
+      genderLabel: genderLabel ?? this.genderLabel,
       authorBadge: authorBadge ?? this.authorBadge,
       authorAvatarEmoji: authorAvatarEmoji ?? this.authorAvatarEmoji,
       authorAvatarUrl: authorAvatarUrl ?? this.authorAvatarUrl,

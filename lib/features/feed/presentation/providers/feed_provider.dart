@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/cache/local_cache_store.dart';
 import '../../../../core/media/audio_playback_adapter.dart';
 import '../../../../core/media/media_upload_service.dart';
 import '../../../../core/network/api_client.dart';
@@ -11,17 +13,34 @@ import '../../../../core/network/api_exception.dart';
 import '../../../../core/network/paginated_result.dart';
 import '../../../../core/network/realtime_service.dart';
 import '../../../../core/session/session_provider.dart';
+import '../../../profile/presentation/providers/my_activity_provider.dart';
 import '../../../thread/domain/models/thread_models.dart';
 import '../../../thread/presentation/providers/thread_provider.dart';
 import '../../domain/models/feed_models.dart';
 
 /// State controller for the main campus feed stream (`GET /feed`, `/posts/*`).
 class FeedNotifier extends Notifier<FeedState> {
+  static const Duration _filterFreshnessWindow = Duration(seconds: 45);
+  static const Duration _coldStartFreshnessWindow = Duration(seconds: 45);
+
   AudioPlaybackAdapter? _audioPlayback;
   StreamSubscription<RealtimeEvent>? _realtimeSub;
   bool _hasAttemptedInitialLoad = false;
   int _feedLoadSeq = 0;
   FeedFilter? _inFlightRefreshFilter;
+  final Map<
+      FeedFilter,
+      ({
+        List<FeedPost> posts,
+        String? nextCursor,
+        String trendingHeadline,
+        DateTime fetchedAt,
+      })> _filterCache = <FeedFilter, ({
+    List<FeedPost> posts,
+    String? nextCursor,
+    String trendingHeadline,
+    DateTime fetchedAt,
+  })>{};
   final Set<String> _votingPostIds = <String>{};
   final Set<String> _bookmarkingPostIds = <String>{};
   final Set<String> _pollingPostIds = <String>{};
@@ -30,13 +49,24 @@ class FeedNotifier extends Notifier<FeedState> {
 
   @override
   FeedState build() {
+    ref.listen<SessionStatus>(
+      sessionProvider.select((s) => s.status),
+      (prev, next) {
+        if (next == SessionStatus.unauthenticated &&
+            prev != null &&
+            prev != SessionStatus.unauthenticated) {
+          ref.invalidateSelf();
+        }
+      },
+    );
     _realtimeSub?.cancel();
     _realtimeSub = ref.read(realtimeServiceProvider).events.listen((event) {
       if (event.type == 'feed.post.metrics') {
         final postId = event.payload['post_id']?.toString();
         if (postId == null || postId.isEmpty) return;
         final score = (event.payload['score'] as num?)?.toInt();
-        final commentCount = (event.payload['comment_count'] as num?)?.toInt();
+        final commentCount = (event.payload['comment_count'] as num?)?.toInt() ??
+            (event.payload['total_responses'] as num?)?.toInt();
         syncFromThread(
           postId,
           score: score,
@@ -59,10 +89,48 @@ class FeedNotifier extends Notifier<FeedState> {
   }
 
   /// Ensures initial feed load runs once when the feed screen mounts.
+  ///
+  /// Hydrates cached page 1 immediately and skips the cold-start `GET /feed`
+  /// fetch when the disk cache is fresher than 45 seconds.
   Future<void> ensureLoaded() async {
     if (_hasAttemptedInitialLoad) return;
     _hasAttemptedInitialLoad = true;
+    final hydratedFresh = hydrateFromCache(state.activeFilter);
+    if (hydratedFresh) return;
     await loadFeed(refresh: true);
+  }
+
+  /// Hydrates [filter] page 1 synchronously from [LocalCacheStore] when available.
+  /// Returns `true` when the hydrated cache is within [_coldStartFreshnessWindow].
+  bool hydrateFromCache([FeedFilter? filter]) {
+    final target = filter ?? state.activeFilter;
+    final entry = ref.read(localCacheStoreProvider).readJson<Map<String, dynamic>>(
+      'feed_page1_${target.name}',
+      maxAge: _coldStartFreshnessWindow,
+      parser: (data) => Map<String, dynamic>.from(data as Map),
+    );
+    if (entry == null) return false;
+    final json = entry.value;
+    final page = PaginatedResult<FeedPost>.fromJson(json, FeedPost.fromJson);
+    if (page.items.isEmpty) return false;
+    final headline = json['trending_headline'] as String?;
+    final resolvedHeadline = (headline != null && headline.isNotEmpty)
+        ? headline
+        : state.trendingHeadline;
+    _filterCache[target] = (
+      posts: page.items,
+      nextCursor: page.nextCursor,
+      trendingHeadline: resolvedHeadline,
+      fetchedAt: DateTime.fromMillisecondsSinceEpoch(entry.cachedAtMs),
+    );
+    state = state.copyWith(
+      posts: page.items,
+      nextCursor: page.nextCursor,
+      trendingHeadline: resolvedHeadline,
+      hasInitialized: true,
+      clearErrorMessage: true,
+    );
+    return !entry.isExpired;
   }
 
   /// Fetches `GET /feed?filter=...&limit=20`.
@@ -70,6 +138,9 @@ class FeedNotifier extends Notifier<FeedState> {
     final targetFilter = state.activeFilter;
     if (refresh) {
       if (state.isLoading && _inFlightRefreshFilter == targetFilter) return;
+      if (state.posts.isEmpty) {
+        hydrateFromCache(targetFilter);
+      }
       _inFlightRefreshFilter = targetFilter;
       state = state.copyWith(isLoading: true, clearErrorMessage: true);
     } else {
@@ -91,12 +162,30 @@ class FeedNotifier extends Notifier<FeedState> {
       final page = PaginatedResult<FeedPost>.fromJson(json, FeedPost.fromJson);
       final headline = json['trending_headline'] as String?;
 
+      if (refresh) {
+        unawaited(
+          ref
+              .read(localCacheStoreProvider)
+              .writeJson('feed_page1_${targetFilter.name}', json),
+        );
+      }
+
+      final resolvedHeadline = (headline != null && headline.isNotEmpty)
+          ? headline
+          : state.trendingHeadline;
+      if (refresh) {
+        _filterCache[targetFilter] = (
+          posts: page.items,
+          nextCursor: page.nextCursor,
+          trendingHeadline: resolvedHeadline,
+          fetchedAt: DateTime.now(),
+        );
+      }
+
       state = state.copyWith(
         posts: refresh ? page.items : <FeedPost>[...state.posts, ...page.items],
         nextCursor: page.nextCursor,
-        trendingHeadline: (headline != null && headline.isNotEmpty)
-            ? headline
-            : state.trendingHeadline,
+        trendingHeadline: resolvedHeadline,
         isLoading: false,
         isLoadingMore: false,
         hasInitialized: true,
@@ -130,10 +219,40 @@ class FeedNotifier extends Notifier<FeedState> {
   void setFilter(FeedFilter filter) {
     if (state.activeFilter == filter) return;
     _hasAttemptedInitialLoad = true;
+    if (state.hasInitialized && state.posts.isNotEmpty) {
+      final existing = _filterCache[state.activeFilter];
+      _filterCache[state.activeFilter] = (
+        posts: state.posts,
+        nextCursor: state.nextCursor,
+        trendingHeadline: state.trendingHeadline,
+        fetchedAt: existing?.fetchedAt ?? DateTime.now(),
+      );
+    }
+
+    final cached = _filterCache[filter];
+    if (cached != null &&
+        DateTime.now().difference(cached.fetchedAt) < _filterFreshnessWindow) {
+      _feedLoadSeq += 1;
+      _inFlightRefreshFilter = null;
+      state = state.copyWith(
+        activeFilter: filter,
+        posts: cached.posts,
+        nextCursor: cached.nextCursor,
+        trendingHeadline: cached.trendingHeadline,
+        hasInitialized: true,
+        isLoading: false,
+        isLoadingMore: false,
+        clearErrorMessage: true,
+      );
+      return;
+    }
+
     state = state.copyWith(
       activeFilter: filter,
+      posts: const <FeedPost>[],
       nextCursor: null,
     );
+    hydrateFromCache(filter);
     unawaited(loadFeed(refresh: true));
   }
 
@@ -384,22 +503,215 @@ class FeedNotifier extends Notifier<FeedState> {
 
     final updatedPosts = state.posts.map((post) {
       if (post.id != postId) return post;
-      changed = true;
-      return post.copyWith(
+      final next = post.copyWith(
         score: score ?? post.score,
         userVote: mappedVote ?? post.userVote,
         isBookmarked: isBookmarked ?? post.isBookmarked,
         commentCount: totalResponses ?? post.commentCount,
         poll: poll ?? post.poll,
       );
+      if (next.score != post.score ||
+          next.userVote != post.userVote ||
+          next.isBookmarked != post.isBookmarked ||
+          next.commentCount != post.commentCount ||
+          next.poll != post.poll) {
+        changed = true;
+      }
+      return next;
     }).toList(growable: false);
 
     if (changed) {
       state = state.copyWith(posts: updatedPosts);
     }
+    for (final entry in _filterCache.entries.toList(growable: false)) {
+      var cacheChanged = false;
+      final patched = entry.value.posts.map((post) {
+        if (post.id != postId) return post;
+        final next = post.copyWith(
+          score: score ?? post.score,
+          userVote: mappedVote ?? post.userVote,
+          isBookmarked: isBookmarked ?? post.isBookmarked,
+          commentCount: totalResponses ?? post.commentCount,
+          poll: poll ?? post.poll,
+        );
+        if (next.score != post.score ||
+            next.userVote != post.userVote ||
+            next.isBookmarked != post.isBookmarked ||
+            next.commentCount != post.commentCount ||
+            next.poll != post.poll) {
+          cacheChanged = true;
+        }
+        return next;
+      }).toList(growable: false);
+      if (cacheChanged) {
+        _filterCache[entry.key] = (
+          posts: patched,
+          nextCursor: entry.value.nextCursor,
+          trendingHeadline: entry.value.trendingHeadline,
+          fetchedAt: entry.value.fetchedAt,
+        );
+      }
+    }
+    _patchDiskCacheItems(
+      matcher: (item) => item['id']?.toString() == postId,
+      patcher: (item) {
+        var itemChanged = false;
+        if (score != null && item['score'] != score) {
+          item['score'] = score;
+          itemChanged = true;
+        }
+        if (mappedVote != null && item['user_vote'] != mappedVote.name) {
+          item['user_vote'] = mappedVote.name;
+          itemChanged = true;
+        }
+        if (isBookmarked != null && item['is_bookmarked'] != isBookmarked) {
+          item['is_bookmarked'] = isBookmarked;
+          itemChanged = true;
+        }
+        if (totalResponses != null) {
+          if (item['comment_count'] != totalResponses) {
+            item['comment_count'] = totalResponses;
+            itemChanged = true;
+          }
+          if (item.containsKey('total_responses') &&
+              item['total_responses'] != totalResponses) {
+            item['total_responses'] = totalResponses;
+            itemChanged = true;
+          }
+        }
+        return itemChanged;
+      },
+    );
+    ref.read(feedSearchProvider.notifier).syncFromThread(
+          postId,
+          score: score,
+          userVote: mappedVote,
+          isBookmarked: isBookmarked,
+          totalResponses: totalResponses,
+          poll: poll,
+        );
+  }
+
+  /// Synchronizes guess/reply counts from [ConfessionsNotifier] onto matching Guess Who feed posts.
+  void syncGuessCountForConfession(
+    String confessionId, {
+    required int guessCount,
+    int? guessesRemaining,
+  }) {
+    bool matches(FeedPost post) =>
+        post.kind == FeedPostKind.guessWho &&
+        (post.targetConfessionId ?? post.id) == confessionId;
+
+    var changed = false;
+    final updatedPosts = state.posts.map((post) {
+      if (!matches(post)) return post;
+      final next = post.copyWith(
+        commentCount: guessCount,
+        guessesRemaining: guessesRemaining ?? post.guessesRemaining,
+      );
+      if (next.commentCount != post.commentCount ||
+          next.guessesRemaining != post.guessesRemaining) {
+        changed = true;
+      }
+      return next;
+    }).toList(growable: false);
+
+    if (changed) {
+      state = state.copyWith(posts: updatedPosts);
+    }
+    for (final entry in _filterCache.entries.toList(growable: false)) {
+      var cacheChanged = false;
+      final patched = entry.value.posts.map((post) {
+        if (!matches(post)) return post;
+        final next = post.copyWith(
+          commentCount: guessCount,
+          guessesRemaining: guessesRemaining ?? post.guessesRemaining,
+        );
+        if (next.commentCount != post.commentCount ||
+            next.guessesRemaining != post.guessesRemaining) {
+          cacheChanged = true;
+        }
+        return next;
+      }).toList(growable: false);
+      if (cacheChanged) {
+        _filterCache[entry.key] = (
+          posts: patched,
+          nextCursor: entry.value.nextCursor,
+          trendingHeadline: entry.value.trendingHeadline,
+          fetchedAt: entry.value.fetchedAt,
+        );
+      }
+    }
+    _patchDiskCacheItems(
+      matcher: (item) {
+        final rawKind = item['kind'] as String?;
+        if (rawKind != 'guessWho' && rawKind != 'guess_who') return false;
+        final targetId =
+            item['target_confession_id']?.toString() ?? item['id']?.toString();
+        return targetId == confessionId;
+      },
+      patcher: (item) {
+        var itemChanged = false;
+        if (item['comment_count'] != guessCount) {
+          item['comment_count'] = guessCount;
+          itemChanged = true;
+        }
+        if (item.containsKey('total_responses') &&
+            item['total_responses'] != guessCount) {
+          item['total_responses'] = guessCount;
+          itemChanged = true;
+        }
+        if (guessesRemaining != null &&
+            item['guesses_remaining'] != guessesRemaining) {
+          item['guesses_remaining'] = guessesRemaining;
+          itemChanged = true;
+        }
+        return itemChanged;
+      },
+    );
+    ref.read(feedSearchProvider.notifier).syncGuessCountForConfession(
+          confessionId,
+          guessCount: guessCount,
+          guessesRemaining: guessesRemaining,
+        );
+  }
+
+  void _patchDiskCacheItems({
+    required bool Function(Map<String, dynamic> item) matcher,
+    required bool Function(Map<String, dynamic> item) patcher,
+  }) {
+    final cache = ref.read(localCacheStoreProvider);
+    for (final filter in FeedFilter.values) {
+      final cacheKey = 'feed_page1_${filter.name}';
+      final entry = cache.readJson<Map<String, dynamic>>(
+        cacheKey,
+        parser: (data) => Map<String, dynamic>.from(data as Map),
+      );
+      if (entry == null) continue;
+      final rawItems = entry.value['items'];
+      if (rawItems is! List<dynamic>) continue;
+
+      var modified = false;
+      final nextItems = rawItems.map((raw) {
+        if (raw is! Map) return raw;
+        final copy = Map<String, dynamic>.from(raw);
+        if (matcher(copy) && patcher(copy)) {
+          modified = true;
+          return copy;
+        }
+        return raw;
+      }).toList(growable: false);
+
+      if (modified) {
+        final nextJson = Map<String, dynamic>.from(entry.value)
+          ..['items'] = nextItems;
+        unawaited(cache.writeJson(cacheKey, nextJson));
+      }
+    }
   }
 
   void removePostLocally(String postId) {
+    _filterCache.clear();
     final next =
         state.posts.where((p) => p.id != postId).toList(growable: false);
     if (next.length != state.posts.length) {
@@ -408,6 +720,7 @@ class FeedNotifier extends Notifier<FeedState> {
   }
 
   void prependExternalPost(FeedPost post) {
+    _filterCache.clear();
     state = state.copyWith(posts: <FeedPost>[post, ...state.posts]);
   }
 
@@ -534,6 +847,9 @@ class FeedNotifier extends Notifier<FeedState> {
     String? fallbackDurationLabel,
     List<String> pollOptions = const <String>[],
   }) async {
+    if (ref.read(sessionProvider).isGenderMissing) {
+      return 'Posting is disabled because your account gender is not specified.';
+    }
     if (_isCreatingPost) return null;
     _isCreatingPost = true;
     try {
@@ -584,11 +900,13 @@ class FeedNotifier extends Notifier<FeedState> {
               needsDurationFallback ? fallbackDurationLabel : null,
         );
       }
+      _filterCache.clear();
       state = state.copyWith(
         activeFilter: FeedFilter.all,
         posts: <FeedPost>[created, ...state.posts],
       );
       ref.read(threadDirectoryProvider.notifier).registerFeedPost(created);
+      ref.read(myActivityProvider.notifier).invalidateCache();
       return null;
     } on ApiException catch (error) {
       return error.message;
@@ -619,6 +937,9 @@ final filteredFeedPostsProvider = Provider<List<FeedPost>>((ref) {
 
 /// State controller for feed search query, recent chips, and discovery sections.
 class FeedSearchNotifier extends Notifier<FeedSearchState> {
+  static const Duration _queryCacheFreshnessWindow = Duration(seconds: 60);
+  static const int _maxCachedQueries = 20;
+
   Timer? _searchDebounce;
   int _searchSeq = 0;
   bool _hasLoadedDiscovery = false;
@@ -627,9 +948,32 @@ class FeedSearchNotifier extends Notifier<FeedSearchState> {
   String? _lastPostedRecentTerm;
   final Set<String> _removingRecentTerms = <String>{};
   bool _isClearingRecent = false;
+  final LinkedHashMap<
+      String,
+      ({
+        List<FeedPost> results,
+        String? nextCursor,
+        DateTime fetchedAt,
+      })> _queryCache = LinkedHashMap<
+      String,
+      ({
+        List<FeedPost> results,
+        String? nextCursor,
+        DateTime fetchedAt,
+      })>();
 
   @override
   FeedSearchState build() {
+    ref.listen<SessionStatus>(
+      sessionProvider.select((s) => s.status),
+      (prev, next) {
+        if (next == SessionStatus.unauthenticated &&
+            prev != null &&
+            prev != SessionStatus.unauthenticated) {
+          ref.invalidateSelf();
+        }
+      },
+    );
     ref.onDispose(() => _searchDebounce?.cancel());
     return const FeedSearchState(
       query: '',
@@ -659,9 +1003,57 @@ class FeedSearchNotifier extends Notifier<FeedSearchState> {
     return future;
   }
 
+  void _hydrateDiscoveryFromCache() {
+    final cache = ref.read(localCacheStoreProvider);
+    final discoveryEntry = cache.readJson<Map<String, dynamic>>(
+      'search_discovery_v1',
+      parser: (data) => Map<String, dynamic>.from(data as Map),
+    );
+    final recentEntry = cache.readJson<Map<String, dynamic>>(
+      'recent_searches_v1',
+      parser: (data) => Map<String, dynamic>.from(data as Map),
+    );
+    if (discoveryEntry == null && recentEntry == null) return;
+
+    final discovery = discoveryEntry?.value;
+    final recent = recentEntry?.value;
+    state = state.copyWith(
+      recentSearches: recent != null
+          ? (recent['terms'] as List<dynamic>? ?? const <dynamic>[])
+              .map((e) => e.toString())
+              .toList(growable: false)
+          : state.recentSearches,
+      trendingTopics: discovery != null
+          ? (discovery['trending_topics'] as List<dynamic>? ?? const <dynamic>[])
+              .whereType<Map<String, dynamic>>()
+              .map(TrendingTopic.fromJson)
+              .toList(growable: false)
+          : state.trendingTopics,
+      visualWhispers: discovery != null
+          ? (discovery['visual_whispers'] as List<dynamic>? ?? const <dynamic>[])
+              .whereType<Map<String, dynamic>>()
+              .map(VisualWhisperItem.fromJson)
+              .toList(growable: false)
+          : state.visualWhispers,
+      channels: discovery != null
+          ? (discovery['channels'] as List<dynamic>? ?? const <dynamic>[])
+              .whereType<Map<String, dynamic>>()
+              .map(CampusChannel.fromJson)
+              .toList(growable: false)
+          : state.channels,
+      allTags: discovery != null
+          ? (discovery['all_tags'] as List<dynamic>? ?? const <dynamic>[])
+              .map((e) => e.toString())
+              .toList(growable: false)
+          : state.allTags,
+    );
+  }
+
   Future<void> _loadDiscoveryImpl() async {
+    _hydrateDiscoveryFromCache();
     state = state.copyWith(isLoadingDiscovery: true, clearErrorMessage: true);
     final api = ref.read(apiClientProvider);
+    final cache = ref.read(localCacheStoreProvider);
     try {
       final results = await Future.wait<Map<String, dynamic>>(<Future<Map<String, dynamic>>>[
         api.getJson('/search/discovery'),
@@ -670,6 +1062,8 @@ class FeedSearchNotifier extends Notifier<FeedSearchState> {
 
       final discovery = results[0];
       final recent = results[1];
+      unawaited(cache.writeJson('search_discovery_v1', discovery));
+      unawaited(cache.writeJson('recent_searches_v1', recent));
 
       final topics =
           (discovery['trending_topics'] as List<dynamic>? ?? const <dynamic>[])
@@ -719,6 +1113,39 @@ class FeedSearchNotifier extends Notifier<FeedSearchState> {
     }
   }
 
+  ({List<FeedPost> results, String? nextCursor})? _readFreshQueryCache(
+    String trimmedQuery,
+  ) {
+    final key = trimmedQuery.toLowerCase();
+    final cached = _queryCache[key];
+    if (cached == null) return null;
+    if (DateTime.now().difference(cached.fetchedAt) >=
+        _queryCacheFreshnessWindow) {
+      _queryCache.remove(key);
+      return null;
+    }
+    _queryCache.remove(key);
+    _queryCache[key] = cached;
+    return (results: cached.results, nextCursor: cached.nextCursor);
+  }
+
+  void _writeQueryCache(
+    String trimmedQuery, {
+    required List<FeedPost> results,
+    required String? nextCursor,
+  }) {
+    final key = trimmedQuery.toLowerCase();
+    _queryCache.remove(key);
+    if (_queryCache.length >= _maxCachedQueries) {
+      _queryCache.remove(_queryCache.keys.first);
+    }
+    _queryCache[key] = (
+      results: results,
+      nextCursor: nextCursor,
+      fetchedAt: DateTime.now(),
+    );
+  }
+
   void setQuery(String query) {
     if (state.query == query) return;
     _searchDebounce?.cancel();
@@ -731,6 +1158,20 @@ class FeedSearchNotifier extends Notifier<FeedSearchState> {
         results: const <FeedPost>[],
         nextCursor: null,
         isLoading: false,
+        clearErrorMessage: true,
+      );
+      return;
+    }
+
+    final cached = _readFreshQueryCache(trimmed);
+    if (cached != null) {
+      _searchSeq += 1;
+      state = state.copyWith(
+        query: query,
+        results: cached.results,
+        nextCursor: cached.nextCursor,
+        isLoading: false,
+        isLoadingMore: false,
         clearErrorMessage: true,
       );
       return;
@@ -768,6 +1209,13 @@ class FeedSearchNotifier extends Notifier<FeedSearchState> {
       );
       if (!ref.mounted || seq != _searchSeq) return;
       final page = PaginatedResult<FeedPost>.fromJson(json, FeedPost.fromJson);
+      if (refresh) {
+        _writeQueryCache(
+          query,
+          results: page.items,
+          nextCursor: page.nextCursor,
+        );
+      }
       state = state.copyWith(
         results:
             refresh ? page.items : <FeedPost>[...state.results, ...page.items],
@@ -807,14 +1255,28 @@ class FeedSearchNotifier extends Notifier<FeedSearchState> {
     ];
 
     if (!alreadySearchingThis) {
-      final seq = ++_searchSeq;
-      state = state.copyWith(
-        query: trimmed,
-        recentSearches: updatedRecent,
-        isLoading: true,
-        clearErrorMessage: true,
-      );
-      unawaited(_executeSearch(trimmed, seq: seq, refresh: true));
+      final cached = _readFreshQueryCache(trimmed);
+      if (cached != null) {
+        _searchSeq += 1;
+        state = state.copyWith(
+          query: trimmed,
+          recentSearches: updatedRecent,
+          results: cached.results,
+          nextCursor: cached.nextCursor,
+          isLoading: false,
+          isLoadingMore: false,
+          clearErrorMessage: true,
+        );
+      } else {
+        final seq = ++_searchSeq;
+        state = state.copyWith(
+          query: trimmed,
+          recentSearches: updatedRecent,
+          isLoading: true,
+          clearErrorMessage: true,
+        );
+        unawaited(_executeSearch(trimmed, seq: seq, refresh: true));
+      }
     } else if (state.recentSearches != updatedRecent) {
       state = state.copyWith(recentSearches: updatedRecent);
     }
@@ -837,6 +1299,11 @@ class FeedSearchNotifier extends Notifier<FeedSearchState> {
           .toList(growable: false);
       if (terms.isNotEmpty) {
         state = state.copyWith(recentSearches: terms);
+        unawaited(
+          ref
+              .read(localCacheStoreProvider)
+              .writeJson('recent_searches_v1', <String, dynamic>{'terms': terms}),
+        );
       }
     } catch (_) {
     } finally {
@@ -861,6 +1328,12 @@ class FeedSearchNotifier extends Notifier<FeedSearchState> {
         '/users/me/recent-searches',
         queryParameters: <String, dynamic>{'term': term},
       );
+      unawaited(
+        ref.read(localCacheStoreProvider).writeJson(
+          'recent_searches_v1',
+          <String, dynamic>{'terms': state.recentSearches},
+        ),
+      );
     } catch (_) {
       if (ref.mounted) {
         state = state.copyWith(recentSearches: previous);
@@ -878,12 +1351,133 @@ class FeedSearchNotifier extends Notifier<FeedSearchState> {
     state = state.copyWith(recentSearches: const <String>[]);
     try {
       await ref.read(apiClientProvider).deleteJson('/users/me/recent-searches');
+      unawaited(
+        ref.read(localCacheStoreProvider).writeJson(
+          'recent_searches_v1',
+          const <String, dynamic>{'terms': <String>[]},
+        ),
+      );
     } catch (_) {
       if (ref.mounted) {
         state = state.copyWith(recentSearches: previous);
       }
     } finally {
       _isClearingRecent = false;
+    }
+  }
+
+  /// Synchronizes post metric updates from [FeedNotifier] / [ThreadDirectoryNotifier] into search results & cache.
+  void syncFromThread(
+    String postId, {
+    int? score,
+    VoteDirection? userVote,
+    bool? isBookmarked,
+    int? totalResponses,
+    PollSummary? poll,
+  }) {
+    var changed = false;
+    final updatedResults = state.results.map((post) {
+      if (post.id != postId) return post;
+      final next = post.copyWith(
+        score: score ?? post.score,
+        userVote: userVote ?? post.userVote,
+        isBookmarked: isBookmarked ?? post.isBookmarked,
+        commentCount: totalResponses ?? post.commentCount,
+        poll: poll ?? post.poll,
+      );
+      if (next.score != post.score ||
+          next.userVote != post.userVote ||
+          next.isBookmarked != post.isBookmarked ||
+          next.commentCount != post.commentCount ||
+          next.poll != post.poll) {
+        changed = true;
+      }
+      return next;
+    }).toList(growable: false);
+
+    if (changed) {
+      state = state.copyWith(results: updatedResults);
+    }
+
+    for (final entry in _queryCache.entries.toList(growable: false)) {
+      var cacheChanged = false;
+      final patched = entry.value.results.map((post) {
+        if (post.id != postId) return post;
+        final next = post.copyWith(
+          score: score ?? post.score,
+          userVote: userVote ?? post.userVote,
+          isBookmarked: isBookmarked ?? post.isBookmarked,
+          commentCount: totalResponses ?? post.commentCount,
+          poll: poll ?? post.poll,
+        );
+        if (next.score != post.score ||
+            next.userVote != post.userVote ||
+            next.isBookmarked != post.isBookmarked ||
+            next.commentCount != post.commentCount ||
+            next.poll != post.poll) {
+          cacheChanged = true;
+        }
+        return next;
+      }).toList(growable: false);
+      if (cacheChanged) {
+        _queryCache[entry.key] = (
+          results: patched,
+          nextCursor: entry.value.nextCursor,
+          fetchedAt: entry.value.fetchedAt,
+        );
+      }
+    }
+  }
+
+  /// Synchronizes guess/reply counts onto matching Guess Who search results & cache.
+  void syncGuessCountForConfession(
+    String confessionId, {
+    required int guessCount,
+    int? guessesRemaining,
+  }) {
+    bool matches(FeedPost post) =>
+        post.kind == FeedPostKind.guessWho &&
+        (post.targetConfessionId ?? post.id) == confessionId;
+
+    var changed = false;
+    final updatedResults = state.results.map((post) {
+      if (!matches(post)) return post;
+      final next = post.copyWith(
+        commentCount: guessCount,
+        guessesRemaining: guessesRemaining ?? post.guessesRemaining,
+      );
+      if (next.commentCount != post.commentCount ||
+          next.guessesRemaining != post.guessesRemaining) {
+        changed = true;
+      }
+      return next;
+    }).toList(growable: false);
+
+    if (changed) {
+      state = state.copyWith(results: updatedResults);
+    }
+
+    for (final entry in _queryCache.entries.toList(growable: false)) {
+      var cacheChanged = false;
+      final patched = entry.value.results.map((post) {
+        if (!matches(post)) return post;
+        final next = post.copyWith(
+          commentCount: guessCount,
+          guessesRemaining: guessesRemaining ?? post.guessesRemaining,
+        );
+        if (next.commentCount != post.commentCount ||
+            next.guessesRemaining != post.guessesRemaining) {
+          cacheChanged = true;
+        }
+        return next;
+      }).toList(growable: false);
+      if (cacheChanged) {
+        _queryCache[entry.key] = (
+          results: patched,
+          nextCursor: entry.value.nextCursor,
+          fetchedAt: entry.value.fetchedAt,
+        );
+      }
     }
   }
 }

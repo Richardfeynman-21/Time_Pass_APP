@@ -11,6 +11,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/stitch_toast.dart';
+import '../../../../core/widgets/trashly_action_sheet.dart';
 import '../../../../core/widgets/trashly_button.dart';
 import '../../../../core/widgets/trashly_card.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
@@ -132,91 +133,54 @@ class _FeedSearchScreenState extends ConsumerState<FeedSearchScreen> {
 
   void _showAllTagsSheet(List<String> tags) {
     unawaited(
-      showModalBottomSheet<void>(
+      showTrashlySheet<void>(
         context: context,
-        useRootNavigator: true,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (_) {
-          return AllTagsSheet(
-            tags: tags,
-            onSelectTag: (tag) {
-              ref.read(feedSearchProvider.notifier).selectRecentOrTrending(tag);
-            },
-          );
-        },
+        title: 'All Campus Tags',
+        subtitle: 'Tap a tag to filter matching threads',
+        showCloseButton: true,
+        closeSemanticLabel: 'Close tags sheet',
+        builder: (_) => AllTagsSheet(
+          tags: tags,
+          embeddedInFrame: true,
+          onSelectTag: (tag) {
+            ref.read(feedSearchProvider.notifier).selectRecentOrTrending(tag);
+          },
+        ),
       ),
     );
   }
 
   void _showSearchOptions() {
-    final colors = context.trashlyColors;
-    final textTheme = Theme.of(context).textTheme;
-
     unawaited(
-      showModalBottomSheet<void>(
+      showTrashlyActionSheet<void>(
         context: context,
-        useRootNavigator: true,
-        useSafeArea: true,
-        builder: (sheetContext) {
-          return SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.screenMargin,
-                AppSpacing.sm,
-                AppSpacing.screenMargin,
-                AppSpacing.lg,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: AppSpacing.xxs,
-                      decoration: BoxDecoration(
-                        color: colors.inkGhost,
-                        borderRadius: AppRadius.fullAll,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  Text('Search Options', style: textTheme.headlineSmall),
-                  const SizedBox(height: AppSpacing.sm),
-                  ListTile(
-                    leading: const Icon(Icons.clear_all),
-                    title: const Text('Reset Search Query'),
-                    onTap: () {
-                      _clearQuery();
-                      Navigator.of(sheetContext).pop();
-                    },
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.delete_sweep_outlined),
-                    title: const Text('Clear Recent Searches'),
-                    onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      unawaited(
-                        ref
-                            .read(feedSearchProvider.notifier)
-                            .clearAllRecentSearches(),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  TrashlyButton(
-                    label: 'Cancel',
-                    variant: TrashlyButtonVariant.subtle,
-                    isExpanded: true,
-                    onPressed: () => Navigator.of(sheetContext).pop(),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
+        title: 'Search Options',
+        subtitle: 'Manage your discovery & search history',
+        actions: <TrashlyActionItem>[
+          TrashlyActionItem(
+            icon: Icons.clear_all_rounded,
+            label: 'Reset Search Query',
+            subtitle: 'Clear current search text and results',
+            onTap: () {
+              _clearQuery();
+              Navigator.of(context, rootNavigator: true).pop();
+            },
+          ),
+        ],
+        destructiveActions: <TrashlyActionItem>[
+          TrashlyActionItem(
+            icon: Icons.delete_sweep_outlined,
+            label: 'Clear Recent Searches',
+            subtitle: 'Remove all saved search chips',
+            tone: TrashlyActionTone.destructive,
+            onTap: () {
+              Navigator.of(context, rootNavigator: true).pop();
+              unawaited(
+                ref.read(feedSearchProvider.notifier).clearAllRecentSearches(),
+              );
+            },
+          ),
+        ],
       ),
     );
   }
@@ -233,81 +197,61 @@ class _FeedSearchScreenState extends ConsumerState<FeedSearchScreen> {
   }
 
   void _showPostOptions(FeedPost post) {
-    final colors = context.trashlyColors;
-    final textTheme = Theme.of(context).textTheme;
     unawaited(
-      showModalBottomSheet<void>(
+      showTrashlyActionSheet<void>(
         context: context,
-        useRootNavigator: true,
-        useSafeArea: true,
-        builder: (sheetContext) {
-          return SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.screenMargin,
-                AppSpacing.sm,
-                AppSpacing.screenMargin,
-                AppSpacing.lg,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Text('Post Options', style: textTheme.headlineSmall),
-                  const SizedBox(height: AppSpacing.sm),
-                  ListTile(
-                    leading: Icon(
-                      post.isBookmarked
-                          ? Icons.bookmark
-                          : Icons.bookmark_border,
-                    ),
-                    title: Text(
-                      post.isBookmarked
-                          ? 'Remove Bookmark'
-                          : 'Save to Bookmarks',
-                    ),
-                    onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      unawaited(
-                        ref.read(feedProvider.notifier).toggleBookmark(post.id),
-                      );
-                    },
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.ios_share),
-                    title: const Text('Copy Post Link'),
-                    onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      _showShareFeedback(post);
-                    },
-                  ),
-                  ListTile(
-                    leading: Icon(Icons.flag_outlined, color: colors.error),
-                    title: Text(
-                      'Report Post',
-                      style: TextStyle(color: colors.error),
-                    ),
-                    onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      unawaited(() async {
-                        final err = await ref
-                            .read(feedProvider.notifier)
-                            .reportPost(post.id, reason: 'other');
-                        if (!mounted) return;
-                        showStitchToast(
-                          context,
-                          err ?? 'Report submitted for campus review',
-                          icon: Icons.flag_outlined,
-                        );
-                      }());
-                    },
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
+        title: 'Post Options',
+        subtitle: post.authorHandle,
+        actions: <TrashlyActionItem>[
+          TrashlyActionItem(
+            icon: post.isBookmarked ? Icons.bookmark : Icons.bookmark_border,
+            label:
+                post.isBookmarked ? 'Remove Bookmark' : 'Save to Bookmarks',
+            subtitle: post.isBookmarked
+                ? 'Remove from your saved posts'
+                : 'Quickly find this post later',
+            tone: post.isBookmarked
+                ? TrashlyActionTone.accent
+                : TrashlyActionTone.neutral,
+            onTap: () {
+              Navigator.of(context, rootNavigator: true).pop();
+              unawaited(
+                ref.read(feedProvider.notifier).toggleBookmark(post.id),
+              );
+            },
+          ),
+          TrashlyActionItem(
+            icon: Icons.link_rounded,
+            label: 'Copy Post Link',
+            subtitle: 'Copy shareable link to clipboard',
+            onTap: () {
+              Navigator.of(context, rootNavigator: true).pop();
+              _showShareFeedback(post);
+            },
+          ),
+        ],
+        destructiveActions: <TrashlyActionItem>[
+          TrashlyActionItem(
+            icon: Icons.flag_outlined,
+            label: 'Report Post',
+            subtitle: 'Flag for campus moderation',
+            tone: TrashlyActionTone.destructive,
+            onTap: () {
+              Navigator.of(context, rootNavigator: true).pop();
+              unawaited(() async {
+                final err = await ref
+                    .read(feedProvider.notifier)
+                    .reportPost(post.id, reason: 'other');
+                if (!mounted) return;
+                showStitchToast(
+                  context,
+                  err ?? 'Report submitted for campus review',
+                  icon: Icons.flag_outlined,
+                );
+              }());
+            },
+          ),
+        ],
       ),
     );
   }

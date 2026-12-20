@@ -3,79 +3,43 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/trashly_action_sheet.dart';
 import '../../../../core/widgets/trashly_button.dart';
 
 /// Opens the NITW student webmail troubleshooting bottom sheet.
 Future<void> showWebmailHelpSheet(BuildContext context) {
-  return showModalBottomSheet<void>(
+  return showTrashlySheet<void>(
     context: context,
-    useRootNavigator: true,
-    isScrollControlled: true,
-    useSafeArea: true,
+    title: 'NITW Student Webmail Help',
+    subtitle:
+        'Use your official @student.nitw.ac.in Google account to unlock student channels.',
+    showCloseButton: true,
     builder: (sheetContext) {
-      final colors = sheetContext.trashlyColors;
-      final theme = Theme.of(sheetContext);
-
-      return SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.screenMargin,
-            AppSpacing.md,
-            AppSpacing.screenMargin,
-            AppSpacing.lg,
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const _HelpTipTile(
+            icon: Icons.account_circle_outlined,
+            title: 'Switch active Google profile',
+            body:
+                'Add your @student.nitw.ac.in account in Android Settings before continuing.',
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Center(
-                child: SizedBox(
-                  width: 36,
-                  height: 4,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: colors.borderSubtle,
-                      borderRadius: AppRadius.fullAll,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                'NITW Student Webmail Help',
-                style: theme.textTheme.headlineSmall,
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'Use your official @student.nitw.ac.in Google account to unlock student channels.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.inkMuted,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              const _HelpTipTile(
-                icon: Icons.account_circle_outlined,
-                title: 'Switch active Google profile',
-                body:
-                    'Add your @student.nitw.ac.in account in Android Settings before continuing.',
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              const _HelpTipTile(
-                icon: Icons.support_agent_outlined,
-                title: 'Account not activated yet?',
-                body:
-                    'Reach out to the WSDC / Campus Admin helpdesk with your student roll card.',
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              TrashlyButton(
-                label: 'Close',
-                variant: TrashlyButtonVariant.primary,
-                isExpanded: true,
-                onPressed: () => Navigator.of(sheetContext).pop(),
-              ),
-            ],
+          const SizedBox(height: AppSpacing.xs),
+          const _HelpTipTile(
+            icon: Icons.support_agent_outlined,
+            title: 'Account not activated yet?',
+            body:
+                'Reach out to the WSDC / Campus Admin helpdesk with your student roll card.',
           ),
-        ),
+          const SizedBox(height: AppSpacing.md),
+          TrashlyButton(
+            label: 'Close',
+            variant: TrashlyButtonVariant.primary,
+            isExpanded: true,
+            onPressed: () => Navigator.of(sheetContext).pop(),
+          ),
+        ],
       );
     },
   );

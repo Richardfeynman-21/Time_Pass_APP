@@ -89,6 +89,7 @@ class ConnectProfile {
     required this.prompts,
     required this.vibeTags,
     required this.audienceTags,
+    this.isOnline = false,
   });
 
   final String id;
@@ -100,6 +101,7 @@ class ConnectProfile {
   final List<ConnectPrompt> prompts;
   final List<String> vibeTags;
   final Set<ConnectAudienceFilter> audienceTags;
+  final bool isOnline;
 
   factory ConnectProfile.fromJson(Map<String, dynamic> json) {
     final rawPrompts = json['prompts'] as List<dynamic>? ?? const <dynamic>[];
@@ -110,11 +112,17 @@ class ConnectProfile {
     final formattedHandle = rawHandle.isEmpty
         ? '@campus'
         : (rawHandle.startsWith('@') ? rawHandle : '@$rawHandle');
-    final genderLabel = json['gender_label'] as String? ?? 'Student';
+    final genderLabel =
+        (json['gender_label'] ?? json['gender']) as String? ?? 'Student';
     final genderSymbol = json['gender_symbol'] as String? ??
         (genderLabel.toLowerCase() == 'female'
             ? '♀'
             : (genderLabel.toLowerCase() == 'male' ? '♂' : '⚧'));
+    final isOnline = (json['is_online'] as bool?) ??
+        (json['online'] as bool?) ??
+        (json['is_active'] as bool?) ??
+        (json['active_now'] as bool?) ??
+        false;
 
     return ConnectProfile(
       id: json['id']?.toString() ?? '',
@@ -135,6 +143,7 @@ class ConnectProfile {
                 orElse: () => ConnectAudienceFilter.verifiedStudents,
               ))
           .toSet(),
+      isOnline: isOnline,
     );
   }
 }

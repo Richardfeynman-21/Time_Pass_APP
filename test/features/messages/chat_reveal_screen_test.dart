@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:trashly/core/network/realtime_service.dart';
 import 'package:trashly/core/router/app_routes.dart';
 import 'package:trashly/core/theme/app_colors.dart';
 import 'package:trashly/core/theme/app_spacing.dart';
@@ -12,6 +13,7 @@ import 'package:trashly/core/theme/app_theme.dart';
 import 'package:trashly/features/messages/domain/models/messages_models.dart';
 import 'package:trashly/features/messages/presentation/providers/messages_provider.dart';
 import 'package:trashly/features/messages/presentation/screens/chat_reveal_screen.dart';
+import 'package:trashly/features/messages/presentation/widgets/chat_composer_bar.dart';
 import 'package:trashly/features/messages/presentation/widgets/mutual_reveal_sheet.dart';
 
 import '../../helpers/fake_api_client.dart';
@@ -31,7 +33,12 @@ class _SeededMessagesNotifier extends MessagesNotifier {
   }
 
   @override
-  Future<String?> loadConversationDetail(String chatId) async => null;
+  Future<String?> loadConversationDetail(
+    String chatId, {
+    bool markRead = false,
+    bool forceMetadata = false,
+  }) async =>
+      null;
 }
 
 const List<String> _forbiddenSlopStrings = <String>[
@@ -457,14 +464,17 @@ void main() {
       }
 
       final moreSize = tester.getSize(find.byIcon(Icons.more_horiz));
-      final moreTarget = find.byWidgetPredicate((w) => w is PopupMenuButton<String>);
+      final moreTarget = find.ancestor(
+        of: find.byIcon(Icons.more_horiz),
+        matching: find.byType(InkWell),
+      );
       expect(moreSize.width, greaterThan(0));
       expect(
-        tester.getSize(moreTarget).width,
+        tester.getSize(moreTarget.first).width,
         greaterThanOrEqualTo(AppSpacing.minTouchTarget),
       );
       expect(
-        tester.getSize(moreTarget).height,
+        tester.getSize(moreTarget.first).height,
         greaterThanOrEqualTo(AppSpacing.minTouchTarget),
       );
 
@@ -915,6 +925,338 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Voice note (0:07)'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'displays gender beside user handle and hides Active now when peer is offline',
+        (tester) async {
+      const onlinePeer = ChatConversation(
+        id: 'c_on',
+        handle: '@online_peer',
+        initials: 'OP',
+        genderLabel: 'Female',
+        genderSymbol: '♀',
+        isOnline: true,
+        hasPresenceField: true,
+        isVerified: true,
+        isEncrypted: true,
+        timeAgo: '1m ago',
+        unreadCount: 0,
+        isReadReceiptShown: false,
+        isMuted: false,
+        revealStatus: MutualRevealStatus.anonymous,
+        messages: <ChatMessage>[],
+      );
+      const offlinePeer = ChatConversation(
+        id: 'c_off',
+        handle: '@offline_peer',
+        initials: 'OF',
+        genderLabel: 'Male',
+        genderSymbol: '♂',
+        isOnline: false,
+        hasPresenceField: true,
+        isVerified: true,
+        isEncrypted: true,
+        timeAgo: '10m ago',
+        unreadCount: 0,
+        isReadReceiptShown: false,
+        isMuted: false,
+        revealStatus: MutualRevealStatus.anonymous,
+        messages: <ChatMessage>[],
+      );
+
+      await _pumpChatRevealScreen(
+        tester,
+        chatId: 'c_on',
+        viewport: const Size(600, 960),
+        conversationsOverride: const <ChatConversation>[onlinePeer, offlinePeer],
+      );
+      final onlineHandleRect = tester.getRect(find.text('@online_peer'));
+      final onlineGenderRect = tester.getRect(find.text('♀ Female'));
+      expect(onlineGenderRect.left, greaterThan(onlineHandleRect.right));
+      expect(
+        (onlineGenderRect.center.dy - onlineHandleRect.center.dy).abs(),
+        lessThan(8.0),
+      );
+      expect(find.textContaining('Active now'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.label == 'Active now',
+        ),
+        findsOneWidget,
+      );
+
+      await _pumpChatRevealScreen(
+        tester,
+        chatId: 'c_off',
+        viewport: const Size(600, 960),
+        conversationsOverride: const <ChatConversation>[onlinePeer, offlinePeer],
+      );
+      final offlineHandleRect = tester.getRect(find.text('@offline_peer'));
+      final offlineGenderRect = tester.getRect(find.text('♂ Male'));
+      expect(offlineGenderRect.left, greaterThan(offlineHandleRect.right));
+      expect(
+        (offlineGenderRect.center.dy - offlineHandleRect.center.dy).abs(),
+        lessThan(8.0),
+      );
+      expect(find.textContaining('Active now'), findsNothing);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.label == 'Active now',
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets(
+        'swipe right on bubble opens reply banner and sends quoted reply message',
+        (tester) async {
+      await _pumpChatRevealScreen(tester, viewport: const Size(412, 915));
+
+      final incomingBubble = find.text(
+        'Hey! Saw you also obsess over Dune and library marathons.',
+      );
+      expect(incomingBubble, findsOneWidget);
+
+      await tester.drag(incomingBubble, const Offset(90, 0));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Replying to @coffee_at_2am'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextFormField), 'Count me in!');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Send'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Replying to @coffee_at_2am'), findsNothing);
+      expect(find.text('You replied to @coffee_at_2am'), findsOneWidget);
+      expect(find.text('Count me in!'), findsOneWidget);
+    });
+
+    testWidgets(
+        'swipe left reveals message timeline timestamps and snaps back on release',
+        (tester) async {
+      await _pumpChatRevealScreen(tester, viewport: const Size(412, 915));
+
+      expect(find.text('23:41'), findsNothing);
+      expect(find.text('23:42'), findsNothing);
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('Yeah! The IMAX sound design was unforgettable.')),
+      );
+      await gesture.moveBy(const Offset(-25, 0));
+      await tester.pump();
+      await gesture.moveBy(const Offset(-70, 0));
+      await tester.pump();
+
+      expect(find.text('23:41'), findsOneWidget);
+      expect(find.text('23:42'), findsOneWidget);
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(find.text('23:41'), findsNothing);
+      expect(find.text('23:42'), findsNothing);
+    });
+
+    testWidgets('double tap on message bubble toggles Instagram heart reaction',
+        (tester) async {
+      await _pumpChatRevealScreen(tester, viewport: const Size(412, 915));
+
+      final bubble = find.text(
+        'Hey! Saw you also obsess over Dune and library marathons.',
+      );
+      await tester.tap(bubble);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(bubble);
+      await tester.pumpAndSettle();
+
+      expect(find.text('❤️'), findsOneWidget);
+    });
+
+    testWidgets('shows Instagram sending icon for outbound sending messages',
+        (tester) async {
+      const sendingConversation = ChatConversation(
+        id: 'c_send',
+        handle: '@sending_peer',
+        initials: 'SP',
+        genderLabel: 'Female',
+        genderSymbol: '♀',
+        isOnline: false,
+        hasPresenceField: true,
+        isVerified: true,
+        isEncrypted: false,
+        timeAgo: 'Just now',
+        unreadCount: 0,
+        isReadReceiptShown: false,
+        isMuted: false,
+        revealStatus: MutualRevealStatus.anonymous,
+        messages: <ChatMessage>[
+          ChatMessage(
+            id: 'm_sending',
+            senderLabel: 'You',
+            isOutbound: true,
+            text: 'On my way!',
+            timestampLabel: 'Now',
+            deliveryStatus: MessageDeliveryStatus.sending,
+          ),
+          ChatMessage(
+            id: 'm_sent',
+            senderLabel: 'You',
+            isOutbound: true,
+            text: 'Reached earlier',
+            timestampLabel: '23:40',
+            deliveryStatus: MessageDeliveryStatus.sent,
+          ),
+        ],
+      );
+
+      await _pumpChatRevealScreen(
+        tester,
+        chatId: 'c_send',
+        conversationsOverride: const <ChatConversation>[sendingConversation],
+      );
+
+      expect(
+        find.byKey(const ValueKey<String>('chat_bubble_sending_icon')),
+        findsOneWidget,
+      );
+      expect(find.text('Sending...'), findsOneWidget);
+    });
+
+    testWidgets(
+        'peer typing event auto-scrolls thread to pop typing bubble into view',
+        (tester) async {
+      final longConversation = ChatConversation(
+        id: 'c_typing',
+        handle: '@typing_peer',
+        initials: 'TP',
+        genderLabel: 'Female',
+        genderSymbol: '♀',
+        isOnline: true,
+        hasPresenceField: true,
+        isVerified: true,
+        isEncrypted: false,
+        timeAgo: 'Now',
+        unreadCount: 0,
+        isReadReceiptShown: false,
+        isMuted: false,
+        revealStatus: MutualRevealStatus.anonymous,
+        messages: List<ChatMessage>.generate(
+          14,
+          (i) => ChatMessage(
+            id: 'mt_$i',
+            senderLabel: i.isEven ? '@typing_peer' : 'You',
+            isOutbound: i.isOdd,
+            text: 'Thread line #$i for scroll verification',
+            timestampLabel: '23:${10 + i}',
+          ),
+        ),
+      );
+
+      final backend = TestBackendBundle();
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: <Override>[
+            ...backend.overrides,
+            messagesProvider.overrideWith(
+              () => _SeededMessagesNotifier(<ChatConversation>[longConversation]),
+            ),
+          ],
+          child: const MaterialApp(
+            home: ChatRevealScreen(chatId: 'c_typing'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Emit chat.typing so thread auto-scrolls down to pop the typing bubble into view.
+      backend.realtimeService.emit(
+        const RealtimeEvent(
+          type: 'chat.typing',
+          payload: <String, dynamic>{
+            'chat_id': 'c_typing',
+            'is_typing': true,
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final typingFinder =
+          find.byKey(const ValueKey<String>('chat_typing_indicator'));
+      expect(typingFinder, findsOneWidget);
+      final typingRect = tester.getRect(typingFinder);
+      expect(typingRect.bottom, lessThanOrEqualTo(640.0));
+    });
+
+    testWidgets(
+        'renders messages bottom-to-top with newest anchored closest to composer',
+        (tester) async {
+      const shortConversation = ChatConversation(
+        id: 'c_bottom_up',
+        handle: '@bottom_up',
+        initials: 'BU',
+        isVerified: true,
+        isEncrypted: false,
+        timeAgo: 'Now',
+        unreadCount: 0,
+        isReadReceiptShown: true,
+        isMuted: false,
+        revealStatus: MutualRevealStatus.anonymous,
+        messages: <ChatMessage>[
+          ChatMessage(
+            id: 'm_newest',
+            senderLabel: 'You',
+            isOutbound: true,
+            text: 'Newest message at bottom',
+            timestampLabel: '23:45',
+            deliveryStatus: MessageDeliveryStatus.sent,
+          ),
+          ChatMessage(
+            id: 'm_middle',
+            senderLabel: '@bottom_up',
+            isOutbound: false,
+            text: 'Middle message above newest',
+            timestampLabel: '23:42',
+          ),
+          ChatMessage(
+            id: 'm_oldest',
+            senderLabel: '@bottom_up',
+            isOutbound: false,
+            text: 'Oldest message highest up',
+            timestampLabel: '23:40',
+          ),
+        ],
+      );
+
+      await _pumpChatRevealScreen(
+        tester,
+        chatId: 'c_bottom_up',
+        conversationsOverride: const <ChatConversation>[shortConversation],
+      );
+
+      final scrollView = tester.widget<CustomScrollView>(
+        find.byType(CustomScrollView),
+      );
+      expect(scrollView.reverse, isTrue);
+
+      final newestRect = tester.getRect(find.text('Newest message at bottom'));
+      final middleRect = tester.getRect(find.text('Middle message above newest'));
+      final oldestRect = tester.getRect(find.text('Oldest message highest up'));
+      final composerRect = tester.getRect(find.byType(ChatComposerBar));
+
+      expect(oldestRect.top, lessThan(middleRect.top));
+      expect(middleRect.top, lessThan(newestRect.top));
+      expect(newestRect.bottom, lessThanOrEqualTo(composerRect.top));
+      // Even with 3 messages, content is anchored near the bottom composer.
+      expect(composerRect.top - newestRect.bottom, lessThan(100));
     });
   });
 }

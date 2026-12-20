@@ -450,6 +450,11 @@ void main() {
           final found = await _scrollUntilFound(tester, guessCta);
           expect(found, isTrue);
 
+          await Scrollable.ensureVisible(
+            tester.element(guessCta.first),
+            alignment: 0.5,
+          );
+          await pumpAndSettleBounded(tester);
           await tester.tap(guessCta.first);
           await pumpAndSettleBounded(tester);
           expect(_currentPath(router), AppRoutes.confessions);

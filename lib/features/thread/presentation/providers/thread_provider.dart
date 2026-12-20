@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/cache/local_cache_store.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/network/realtime_service.dart';
@@ -12,7 +13,13 @@ import '../../domain/models/thread_models.dart';
 
 /// Riverpod 3 state controller for thread details, votes, sorting, and replies.
 class ThreadDirectoryNotifier extends Notifier<ThreadDirectoryState> {
+  static const int _maxInMemoryThreads = 60;
+  static const int _maxDiskCachedThreads = 40;
+  static const String _diskBucket = 'threads';
+  static const Duration _threadFreshnessWindow = Duration(seconds: 45);
+
   StreamSubscription<RealtimeEvent>? _realtimeSub;
+  final Map<String, DateTime> _lastFetchedAt = <String, DateTime>{};
   final Set<String> _submittingThreadIds = <String>{};
   final Set<String> _votingThreadIds = <String>{};
   final Set<String> _pollingThreadIds = <String>{};
@@ -26,6 +33,16 @@ class ThreadDirectoryNotifier extends Notifier<ThreadDirectoryState> {
 
   @override
   ThreadDirectoryState build() {
+    ref.listen<SessionStatus>(
+      sessionProvider.select((s) => s.status),
+      (prev, next) {
+        if (next == SessionStatus.unauthenticated &&
+            prev != null &&
+            prev != SessionStatus.unauthenticated) {
+          ref.invalidateSelf();
+        }
+      },
+    );
     final handle = ref.watch(sessionProvider.select((s) => s.formattedHandle));
 
     _realtimeSub?.cancel();
@@ -36,7 +53,8 @@ class ThreadDirectoryNotifier extends Notifier<ThreadDirectoryState> {
         final existing = state.threadsById[postId];
         if (existing == null) return;
         final score = (event.payload['score'] as num?)?.toInt();
-        final commentCount = (event.payload['comment_count'] as num?)?.toInt();
+        final commentCount = (event.payload['comment_count'] as num?)?.toInt() ??
+            (event.payload['total_responses'] as num?)?.toInt();
         _putThread(
           existing.copyWith(
             score: score ?? existing.score,
@@ -61,6 +79,17 @@ class ThreadDirectoryNotifier extends Notifier<ThreadDirectoryState> {
     bool force = false,
   }) async {
     final activeSort = sort ?? state.sortOrder;
+    final fetchKey = '${threadId}_${activeSort.apiValue}';
+    final existingThread = state.threadsById[threadId];
+    final lastFetched = _lastFetchedAt[fetchKey];
+    if (!force &&
+        existingThread != null &&
+        lastFetched != null &&
+        (existingThread.comments.isNotEmpty ||
+            existingThread.totalResponses == 0) &&
+        DateTime.now().difference(lastFetched) < _threadFreshnessWindow) {
+      return;
+    }
     if (!force && state.loadingThreadIds.contains(threadId)) return;
     final loadSeq = (_threadLoadSeq[threadId] ?? 0) + 1;
     _threadLoadSeq[threadId] = loadSeq;
@@ -73,76 +102,54 @@ class ThreadDirectoryNotifier extends Notifier<ThreadDirectoryState> {
       errorsByThreadId: nextErrors,
     );
 
+    if (existingThread == null || existingThread.comments.isEmpty) {
+      final cachedEntry = ref.read(localCacheStoreProvider).readLruEntry<Map<String, dynamic>>(
+        _diskBucket,
+        fetchKey,
+        parser: (data) => Map<String, dynamic>.from(data as Map),
+      );
+      if (cachedEntry != null) {
+        final hydrated = _mergeThreadWithFallbacks(
+          ThreadDetail.fromJson(cachedEntry.value),
+          threadId,
+        );
+        _putThread(hydrated);
+      }
+    }
+
     try {
       final json = await ref.read(apiClientProvider).getJson(
         '/threads/$threadId',
         queryParameters: <String, dynamic>{'sort': activeSort.apiValue},
       );
       if (!ref.mounted || _threadLoadSeq[threadId] != loadSeq) return;
-      var detail = ThreadDetail.fromJson(json);
-      final existing = state.threadsById[threadId];
-      final feedPost = ref
-          .read(feedProvider)
-          .posts
-          .where((p) => p.id == threadId)
-          .firstOrNull;
-      final fallbackPoll = detail.poll ?? existing?.poll ?? feedPost?.poll;
-      final fallbackAudioUrl =
-          (detail.audioUrl != null && detail.audioUrl!.isNotEmpty)
-              ? detail.audioUrl
-              : ((existing?.audioUrl != null && existing!.audioUrl!.isNotEmpty)
-                  ? existing.audioUrl
-                  : feedPost?.audioUrl);
-      final fallbackAudioMediaId = detail.audioMediaId ??
-          existing?.audioMediaId ??
-          feedPost?.audioMediaId;
-      final fallbackVoiceMask =
-          detail.voiceMask ?? existing?.voiceMask ?? feedPost?.voiceMask;
-      final fallbackDuration = detail.audioDurationLabel ??
-          existing?.audioDurationLabel ??
-          feedPost?.audioDurationLabel;
-      final fallbackBars = detail.waveformBars.isNotEmpty
-          ? detail.waveformBars
-          : (existing?.waveformBars.isNotEmpty == true
-              ? existing!.waveformBars
-              : (feedPost?.waveformBars ?? const <double>[]));
-      final fallbackKind = detail.kind != FeedPostKind.standard
-          ? detail.kind
-          : (existing != null && existing.kind != FeedPostKind.standard
-              ? existing.kind
-              : (feedPost?.kind ?? FeedPostKind.standard));
-      final fallbackClues = detail.clues.isNotEmpty
-          ? detail.clues
-          : (existing?.clues.isNotEmpty == true
-              ? existing!.clues
-              : (feedPost?.clues ?? const <String>[]));
-      final fallbackGuesses = detail.guessesRemaining > 0
-          ? detail.guessesRemaining
-          : (existing?.guessesRemaining ?? feedPost?.guessesRemaining ?? 0);
-      final fallbackConfId = detail.targetConfessionId ??
-          existing?.targetConfessionId ??
-          feedPost?.targetConfessionId;
-
-      detail = detail.copyWith(
-        kind: fallbackKind,
-        poll: fallbackPoll,
-        audioUrl: fallbackAudioUrl,
-        audioMediaId: fallbackAudioMediaId,
-        voiceMask: fallbackVoiceMask,
-        audioDurationLabel: fallbackDuration,
-        waveformBars: fallbackBars,
-        clues: fallbackClues,
-        guessesRemaining: fallbackGuesses,
-        targetConfessionId: fallbackConfId,
+      _lastFetchedAt[fetchKey] = DateTime.now();
+      unawaited(
+        ref.read(localCacheStoreProvider).writeLruEntry(
+          _diskBucket,
+          fetchKey,
+          json,
+          maxEntries: _maxDiskCachedThreads,
+        ),
+      );
+      final detail = _mergeThreadWithFallbacks(
+        ThreadDetail.fromJson(json),
+        threadId,
       );
 
       final updatedMap = Map<String, ThreadDetail>.from(state.threadsById);
+      updatedMap.remove(threadId);
       updatedMap[threadId] = detail;
+      _trimMemoryThreads(updatedMap);
       state = state.copyWith(
         threadsById: updatedMap,
         loadingThreadIds:
             state.loadingThreadIds.where((id) => id != threadId).toSet(),
       );
+      ref.read(feedProvider.notifier).syncFromThread(
+            threadId,
+            totalResponses: detail.totalResponses,
+          );
     } on ApiException catch (error) {
       final errors = Map<String, String>.from(state.errorsByThreadId);
       errors[threadId] = error.message;
@@ -180,7 +187,6 @@ class ThreadDirectoryNotifier extends Notifier<ThreadDirectoryState> {
         score: post.score,
         userVote: _toThreadVote(post.userVote),
         isBookmarked: post.isBookmarked,
-        totalResponses: post.commentCount,
         poll: post.poll ?? existing.poll,
         audioMediaId: post.audioMediaId ?? existing.audioMediaId,
         audioUrl: post.audioUrl ?? existing.audioUrl,
@@ -566,6 +572,9 @@ class ThreadDirectoryNotifier extends Notifier<ThreadDirectoryState> {
   /// Guards against concurrent duplicate submissions on the same thread.
   /// Returns `null` on success, or an error string (e.g. `DOXX_BLOCKED`) on failure.
   Future<String?> submitReply(String threadId, String rawBody) async {
+    if (ref.read(sessionProvider).isGenderMissing) {
+      return 'Commenting is disabled because your account gender is not specified.';
+    }
     final trimmed = rawBody.trim();
     if (trimmed.isEmpty) {
       return 'Enter a reply before sending.';
@@ -674,17 +683,12 @@ class ThreadDirectoryNotifier extends Notifier<ThreadDirectoryState> {
   }
 
   ThreadDetail _threadFromFeedPost(FeedPost post) {
-    final meta = <String>[
-      if (post.genderLabel != null && post.genderLabel!.isNotEmpty)
-        post.genderLabel!,
-      post.timeAgo,
-    ].join(' · ');
-
     return ThreadDetail(
       id: post.id,
       kind: post.kind,
       authorHandle: post.authorHandle,
-      authorMeta: meta,
+      authorMeta: post.timeAgo,
+      genderLabel: post.genderLabel,
       authorBadge: post.authorBadge,
       authorAvatarEmoji: post.authorAvatarEmoji,
       authorAvatarUrl: post.authorAvatarUrl,
@@ -717,9 +721,80 @@ class ThreadDirectoryNotifier extends Notifier<ThreadDirectoryState> {
     };
   }
 
+  ThreadDetail _mergeThreadWithFallbacks(ThreadDetail detail, String threadId) {
+    final existing = state.threadsById[threadId];
+    final feedPost = ref
+        .read(feedProvider)
+        .posts
+        .where((p) => p.id == threadId)
+        .firstOrNull;
+    final fallbackPoll = detail.poll ?? existing?.poll ?? feedPost?.poll;
+    final fallbackAudioUrl =
+        (detail.audioUrl != null && detail.audioUrl!.isNotEmpty)
+            ? detail.audioUrl
+            : ((existing?.audioUrl != null && existing!.audioUrl!.isNotEmpty)
+                ? existing.audioUrl
+                : feedPost?.audioUrl);
+    final fallbackAudioMediaId = detail.audioMediaId ??
+        existing?.audioMediaId ??
+        feedPost?.audioMediaId;
+    final fallbackVoiceMask =
+        detail.voiceMask ?? existing?.voiceMask ?? feedPost?.voiceMask;
+    final fallbackDuration = detail.audioDurationLabel ??
+        existing?.audioDurationLabel ??
+        feedPost?.audioDurationLabel;
+    final fallbackBars = detail.waveformBars.isNotEmpty
+        ? detail.waveformBars
+        : (existing?.waveformBars.isNotEmpty == true
+            ? existing!.waveformBars
+            : (feedPost?.waveformBars ?? const <double>[]));
+    final fallbackKind = detail.kind != FeedPostKind.standard
+        ? detail.kind
+        : (existing != null && existing.kind != FeedPostKind.standard
+            ? existing.kind
+            : (feedPost?.kind ?? FeedPostKind.standard));
+    final fallbackClues = detail.clues.isNotEmpty
+        ? detail.clues
+        : (existing?.clues.isNotEmpty == true
+            ? existing!.clues
+            : (feedPost?.clues ?? const <String>[]));
+    final fallbackGuesses = detail.guessesRemaining > 0
+        ? detail.guessesRemaining
+        : (existing?.guessesRemaining ?? feedPost?.guessesRemaining ?? 0);
+    final fallbackConfId = detail.targetConfessionId ??
+        existing?.targetConfessionId ??
+        feedPost?.targetConfessionId;
+
+    return detail.copyWith(
+      kind: fallbackKind,
+      poll: fallbackPoll,
+      audioUrl: fallbackAudioUrl,
+      audioMediaId: fallbackAudioMediaId,
+      voiceMask: fallbackVoiceMask,
+      audioDurationLabel: fallbackDuration,
+      waveformBars: fallbackBars,
+      clues: fallbackClues,
+      guessesRemaining: fallbackGuesses,
+      targetConfessionId: fallbackConfId,
+    );
+  }
+
+  void _trimMemoryThreads(Map<String, ThreadDetail> map) {
+    while (map.length > _maxInMemoryThreads) {
+      final oldestKey = map.keys.firstWhere(
+        (k) => !state.loadingThreadIds.contains(k),
+        orElse: () => '',
+      );
+      if (oldestKey.isEmpty) break;
+      map.remove(oldestKey);
+    }
+  }
+
   void _putThread(ThreadDetail updated) {
     final nextMap = Map<String, ThreadDetail>.from(state.threadsById);
+    nextMap.remove(updated.id);
     nextMap[updated.id] = updated;
+    _trimMemoryThreads(nextMap);
     state = state.copyWith(threadsById: nextMap);
   }
 

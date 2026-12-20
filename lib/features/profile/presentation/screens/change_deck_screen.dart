@@ -7,10 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/router/app_routes.dart';
+import '../../../../core/session/session_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/widgets/gender_required_notice.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../domain/models/profile_models.dart';
 import '../providers/profile_provider.dart';
@@ -211,6 +213,42 @@ class _ChangeDeckScreenState extends ConsumerState<ChangeDeckScreen> {
     });
 
     final profile = ref.watch(profileProvider);
+    final isGenderMissing = ref.watch(
+      sessionProvider.select((s) => s.isGenderMissing),
+    );
+    if (isGenderMissing) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final canvasBg =
+          isDark ? const Color(0xFF07080D) : const Color(0xFFF4F5F9);
+      return Scaffold(
+        resizeToAvoidBottomInset: true,
+        backgroundColor: canvasBg,
+        body: Column(
+          children: <Widget>[
+            const ProfileHeader(
+              title: 'Match Deck',
+              backLabel: 'Profile',
+              fallbackRoute: AppRoutes.profile,
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 448),
+                    child: GenderRequiredGateView(
+                      featureTitle: 'Match Deck',
+                      actionLabel: 'Back to Profile',
+                      onAction: () => Navigator.of(context).maybePop(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final presetsBundle = ref.watch(deckPresetsProvider);
     final serverPromptOptions = presetsBundle.promptOptions;
     final firstDropdownOptions = <String>[

@@ -336,5 +336,32 @@ void main() {
         1,
       );
     });
+
+    test('loadThread syncs totalResponses to feedProvider and syncFromFeedPost preserves existing totalResponses',
+        () async {
+      final backend = TestBackendBundle();
+      final container = ProviderContainer(overrides: backend.overrides);
+      addTearDown(container.dispose);
+
+      await container.read(feedProvider.notifier).loadFeed();
+      // Demo feed post '4' has comment_count 4 while thread '4' has total_responses 1.
+      final beforeFeedPost =
+          container.read(feedProvider).posts.firstWhere((p) => p.id == '4');
+      expect(beforeFeedPost.commentCount, 4);
+
+      await container.read(threadDirectoryProvider.notifier).loadThread('4');
+      final afterLoadFeedPost =
+          container.read(feedProvider).posts.firstWhere((p) => p.id == '4');
+      expect(afterLoadFeedPost.commentCount, 1);
+
+      // Simulate stale feed post metric sync from a vote/bookmark/poll action.
+      container.read(threadDirectoryProvider.notifier).syncFromFeedPost(
+            beforeFeedPost.copyWith(commentCount: 99, score: 500),
+          );
+      final threadAfterSync =
+          container.read(threadDirectoryProvider).threadForId('4')!;
+      expect(threadAfterSync.score, 500);
+      expect(threadAfterSync.totalResponses, 1);
+    });
   });
 }

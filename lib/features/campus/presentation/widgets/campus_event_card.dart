@@ -8,6 +8,7 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_button.dart';
+import '../../../../core/widgets/trashly_cached_image.dart';
 import '../../../../core/widgets/trashly_media_viewer.dart';
 import '../../domain/models/campus_models.dart';
 
@@ -237,8 +238,8 @@ class _CoverEventHeader extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: <Widget>[
-                  Image.network(
-                    event.coverImageUrl!,
+                  TrashlyCachedImage(
+                    url: event.coverImageUrl!,
                     fit: BoxFit.cover,
                     cacheWidth: 800,
                     errorBuilder: (context, error, stackTrace) {
@@ -445,8 +446,8 @@ class _SpeakerEventHeader extends StatelessWidget {
                 borderRadius: AppRadius.mdAll,
                 child: SizedBox.square(
                   dimension: 56,
-                  child: Image.network(
-                    event.headshotUrl!,
+                  child: TrashlyCachedImage(
+                    url: event.headshotUrl!,
                     fit: BoxFit.cover,
                     cacheWidth: 168,
                     errorBuilder: (context, error, stackTrace) {

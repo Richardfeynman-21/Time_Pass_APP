@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_colors.dart';
 import 'app_radius.dart';
-import 'app_spacing.dart';
 import 'app_typography.dart';
 
 /// Centralized Light and Dark [ThemeData] definitions for Trashly.
@@ -144,12 +143,10 @@ abstract final class TrashlyTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: colors.surfaceRecessed,
-        constraints: const BoxConstraints(
-          minHeight: AppSpacing.minTouchTarget,
-        ),
+        isDense: true,
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.sm,
+          horizontal: 14,
+          vertical: 10,
         ),
         hintStyle: textTheme.bodyMedium?.copyWith(
           color: colors.inkPlaceholder,

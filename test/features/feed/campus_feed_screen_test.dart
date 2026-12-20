@@ -7,12 +7,16 @@ import 'package:trashly/core/session/session_provider.dart';
 import 'package:trashly/core/theme/app_colors.dart';
 import 'package:trashly/core/theme/app_spacing.dart';
 import 'package:trashly/core/theme/app_theme.dart';
+import 'package:trashly/core/widgets/trashly_avatar.dart';
 import 'package:trashly/core/widgets/trashly_button.dart';
+import 'package:trashly/core/widgets/trashly_cached_image.dart';
 import 'package:trashly/core/widgets/trashly_chrome_visibility.dart';
 import 'package:trashly/core/widgets/trashly_icon_button.dart';
+import 'package:trashly/core/widgets/trashly_post_media_preview.dart';
 import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
 import 'package:trashly/features/feed/presentation/screens/campus_feed_screen.dart';
 import 'package:trashly/features/feed/presentation/widgets/feed_filter_strip.dart';
+import 'package:trashly/features/feed/presentation/widgets/feed_guess_who_card.dart';
 import 'package:trashly/features/profile/domain/models/profile_models.dart';
 
 import '../../helpers/fake_api_client.dart';
@@ -448,8 +452,8 @@ void main() {
 
       expect(tester.getSize(headerFinder).height, lessThanOrEqualTo(0.5));
 
-      // Progressive liquid gradient blur uses stacked BackdropFilter tiers above scroll content.
-      expect(find.byType(BackdropFilter), findsAtLeastNWidgets(4));
+      // Top liquid gradient uses a single lightweight BackdropFilter above scroll content.
+      expect(find.byType(BackdropFilter), findsAtLeastNWidgets(1));
 
       // Scrolling back up reveals both again.
       await tester.drag(find.byType(CustomScrollView), const Offset(0, 120));
@@ -475,8 +479,8 @@ void main() {
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -140));
       await tester.pumpAndSettle(const Duration(milliseconds: 350));
 
-      // Top-bar BackdropFilter tiers (ignoring the bottom floating nav bar's BackdropFilter)
-      // must expand cleanly to the 10 micro-increment tiers strictly inside 44dp notch height.
+      // Top-bar BackdropFilter (ignoring the bottom floating nav bar's BackdropFilter)
+      // uses a single blur pass constrained strictly inside the 44dp notch height.
       final topBlurHeights = find
           .byType(BackdropFilter)
           .evaluate()
@@ -484,8 +488,8 @@ void main() {
           .where((rect) => rect.top < 100)
           .map((rect) => rect.height)
           .toList();
-      expect(topBlurHeights.length, 10);
-      expect(topBlurHeights.reduce((a, b) => a > b ? a : b), closeTo(44.0, 0.5));
+      expect(topBlurHeights.length, 1);
+      expect(topBlurHeights.single, closeTo(44.0, 0.5));
     });
 
     testWidgets(
@@ -534,6 +538,63 @@ void main() {
 
       // Shown in inline composer row + on the user's own post card (2 occurrences).
       expect(find.text('🦉'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'post media previews disable fadeIn saveLayer and handle prewarming safely',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TrashlyTheme.light,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                TrashlyPostMediaPreview.prewarmPostMedia(
+                  context,
+                  const <String>['https://example.com/prewarm.png'],
+                );
+                return const TrashlyPostMediaPreview(
+                  imageUrls: <String>['https://example.com/post.png'],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      final cachedImage = tester.widget<TrashlyCachedImage>(
+        find.byType(TrashlyCachedImage),
+      );
+      expect(cachedImage.fadeIn, isFalse);
+      expect(
+        find.descendant(
+          of: find.byType(TrashlyPostMediaPreview),
+          matching: find.byType(AnimatedOpacity),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets(
+        'completely anonymous feed posts display bundled anonymous avatar assets',
+        (tester) async {
+      await _pumpFeed(tester, embeddedInShell: true);
+
+      // Post id '2' in DemoBackendAdapter is @anonymous (FeedGuessWhoCard).
+      final guessWhoCard = find.byType(FeedGuessWhoCard);
+      expect(guessWhoCard, findsOneWidget);
+
+      final avatarFinder = find.descendant(
+        of: guessWhoCard,
+        matching: find.byType(TrashlyAvatar),
+      );
+      final avatar = tester.widget<TrashlyAvatar>(avatarFinder);
+      expect(avatar.assetPath, isIn(TrashlyAnonAvatars.assets));
+      expect(
+        find.descendant(of: avatarFinder, matching: find.byType(Image)),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
   });

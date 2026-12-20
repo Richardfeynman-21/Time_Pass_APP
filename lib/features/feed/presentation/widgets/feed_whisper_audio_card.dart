@@ -4,6 +4,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/trashly_avatar.dart';
 import '../../../../core/widgets/trashly_badge.dart';
+import '../../../../core/widgets/trashly_gender_tag.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../domain/models/feed_models.dart';
 import 'feed_vote_bar.dart';
@@ -66,6 +67,11 @@ class FeedWhisperAudioCard extends StatelessWidget {
                 child: TrashlyAvatar(
                   size: 40,
                   imageUrl: post.authorAvatarUrl,
+                  assetPath: TrashlyAnonAvatars.assetForPost(
+                    itemId: 'post:${post.id}',
+                    authorHandle: post.authorHandle,
+                    isAnon: post.isAnon,
+                  ),
                   emoji: authorAvatarEmojiOverride ?? post.authorAvatarEmoji,
                   initials: _initialsFromHandle(post.authorHandle),
                   backgroundColor: colors.surfacePill,
@@ -100,6 +106,12 @@ class FeedWhisperAudioCard extends StatelessWidget {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
+                              if (TrashlyGenderTag.isDisplayable(
+                                  post.genderLabel))
+                                TrashlyGenderTag(
+                                  label: post.genderLabel,
+                                  compact: true,
+                                ),
                               Text(
                                 '· ${post.timeAgo}',
                                 maxLines: 1,

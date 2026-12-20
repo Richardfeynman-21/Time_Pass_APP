@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/widgets/trashly_gender_tag.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../domain/models/connect_models.dart';
 
@@ -76,11 +77,14 @@ class ConnectProfileCard extends StatelessWidget {
               _LiquidAvatarBadge(
                 emoji: profile.emoji,
                 isDark: isDark,
+                isOnline: profile.isOnline,
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: <Widget>[
                     Text(
                       profile.handle,
@@ -94,17 +98,9 @@ class ConnectProfileCard extends StatelessWidget {
                         color: handleColor,
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    Wrap(
-                      spacing: AppSpacing.xs,
-                      runSpacing: AppSpacing.xxs,
-                      children: <Widget>[
-                        _GenderPill(
-                          symbol: profile.genderSymbol,
-                          label: profile.genderLabel,
-                          isDark: isDark,
-                        ),
-                      ],
+                    TrashlyGenderTag(
+                      label: profile.genderLabel,
+                      symbol: profile.genderSymbol,
                     ),
                   ],
                 ),
@@ -210,10 +206,12 @@ class _LiquidAvatarBadge extends StatelessWidget {
   const _LiquidAvatarBadge({
     required this.emoji,
     required this.isDark,
+    required this.isOnline,
   });
 
   final String emoji;
   final bool isDark;
+  final bool isOnline;
 
   @override
   Widget build(BuildContext context) {
@@ -257,90 +255,24 @@ class _LiquidAvatarBadge extends StatelessWidget {
               style: const TextStyle(fontSize: 22, height: 1.0),
             ),
           ),
-          Positioned(
-            right: 0,
-            bottom: 0,
-            child: Container(
-              width: 13,
-              height: 13,
-              decoration: BoxDecoration(
-                color:
-                    isDark ? const Color(0xFF22C55E) : const Color(0xFF16A34A),
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: isDark ? const Color(0xFF12141E) : Colors.white,
-                  width: 2,
+          if (isOnline)
+            Positioned(
+              right: 0,
+              bottom: 0,
+              child: Container(
+                width: 13,
+                height: 13,
+                decoration: BoxDecoration(
+                  color:
+                      isDark ? const Color(0xFF22C55E) : const Color(0xFF16A34A),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: isDark ? const Color(0xFF12141E) : Colors.white,
+                    width: 2,
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _GenderPill extends StatelessWidget {
-  const _GenderPill({
-    required this.symbol,
-    required this.label,
-    required this.isDark,
-  });
-
-  final String symbol;
-  final String label;
-  final bool isDark;
-
-  @override
-  Widget build(BuildContext context) {
-    final lower = label.toLowerCase();
-    final isIndigo = lower.contains('non') || lower.contains('male') && !lower.contains('female');
-
-    final Color bg;
-    final Color border;
-    final Color fg;
-
-    if (isIndigo) {
-      bg = isDark
-          ? const Color(0xFF4F5FD9).withValues(alpha: 0.25)
-          : const Color(0xFFEEF2FF);
-      border = isDark
-          ? const Color(0xFF818CF8).withValues(alpha: 0.35)
-          : const Color(0xFFC7D2FE);
-      fg = isDark ? const Color(0xFFE0E7FF) : const Color(0xFF3730A3);
-    } else {
-      bg = isDark
-          ? const Color(0xFFEC4899).withValues(alpha: 0.18)
-          : const Color(0xFFFCE7F3);
-      border = isDark
-          ? const Color(0xFFF472B6).withValues(alpha: 0.35)
-          : const Color(0xFFF9A8D4);
-      fg = isDark ? const Color(0xFFFCE7F3) : const Color(0xFF9D174D);
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: AppRadius.fullAll,
-        border: Border.all(color: border, width: 1),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Text(
-            symbol,
-            style: TextStyle(fontSize: 11, color: fg, height: 1.2),
-          ),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: AppTypography.plusJakarta(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: fg,
-            ),
-          ),
         ],
       ),
     );

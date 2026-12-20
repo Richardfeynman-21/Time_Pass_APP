@@ -8,8 +8,11 @@ import 'package:trashly/core/router/app_routes.dart';
 import 'package:trashly/core/theme/app_colors.dart';
 import 'package:trashly/core/theme/app_theme.dart';
 import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
+import 'package:trashly/features/connect/domain/models/connect_models.dart';
 import 'package:trashly/features/connect/presentation/screens/campus_connect_screen.dart';
 import 'package:trashly/features/connect/presentation/screens/connect_requests_screen.dart';
+import 'package:trashly/features/connect/presentation/screens/mutual_match_screen.dart';
+import 'package:trashly/features/connect/presentation/widgets/connect_deck_loading_view.dart';
 
 import '../../helpers/fake_api_client.dart';
 
@@ -333,7 +336,36 @@ void main() {
         find.byKey(const ValueKey<String>('connect_request_accept_req_1')),
       );
       await tester.pumpAndSettle();
-      expect(find.text("It's a Mutual Spark!"), findsOneWidget);
+      expect(find.text("It's a match"), findsOneWidget);
+      expect(find.text('Start chatting anonymously'), findsOneWidget);
+      expect(find.text('Keep swiping'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'ConnectRequestsScreen shows Mutual Reveal Requests filter and allows accepting',
+        (tester) async {
+      await _pumpConnectScreen(tester, viewport: const Size(412, 915));
+
+      await tester.tap(find.byKey(const ValueKey<String>('connect_requests_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('requests_filter_mutual_reveal')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Mutual Reveal Requests'), findsOneWidget);
+      expect(find.text('@midnight_synth'), findsNothing);
+      expect(find.text('@night_owl_404'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('mutual_reveal_accept_3')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Identity Revealed'), findsOneWidget);
+      expect(find.textContaining("Rohan K. (ME '25)"), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -470,5 +502,73 @@ void main() {
         }
       }
     });
+
+    testWidgets(
+      'ConnectDeckLoadingView and MutualMatchScreen render cleanly at 360x640 in light and dark themes',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        for (final theme in <ThemeData>[TrashlyTheme.light, TrashlyTheme.dark]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: theme,
+              home: const Scaffold(
+                body: SingleChildScrollView(
+                  padding: EdgeInsets.all(16),
+                  child: ConnectDeckLoadingView(),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(
+            find.bySemanticsLabel('Loading campus connect deck'),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+
+          await tester.pumpWidget(
+            ProviderScope(
+              child: MaterialApp(
+                theme: theme,
+                home: MutualMatchScreen(
+                  profile: const ConnectProfile(
+                    id: 'match_demo',
+                    emoji: '☕',
+                    handle: '@coffee_at_2am',
+                    genderSymbol: '♀',
+                    genderLabel: 'Female',
+                    verificationLabel: 'Verified',
+                    prompts: <ConnectPrompt>[
+                      ConnectPrompt(
+                        label: 'CAMPUS SPOT',
+                        answer: 'Library terrace after 8 PM',
+                        icon: Icons.local_cafe_outlined,
+                      ),
+                    ],
+                    vibeTags: <String>['Night Owl'],
+                    audienceTags: <ConnectAudienceFilter>{
+                      ConnectAudienceFilter.verifiedStudents,
+                    },
+                  ),
+                  onMessagePressed: () {},
+                  onKeepSwiping: () {},
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text("It's a match"), findsOneWidget);
+          expect(find.text('Start chatting anonymously'), findsOneWidget);
+          expect(find.text('Keep swiping'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
   });
 }

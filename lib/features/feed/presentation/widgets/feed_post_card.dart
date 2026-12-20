@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/trashly_avatar.dart';
+import '../../../../core/widgets/trashly_gender_tag.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../../../core/widgets/trashly_media_viewer.dart';
 import '../../../../core/widgets/trashly_post_media_preview.dart';
@@ -65,6 +66,11 @@ class FeedPostCard extends StatelessWidget {
                 child: TrashlyAvatar(
                   size: 40,
                   imageUrl: post.authorAvatarUrl,
+                  assetPath: TrashlyAnonAvatars.assetForPost(
+                    itemId: 'post:${post.id}',
+                    authorHandle: post.authorHandle,
+                    isAnon: post.isAnon,
+                  ),
                   emoji: authorAvatarEmojiOverride ?? post.authorAvatarEmoji,
                   initials: initials,
                   backgroundColor: colors.surfacePill,
@@ -100,6 +106,12 @@ class FeedPostCard extends StatelessWidget {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
+                              if (TrashlyGenderTag.isDisplayable(
+                                  post.genderLabel))
+                                TrashlyGenderTag(
+                                  label: post.genderLabel,
+                                  compact: true,
+                                ),
                               if (post.authorBadge != null &&
                                   post.authorBadge!.trim().isNotEmpty)
                                 Text(

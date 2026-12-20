@@ -123,7 +123,11 @@ void main() {
           expect(find.text('Messages'), findsOneWidget);
           expect(find.text('Sparks Match Deck'), findsOneWidget);
           expect(find.text('24 people active on campus now'), findsOneWidget);
-          expect(find.text('NEW SPARKS'), findsOneWidget);
+          expect(find.text('NEW SPARKS'), findsNothing);
+          expect(
+            find.byKey(const ValueKey<String>('messages_requests_button')),
+            findsOneWidget,
+          );
           expect(find.text('CHATS'), findsOneWidget);
           expect(
             find.descendant(
@@ -214,12 +218,11 @@ void main() {
         greaterThanOrEqualTo(AppSpacing.minTouchTarget),
       );
 
-      final sparkAvatarTarget = find.ancestor(
-        of: find.text('CA'),
-        matching: find.byType(InkWell),
-      );
+      final requestsButton =
+          find.byKey(const ValueKey<String>('messages_requests_button'));
+      expect(requestsButton, findsOneWidget);
       expect(
-        tester.getSize(sparkAvatarTarget.first).height,
+        tester.getSize(requestsButton).height,
         greaterThanOrEqualTo(AppSpacing.minTouchTarget),
       );
 
@@ -362,6 +365,51 @@ void main() {
         ),
         findsNothing,
       );
+    });
+
+    testWidgets(
+        'tapping Requests button navigates to ConnectRequestsScreen showing Connect & Mutual Reveal requests',
+        (tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final backend = TestBackendBundle();
+      final router = GoRouter(
+        initialLocation: AppRoutes.messages,
+        routes: <RouteBase>[
+          GoRoute(
+            path: AppRoutes.messages,
+            builder: (_, _) => const MessagesScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.connectRequests,
+            builder: (_, _) => const Scaffold(body: Text('Requests Route')),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: backend.overrides,
+          child: MaterialApp.router(
+            theme: TrashlyTheme.light,
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('messages_requests_button')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Requests Route'), findsOneWidget);
     });
 
     testWidgets('tapping Sparks Match Deck navigates via GoRouter to /connect',
@@ -508,6 +556,169 @@ void main() {
         findsNothing,
       );
       expect(find.byIcon(Icons.edit_square), findsNothing);
+    });
+
+    testWidgets(
+        'displays gender beside user name and shows Active now dot only for online peers',
+        (tester) async {
+      await _pumpMessagesScreen(tester, viewport: const Size(412, 915));
+
+      // ConversationTile shows gender beside user name (same vertical center).
+      final handleFinder = find.descendant(
+        of: find.byType(ConversationTile),
+        matching: find.text('@coffee_at_2am'),
+      );
+      final genderFinder = find.descendant(
+        of: find.byType(ConversationTile),
+        matching: find.text('♀ Female'),
+      );
+      expect(handleFinder, findsOneWidget);
+      expect(genderFinder, findsAtLeastNWidgets(1));
+      final handleRect = tester.getRect(handleFinder);
+      final genderRect = tester.getRect(genderFinder.first);
+      expect(genderRect.left, greaterThan(handleRect.right));
+      expect((genderRect.center.dy - handleRect.center.dy).abs(), lessThan(8.0));
+
+      await tester.scrollUntilVisible(
+        find.text('@night_owl_404'),
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.textContaining('♂ Male'), findsAtLeastNWidgets(1));
+
+      // Only the online conversation (@coffee_at_2am) has an Active now dot.
+      final activeDots = find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.label == 'Active now',
+      );
+      expect(activeDots, findsOneWidget);
+    });
+
+    testWidgets(
+        'Gmail-style partial swipe snaps back without marking read and hides Mute/Delete',
+        (tester) async {
+      await _pumpMessagesScreen(tester, viewport: const Size(412, 915));
+
+      final tileFinder = find.byWidgetPredicate(
+        (w) =>
+            w is ConversationTile &&
+            w.conversation.handle == '@coffee_at_2am',
+      );
+      expect(tileFinder, findsOneWidget);
+      expect(
+        find.descendant(
+          of: tileFinder,
+          matching: find.byWidgetPredicate(
+            (w) => w is Semantics && w.properties.label == 'Unread',
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      // Drag partway below commit threshold in smooth steps while holding finger down.
+      final gesture =
+          await tester.startGesture(tester.getCenter(tileFinder));
+      for (var i = 0; i < 5; i++) {
+        await gesture.moveBy(const Offset(-18, 0));
+        await tester.pump();
+      }
+
+      expect(find.byIcon(Icons.mark_chat_read_outlined), findsOneWidget);
+      expect(find.text('Mute'), findsNothing);
+      expect(find.text('Unmute'), findsNothing);
+      expect(find.text('Delete'), findsNothing);
+
+      // Release below threshold -> snaps back closed without clearing unread.
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Marked as read'), findsNothing);
+      expect(
+        find.descendant(
+          of: tileFinder,
+          matching: find.byWidgetPredicate(
+            (w) => w is Semantics && w.properties.label == 'Unread',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.mark_chat_read_outlined), findsNothing);
+    });
+
+    testWidgets(
+        'Gmail-style full-fill swipe translates past 96dp, marks unread as read, and snaps back cleanly',
+        (tester) async {
+      await _pumpMessagesScreen(tester, viewport: const Size(412, 915));
+
+      final unreadTile = find.byWidgetPredicate(
+        (w) =>
+            w is ConversationTile &&
+            w.conversation.handle == '@coffee_at_2am',
+      );
+      final initialHandleLeft = tester
+          .getRect(
+            find.descendant(
+              of: unreadTile,
+              matching: find.text('@coffee_at_2am'),
+            ),
+          )
+          .left;
+
+      final gesture =
+          await tester.startGesture(tester.getCenter(unreadTile));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(-24, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
+
+      // Foreground row moves freely far past the old 96dp stop.
+      final draggedHandleLeft = tester
+          .getRect(
+            find.descendant(
+              of: unreadTile,
+              matching: find.text('@coffee_at_2am'),
+            ),
+          )
+          .left;
+      expect(initialHandleLeft - draggedHandleLeft, greaterThan(150.0));
+
+      // Background fills full tile width and reveals Mark as read.
+      expect(find.text('Mark as read'), findsOneWidget);
+      expect(find.text('Mute'), findsNothing);
+      expect(find.text('Delete'), findsNothing);
+
+      // Release past threshold -> commits mark as read and springs back closed.
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Marked as read'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: unreadTile,
+          matching: find.byWidgetPredicate(
+            (w) => w is Semantics && w.properties.label == 'Unread',
+          ),
+        ),
+        findsNothing,
+      );
+      expect(find.text('Mark as read'), findsNothing);
+
+      // Swiping an already-read row fills with neutral Read state and springs back.
+      final readGesture =
+          await tester.startGesture(tester.getCenter(unreadTile));
+      for (var i = 0; i < 9; i++) {
+        await readGesture.moveBy(const Offset(-24, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
+
+      expect(find.text('Read'), findsOneWidget);
+      expect(find.text('Mute'), findsNothing);
+      expect(find.text('Delete'), findsNothing);
+
+      await readGesture.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Read'), findsNothing);
     });
   });
 }

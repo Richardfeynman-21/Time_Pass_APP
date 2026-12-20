@@ -110,8 +110,9 @@ class RealtimeService with WidgetsBindingObserver {
       final type =
           (decoded['type'] as String?) ?? (decoded['event'] as String?) ?? '';
       if (type.isEmpty || type == 'pong') return;
-      final payload =
-          decoded['payload'] as Map<String, dynamic>? ?? decoded;
+      final payload = (decoded['payload'] as Map<String, dynamic>?) ??
+          (decoded['data'] as Map<String, dynamic>?) ??
+          decoded;
       _eventController.add(RealtimeEvent(type: type, payload: payload));
     } catch (_) {
       // Ignore malformed frames cleanly.
@@ -171,6 +172,17 @@ class RealtimeService with WidgetsBindingObserver {
     }
   }
 
+  /// Sends a live `chat.read` receipt over the WebSocket when connected.
+  void notifyChatRead(String chatId, {String? lastReadMessageId}) {
+    if (!_shouldStayConnected || _channel == null) return;
+    _sendRaw(<String, dynamic>{
+      'type': 'chat.read',
+      'chat_id': chatId,
+      if (lastReadMessageId != null && lastReadMessageId.isNotEmpty)
+        'last_read_message_id': lastReadMessageId,
+    });
+  }
+
   void _sendRaw(Map<String, dynamic> data) {
     final channel = _channel;
     if (channel == null) return;
@@ -183,22 +195,32 @@ class RealtimeService with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        _shouldStayConnected &&
-        _channel == null) {
-      _reconnectTimer?.cancel();
-      _reconnectAttempt = 0;
-      unawaited(_openSocket());
+    if (state == AppLifecycleState.resumed) {
+      if (_shouldStayConnected && _channel == null) {
+        _reconnectTimer?.cancel();
+        _reconnectAttempt = 0;
+        unawaited(_openSocket());
+      }
+      return;
+    }
+
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      // Disconnect when the user leaves the app so server presence reflects
+      // that this client is no longer active in the app.
+      unawaited(_closeActiveSocket());
     }
   }
 
-  /// Cleanly disconnects the socket on logout/delete.
-  Future<void> disconnect() async {
-    _shouldStayConnected = false;
+  Future<void> _closeActiveSocket() async {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _keepaliveTimer?.cancel();
     _keepaliveTimer = null;
+    for (final chatId in _activeTypingChats.toList(growable: false)) {
+      stopTyping(chatId);
+    }
     for (final timer in _typingStopTimers.values) {
       timer.cancel();
     }
@@ -211,6 +233,12 @@ class RealtimeService with WidgetsBindingObserver {
     if (channel != null) {
       await channel.sink.close();
     }
+  }
+
+  /// Cleanly disconnects the socket on logout/delete.
+  Future<void> disconnect() async {
+    _shouldStayConnected = false;
+    await _closeActiveSocket();
   }
 
   void dispose() {

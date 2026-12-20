@@ -4,22 +4,38 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
+import '../../../../core/session/session_provider.dart';
 import '../../../messages/domain/models/messages_models.dart';
 import '../../../messages/presentation/providers/messages_provider.dart';
 import '../../domain/models/connect_models.dart';
 
 /// Manages Campus Connect deck filtering, swipes, incoming requests, and deck resets via `/connect/*`.
 class ConnectNotifier extends Notifier<ConnectState> {
+  static const Duration _requestsFreshnessWindow = Duration(seconds: 30);
+
   bool _hasAttemptedLoad = false;
   int _deckLoadSeq = 0;
   ConnectAudienceFilter? _inFlightDeckFilter;
   Future<void>? _loadRequestsFuture;
+  DateTime? _lastRequestsFetchedAt;
   final Set<String> _inFlightRequestIds = <String>{};
   final Set<String> _inFlightProfileIds = <String>{};
   bool _isResettingDeck = false;
 
   @override
-  ConnectState build() => const ConnectState();
+  ConnectState build() {
+    ref.listen<SessionStatus>(
+      sessionProvider.select((s) => s.status),
+      (prev, next) {
+        if (next == SessionStatus.unauthenticated &&
+            prev != null &&
+            prev != SessionStatus.unauthenticated) {
+          ref.invalidateSelf();
+        }
+      },
+    );
+    return const ConnectState();
+  }
 
   Future<void> ensureLoaded() async {
     if (_hasAttemptedLoad) return;
@@ -29,6 +45,16 @@ class ConnectNotifier extends Notifier<ConnectState> {
 
   /// Fetches `GET /connect/deck`, `GET /connect/pulse`, and `GET /connect/requests`.
   Future<void> loadDeck() async {
+    if (ref.read(sessionProvider).isGenderMissing) {
+      state = state.copyWith(
+        profiles: const <ConnectProfile>[],
+        requests: const <ConnectRequestItem>[],
+        isLoading: false,
+        errorMessage:
+            'Account gender is required to access the Campus Connect deck.',
+      );
+      return;
+    }
     final targetFilter = state.selectedFilter;
     if (state.isLoading && _inFlightDeckFilter == targetFilter) return;
 
@@ -48,7 +74,12 @@ class ConnectNotifier extends Notifier<ConnectState> {
             'limit': 20,
           },
         ),
-        api.getJson('/connect/pulse'),
+        api.getJson('/connect/pulse').catchError(
+              (_) => const <String, dynamic>{
+                'matches_tonight': 0,
+                'active_users_now': 0,
+              },
+            ),
         api.getJson('/connect/requests').catchError(
               (_) => const <String, dynamic>{'requests': <dynamic>[]},
             ),
@@ -73,13 +104,19 @@ class ConnectNotifier extends Notifier<ConnectState> {
           .where((r) => r.id.isNotEmpty)
           .toList(growable: false);
 
+      _lastRequestsFetchedAt = DateTime.now();
       state = state.copyWith(
         profiles: profiles,
         requests: requests,
         passedIds: const <String>{},
         likedIds: const <String>{},
         matchesTonight: (pulseJson['matches_tonight'] as num?)?.toInt() ?? 0,
-        activeUsersNow: (pulseJson['active_users_now'] as num?)?.toInt() ?? 0,
+        activeUsersNow: ((pulseJson['active_users_now'] ??
+                    pulseJson['online_users_now'] ??
+                    pulseJson['active_count'] ??
+                    pulseJson['active_users']) as num?)
+                ?.toInt() ??
+            0,
         isLoading: false,
         clearErrorMessage: true,
       );
@@ -99,6 +136,17 @@ class ConnectNotifier extends Notifier<ConnectState> {
     }
   }
 
+  /// Ensures requests are loaded on screen entry without duplicating a fetch
+  /// that [loadDeck] or a recent [loadRequests] just completed.
+  Future<void> ensureRequestsLoaded() {
+    final lastFetched = _lastRequestsFetchedAt;
+    if (lastFetched != null &&
+        DateTime.now().difference(lastFetched) < _requestsFreshnessWindow) {
+      return Future<void>.value();
+    }
+    return loadRequests();
+  }
+
   /// Fetches incoming like requests via `GET /connect/requests`.
   Future<void> loadRequests() {
     final inFlight = _loadRequestsFuture;
@@ -115,6 +163,15 @@ class ConnectNotifier extends Notifier<ConnectState> {
   }
 
   Future<void> _performLoadRequests() async {
+    if (ref.read(sessionProvider).isGenderMissing) {
+      state = state.copyWith(
+        requests: const <ConnectRequestItem>[],
+        isRequestsLoading: false,
+        errorMessage:
+            'Account gender is required to access Connect requests.',
+      );
+      return;
+    }
     state = state.copyWith(isRequestsLoading: true, clearErrorMessage: true);
     try {
       final json = await ref.read(apiClientProvider).getJson('/connect/requests');
@@ -126,6 +183,7 @@ class ConnectNotifier extends Notifier<ConnectState> {
           .map(ConnectRequestItem.fromJson)
           .where((r) => r.id.isNotEmpty)
           .toList(growable: false);
+      _lastRequestsFetchedAt = DateTime.now();
       state = state.copyWith(
         requests: requests,
         isRequestsLoading: false,

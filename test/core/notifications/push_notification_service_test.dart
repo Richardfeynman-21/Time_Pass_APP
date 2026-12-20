@@ -63,6 +63,67 @@ void main() {
       );
     });
 
+    test('normalizes backend notification aliases, deep links, and trailing slashes without 404',
+        () {
+      expect(
+        PushNotificationService.resolveNotificationRoute(<String, dynamic>{
+          'route': '/chat/123',
+        }),
+        AppRoutes.chatRevealPath('123'),
+      );
+      expect(
+        PushNotificationService.resolveNotificationRoute(<String, dynamic>{
+          'route': '/chats/42/',
+        }),
+        AppRoutes.chatRevealPath('42'),
+      );
+      expect(
+        PushNotificationService.resolveNotificationRoute(<String, dynamic>{
+          'route': '/posts/77',
+        }),
+        AppRoutes.threadDetailPath('77'),
+      );
+      expect(
+        PushNotificationService.resolveNotificationRoute(<String, dynamic>{
+          'route': '/confessions/c_9/',
+        }),
+        AppRoutes.confessionGuessesPath('c_9'),
+      );
+      expect(
+        PushNotificationService.resolveNotificationRoute(<String, dynamic>{
+          'route': 'trashly://chat/55',
+        }),
+        AppRoutes.chatRevealPath('55'),
+      );
+      expect(
+        PushNotificationService.resolveNotificationRoute(<String, dynamic>{
+          'link': 'https://trashly.app/thread/88/',
+        }),
+        AppRoutes.threadDetailPath('88'),
+      );
+      expect(
+        PushNotificationService.resolveNotificationRoute(<String, dynamic>{
+          'route': '/notifications',
+          'chatId': '19',
+        }),
+        AppRoutes.chatRevealPath('19'),
+      );
+      expect(
+        PushNotificationService.resolveNotificationRoute(<String, dynamic>{
+          'type': 'chat_message',
+        }),
+        AppRoutes.messages,
+      );
+      expect(
+        PushNotificationService.resolveNotificationPayload('{"chat_id":"6"}'),
+        AppRoutes.chatRevealPath('6'),
+      );
+      expect(
+        PushNotificationService.resolveNotificationPayload('/chat/6'),
+        AppRoutes.chatRevealPath('6'),
+      );
+    });
+
     test('resolveChannelId routes notification payloads to matching Android channel',
         () {
       expect(

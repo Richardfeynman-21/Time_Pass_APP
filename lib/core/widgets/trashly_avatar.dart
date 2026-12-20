@@ -1,4 +1,6 @@
 import 'dart:async' show unawaited;
+import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,12 +8,61 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
+import 'trashly_cached_image.dart';
 
-/// Circular avatar supporting network images (with error fallback), emoji, or initials.
+/// Random per-item selector for bundled completely-anonymous avatar images.
+abstract final class TrashlyAnonAvatars {
+  static const List<String> assets = <String>[
+    'assets/images/anon_avatar_1.png',
+    'assets/images/anon_avatar_2.png',
+  ];
+
+  static final math.Random _random = math.Random();
+  static final LinkedHashMap<String, String> _assignedByKey =
+      LinkedHashMap<String, String>();
+
+  /// Returns one of [assets] chosen in random order for [key], keeping the
+  /// assignment stable across scroll rebuilds for the same item key.
+  static String assetForKey(String key) {
+    final normalized = key.trim();
+    if (normalized.isEmpty) {
+      return assets[_random.nextInt(assets.length)];
+    }
+    final existing = _assignedByKey[normalized];
+    if (existing != null) return existing;
+    final picked = assets[_random.nextInt(assets.length)];
+    if (_assignedByKey.length >= 500) {
+      _assignedByKey.remove(_assignedByKey.keys.first);
+    }
+    _assignedByKey[normalized] = picked;
+    return picked;
+  }
+
+  /// Returns a randomly chosen bundled anonymous avatar asset when the item is
+  /// completely anonymous ([isAnon] or `@anonymous` [authorHandle]), or `null`.
+  static String? assetForPost({
+    required String itemId,
+    required String authorHandle,
+    bool isAnon = false,
+  }) {
+    final normalizedHandle = authorHandle.trim().toLowerCase();
+    final isCompletelyAnon =
+        isAnon || normalizedHandle.isEmpty || normalizedHandle == '@anonymous';
+    if (!isCompletelyAnon) return null;
+    return assetForKey(itemId);
+  }
+
+  @visibleForTesting
+  static void resetAssignmentsForTest() => _assignedByKey.clear();
+}
+
+/// Circular avatar supporting asset images, network images (with error fallback),
+/// emoji, or initials.
 class TrashlyAvatar extends StatelessWidget {
   const TrashlyAvatar({
     super.key,
     this.imageUrl,
+    this.assetPath,
     this.initials,
     this.emoji,
     this.size = 40.0,
@@ -22,6 +73,7 @@ class TrashlyAvatar extends StatelessWidget {
   });
 
   final String? imageUrl;
+  final String? assetPath;
   final String? initials;
   final String? emoji;
   final double size;
@@ -62,7 +114,9 @@ class TrashlyAvatar extends StatelessWidget {
     final resolvedBg = backgroundColor ?? autoBg;
     final resolvedBorder = borderColor ?? autoBorder;
 
-    final hasImage = imageUrl != null && imageUrl!.trim().isNotEmpty;
+    final hasAsset = assetPath != null && assetPath!.trim().isNotEmpty;
+    final hasImage =
+        hasAsset || (imageUrl != null && imageUrl!.trim().isNotEmpty);
 
     final Widget visual = Container(
       width: size,
@@ -75,6 +129,7 @@ class TrashlyAvatar extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: _AvatarContent(
         imageUrl: imageUrl,
+        assetPath: assetPath,
         emoji: emoji,
         initials: initials,
         size: size,
@@ -130,6 +185,7 @@ class TrashlyAvatar extends StatelessWidget {
 class _AvatarContent extends StatelessWidget {
   const _AvatarContent({
     required this.imageUrl,
+    required this.assetPath,
     required this.emoji,
     required this.initials,
     required this.size,
@@ -137,6 +193,7 @@ class _AvatarContent extends StatelessWidget {
   });
 
   final String? imageUrl;
+  final String? assetPath;
   final String? emoji;
   final String? initials;
   final double size;
@@ -144,15 +201,32 @@ class _AvatarContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final url = imageUrl?.trim();
-    if (url != null && url.isNotEmpty) {
-      final decodeSize = (size * 2).round().clamp(32, 512);
-      return Image.network(
-        url,
+    final decodeSize = (size * 2).round().clamp(32, 512);
+    final localAsset = assetPath?.trim();
+    if (localAsset != null && localAsset.isNotEmpty) {
+      return Image.asset(
+        localAsset,
         width: size,
         height: size,
         fit: BoxFit.cover,
         cacheWidth: decodeSize,
+        errorBuilder: (_, _, _) => _FallbackGlyph(
+          emoji: emoji,
+          initials: initials,
+          size: size,
+          inkColor: inkColor,
+        ),
+      );
+    }
+    final url = imageUrl?.trim();
+    if (url != null && url.isNotEmpty) {
+      return TrashlyCachedImage(
+        url: url,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        cacheWidth: decodeSize,
+        fadeIn: false,
         errorBuilder: (_, _, _) => _FallbackGlyph(
           emoji: emoji,
           initials: initials,

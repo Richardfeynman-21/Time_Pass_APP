@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/cache/local_cache_store.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
+import '../../../../core/session/session_provider.dart';
 import '../../domain/models/campus_models.dart';
 
 /// State controller for Official Campus Hub tabs, event reminders,
@@ -14,6 +18,16 @@ class CampusNotifier extends Notifier<CampusState> {
 
   @override
   CampusState build() {
+    ref.listen<SessionStatus>(
+      sessionProvider.select((s) => s.status),
+      (prev, next) {
+        if (next == SessionStatus.unauthenticated &&
+            prev != null &&
+            prev != SessionStatus.unauthenticated) {
+          ref.invalidateSelf();
+        }
+      },
+    );
     return const CampusState(
       events: <CampusEvent>[],
       questions: <AlumniQuestion>[],
@@ -24,7 +38,34 @@ class CampusNotifier extends Notifier<CampusState> {
   Future<void> ensureLoaded() async {
     if (_hasAttemptedLoad) return;
     _hasAttemptedLoad = true;
+    _hydrateFromCache();
     await loadAll();
+  }
+
+  void _hydrateFromCache() {
+    final cache = ref.read(localCacheStoreProvider);
+    final eventsEntry = cache.readJson<Map<String, dynamic>>(
+      'campus_events_v1',
+      parser: (data) => Map<String, dynamic>.from(data as Map),
+    );
+    final oppEntry = cache.readJson<Map<String, dynamic>>(
+      'campus_opportunities_v1',
+      parser: (data) => Map<String, dynamic>.from(data as Map),
+    );
+    final questionsEntry = cache.readJson<Map<String, dynamic>>(
+      'campus_questions_v1',
+      parser: (data) => Map<String, dynamic>.from(data as Map),
+    );
+    if (eventsEntry == null && oppEntry == null && questionsEntry == null) {
+      return;
+    }
+    _applyCampusPayloads(
+      eventsJson: eventsEntry?.value,
+      oppJson: oppEntry?.value,
+      questionsJson: questionsEntry?.value,
+      eventsError: null,
+      markAttemptedOnNullEvents: false,
+    );
   }
 
   /// Extracts list entries across `items`, domain keys (`events`, etc.), `results`, or nested `data`.
@@ -61,8 +102,14 @@ class CampusNotifier extends Notifier<CampusState> {
   Future<void> loadAll() async {
     if (state.isLoading) return;
     _hasAttemptedLoad = true;
+    if (state.events.isEmpty &&
+        state.opportunities.isEmpty &&
+        state.questions.isEmpty) {
+      _hydrateFromCache();
+    }
     state = state.copyWith(isLoading: true, clearErrorMessage: true);
     final api = ref.read(apiClientProvider);
+    final cache = ref.read(localCacheStoreProvider);
 
     Map<String, dynamic>? eventsJson;
     Map<String, dynamic>? oppJson;
@@ -76,6 +123,7 @@ class CampusNotifier extends Notifier<CampusState> {
             '/campus/events',
             queryParameters: const {'limit': 20},
           );
+          unawaited(cache.writeJson('campus_events_v1', eventsJson));
         } on ApiException catch (error) {
           eventsError = error.message;
         } catch (_) {
@@ -88,6 +136,7 @@ class CampusNotifier extends Notifier<CampusState> {
             '/campus/opportunities',
             queryParameters: const {'limit': 20},
           );
+          unawaited(cache.writeJson('campus_opportunities_v1', oppJson));
         } catch (_) {}
       }(),
       () async {
@@ -96,15 +145,32 @@ class CampusNotifier extends Notifier<CampusState> {
             '/campus/alumni/questions',
             queryParameters: const {'limit': 20},
           );
+          unawaited(cache.writeJson('campus_questions_v1', questionsJson));
         } catch (_) {}
       }(),
     ]);
 
     if (!ref.mounted) return;
 
+    _applyCampusPayloads(
+      eventsJson: eventsJson,
+      oppJson: oppJson,
+      questionsJson: questionsJson,
+      eventsError: eventsError,
+      markAttemptedOnNullEvents: true,
+    );
+  }
+
+  void _applyCampusPayloads({
+    required Map<String, dynamic>? eventsJson,
+    required Map<String, dynamic>? oppJson,
+    required Map<String, dynamic>? questionsJson,
+    required String? eventsError,
+    required bool markAttemptedOnNullEvents,
+  }) {
     final rawEventMaps = eventsJson != null
         ? _extractListItems(
-            eventsJson!,
+            eventsJson,
             const <String>['items', 'events', 'results'],
           )
         : const <Map<String, dynamic>>[];
@@ -135,12 +201,12 @@ class CampusNotifier extends Notifier<CampusState> {
 
     final opportunities = oppJson != null
         ? _extractListItems(
-            oppJson!,
+            oppJson,
             const <String>['items', 'opportunities', 'results'],
           ).map(CampusOpportunity.fromJson).toList(growable: false)
         : state.opportunities;
     final savedIds = oppJson != null
-        ? (oppJson!['saved_opportunity_ids'] as List<dynamic>? ??
+        ? (oppJson['saved_opportunity_ids'] as List<dynamic>? ??
                 const <dynamic>[])
             .map((e) => e.toString())
             .toSet()
@@ -148,12 +214,12 @@ class CampusNotifier extends Notifier<CampusState> {
 
     final questions = questionsJson != null
         ? _extractListItems(
-            questionsJson!,
+            questionsJson,
             const <String>['items', 'questions', 'results'],
           ).map(AlumniQuestion.fromJson).toList(growable: false)
         : state.questions;
 
-    if (eventsJson == null) {
+    if (markAttemptedOnNullEvents && eventsJson == null) {
       // Allow retrying on subsequent tab visits if events failed to load.
       _hasAttemptedLoad = false;
     }
@@ -254,6 +320,7 @@ class CampusNotifier extends Notifier<CampusState> {
     required String targetMentor,
     required String question,
   }) async {
+    if (ref.read(sessionProvider).isGenderMissing) return false;
     if (_isSubmittingQuestion) return false;
     final trimmedQuestion = question.trim();
     if (trimmedQuestion.isEmpty) {
@@ -336,16 +403,37 @@ class AlumniWishlistNotifier extends Notifier<bool> {
   bool _hasLoaded = false;
 
   @override
-  bool build() => false;
+  bool build() {
+    ref.listen<SessionStatus>(
+      sessionProvider.select((s) => s.status),
+      (prev, next) {
+        if (next == SessionStatus.unauthenticated &&
+            prev != null &&
+            prev != SessionStatus.unauthenticated) {
+          ref.invalidateSelf();
+        }
+      },
+    );
+    return false;
+  }
 
   Future<void> ensureLoaded() async {
     if (_hasLoaded) return;
     _hasLoaded = true;
+    final cached = ref.read(localCacheStoreProvider).readJson<bool>(
+      'campus_wishlist_v1',
+      parser: (data) => data == true,
+    );
+    if (cached != null) {
+      state = cached.value;
+    }
     try {
       final json =
           await ref.read(apiClientProvider).getJson('/campus/alumni/wishlist');
       if (!ref.mounted) return;
-      state = json['is_on_wishlist'] as bool? ?? false;
+      final isOn = json['is_on_wishlist'] as bool? ?? false;
+      state = isOn;
+      unawaited(ref.read(localCacheStoreProvider).writeJson('campus_wishlist_v1', isOn));
     } catch (_) {}
   }
 
@@ -356,7 +444,9 @@ class AlumniWishlistNotifier extends Notifier<bool> {
       final json =
           await ref.read(apiClientProvider).postJson('/campus/alumni/wishlist');
       if (!ref.mounted) return;
-      state = json['is_on_wishlist'] as bool? ?? true;
+      final isOn = json['is_on_wishlist'] as bool? ?? true;
+      state = isOn;
+      unawaited(ref.read(localCacheStoreProvider).writeJson('campus_wishlist_v1', isOn));
     } catch (_) {
       if (!ref.mounted) return;
       state = false;

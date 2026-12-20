@@ -7,7 +7,6 @@ import 'package:trashly/core/router/app_routes.dart';
 import 'package:trashly/core/theme/app_colors.dart';
 import 'package:trashly/core/theme/theme_provider.dart';
 import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
-import 'package:trashly/features/auth/presentation/screens/campus_tour_screen.dart';
 import 'package:trashly/features/auth/presentation/screens/identity_setup_screen.dart';
 import 'package:trashly/features/auth/presentation/screens/sign_in_screen.dart';
 import 'package:trashly/features/campus/presentation/screens/official_campus_hub_screen.dart';
@@ -38,7 +37,6 @@ void main() {
     test('defines exact routes and builds parameterized paths', () {
       expect(AppRoutes.signIn, '/sign-in');
       expect(AppRoutes.onboardingIdentity, '/onboarding/identity');
-      expect(AppRoutes.onboardingTour, '/onboarding/tour');
       expect(AppRoutes.feed, '/feed');
       expect(AppRoutes.feedSearch, '/feed/search');
       expect(AppRoutes.createPost, '/create-post');
@@ -72,7 +70,6 @@ void main() {
     final routeCases = <(String path, Type expectedScreen)>[
       (AppRoutes.signIn, SignInScreen),
       (AppRoutes.onboardingIdentity, IdentitySetupScreen),
-      (AppRoutes.onboardingTour, CampusTourScreen),
       (AppRoutes.feed, CampusFeedScreen),
       (AppRoutes.feedSearch, FeedSearchScreen),
       (AppRoutes.createPost, NewPostScreen),
@@ -175,6 +172,48 @@ void main() {
       expect(find.text('Page Not Found'), findsNothing);
     });
 
+    testWidgets(
+        'notification route aliases (/chat/:id, /posts/:id, /confessions/:id, trashly://) resolve without 404',
+        (tester) async {
+      final aliasCases = <(String path, Type expectedScreen)>[
+        ('/chat/1', ChatRevealScreen),
+        ('/chats/1', ChatRevealScreen),
+        ('/posts/1', ThreadDetailScreen),
+        ('/threads/1', ThreadDetailScreen),
+        ('/confessions/conf_203', GuessesScreen),
+        ('/requests', ConnectRequestsScreen),
+        ('/matches', MessagesScreen),
+        ('/thread/1/', ThreadDetailScreen),
+        ('trashly://chat/1', ChatRevealScreen),
+        ('https://trashly.app/thread/1', ThreadDetailScreen),
+      ];
+
+      for (final (path, expectedScreen) in aliasCases) {
+        final backend = TestBackendBundle();
+        final router = createAppRouter(initialLocation: path);
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: backend.overrides,
+            child: TrashlyApp(routerOverride: router),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(
+          find.byType(expectedScreen),
+          findsOneWidget,
+          reason: 'Expected $path to resolve to $expectedScreen',
+        );
+        expect(
+          find.text('Page Not Found'),
+          findsNothing,
+          reason: 'Route $path unexpectedly hit 404',
+        );
+      }
+    });
+
     testWidgets('4-tab Stitch capsule shell switches across all 4 branches cleanly',
         (tester) async {
       final backend = TestBackendBundle();
@@ -214,6 +253,65 @@ void main() {
       await tester.tap(find.bySemanticsLabel('Feed'));
       await tester.pumpAndSettle();
       expect(find.byType(CampusFeedScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'swiping horizontally switches shell pages and hands off right swipe on Messages',
+        (tester) async {
+      final backend = TestBackendBundle();
+      final router = createAppRouter(initialLocation: AppRoutes.feed);
+      addTearDown(router.dispose);
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: backend.overrides,
+          child: TrashlyApp(routerOverride: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(CampusFeedScreen), findsOneWidget);
+
+      // Swipe left: Feed -> Confess -> Campus -> Messages.
+      await tester.fling(
+        find.byType(TrashlyShellPageView),
+        const Offset(-280, 0),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(GuessWhoScreen), findsOneWidget);
+
+      await tester.fling(
+        find.byType(TrashlyShellPageView),
+        const Offset(-280, 0),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(OfficialCampusHubScreen), findsOneWidget);
+
+      await tester.fling(
+        find.byType(TrashlyShellPageView),
+        const Offset(-280, 0),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MessagesScreen), findsOneWidget);
+
+      // Right swipe directly on a conversation row hands off to shell -> Campus Hub.
+      await tester.fling(
+        find.text('@coffee_at_2am'),
+        const Offset(280, 0),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(OfficialCampusHubScreen), findsOneWidget);
+
       expect(tester.takeException(), isNull);
     });
 

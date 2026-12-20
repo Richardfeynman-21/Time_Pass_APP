@@ -1,10 +1,12 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show Timer, unawaited;
 import 'dart:collection';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../cache/local_cache_store.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
+import 'trashly_cached_image.dart';
 import 'trashly_media_viewer.dart';
 
 /// Shared X-style feed/thread post media preview that preserves each image's
@@ -21,6 +23,23 @@ class TrashlyPostMediaPreview extends StatelessWidget {
     this.postContext,
     this.offlineFallbackLabel = 'Campus snapshot',
   });
+
+  /// Attaches a [LocalCacheStore] so decoded image aspect ratios persist across
+  /// cold restarts and feed cards do not jump in height.
+  static void attachAspectRatioCache(LocalCacheStore store) {
+    _AdaptiveSinglePostImageState.attachCacheStore(store);
+  }
+
+  /// Pre-decodes upcoming post images into RAM and caches single-image aspect
+  /// ratios ahead of the viewport so downward scrolling has zero layout jumps.
+  static void prewarmPostMedia(
+    BuildContext context,
+    List<String> imageUrls,
+  ) {
+    _AdaptiveSinglePostImageState.prewarmUrls(context, imageUrls);
+  }
+
+  static const int _kGridDecodeCacheWidth = 720;
 
   final List<String> imageUrls;
   final String? caption;
@@ -48,11 +67,12 @@ class TrashlyPostMediaPreview extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          Image.network(
-            imageUrls[index],
+          TrashlyCachedImage(
+            url: imageUrls[index],
             fit: BoxFit.cover,
             // Width-only cache constraint preserves natural aspect ratio cleanly.
-            cacheWidth: 720,
+            cacheWidth: _kGridDecodeCacheWidth,
+            fadeIn: false,
             errorBuilder: (_, _, _) => _MediaErrorFallback(
               label: offlineFallbackLabel,
               iconSize: 28,
@@ -215,14 +235,109 @@ class _AdaptiveSinglePostImageState extends State<_AdaptiveSinglePostImage> {
 
   static final LinkedHashMap<String, double> _aspectRatioCache =
       LinkedHashMap<String, double>();
+  static final LinkedHashSet<String> _prewarmedKeys = LinkedHashSet<String>();
+  static LocalCacheStore? _diskCache;
+  static Timer? _persistTimer;
+
+  static void prewarmUrls(BuildContext context, List<String> urls) {
+    if (urls.isEmpty) return;
+    final isSingle = urls.length == 1;
+    final cacheWidth = isSingle
+        ? _kDecodeCacheWidth
+        : TrashlyPostMediaPreview._kGridDecodeCacheWidth;
+    final config = createLocalImageConfiguration(context);
+
+    final limit = urls.length > 4 ? 4 : urls.length;
+    for (var i = 0; i < limit; i++) {
+      final url = urls[i].trim();
+      if (url.isEmpty) continue;
+      final key = '$cacheWidth|$url';
+      if (_prewarmedKeys.contains(key)) continue;
+      if (_prewarmedKeys.length >= _kMaxCachedRatios) {
+        _prewarmedKeys.remove(_prewarmedKeys.first);
+      }
+      _prewarmedKeys.add(key);
+
+      final provider = TrashlyCachedImage.buildImageProvider(
+        url,
+        cacheWidth: cacheWidth,
+      );
+      final stream = provider.resolve(config);
+      late final ImageStreamListener listener;
+      listener = ImageStreamListener(
+        (ImageInfo info, bool _) {
+          if (isSingle) {
+            final w = info.image.width.toDouble();
+            final h = info.image.height.toDouble();
+            if (w > 0 && h > 0) {
+              _rememberAspectRatio(url, w / h);
+            }
+          }
+          stream.removeListener(listener);
+        },
+        onError: (_, _) {
+          stream.removeListener(listener);
+        },
+      );
+      stream.addListener(listener);
+    }
+  }
+
+  /// Attaches a [LocalCacheStore] so aspect ratios persist across app restarts.
+  static void attachCacheStore(LocalCacheStore store) {
+    _diskCache = store;
+    final entry = store.readJson<Map<String, double>>(
+      'aspect_ratios_v1',
+      userScoped: false,
+      parser: (raw) {
+        if (raw is! Map<String, dynamic>) return const <String, double>{};
+        final result = <String, double>{};
+        for (final item in raw.entries) {
+          final val = (item.value as num?)?.toDouble();
+          if (val != null && val > 0) {
+            result[item.key] = val;
+          }
+        }
+        return result;
+      },
+    );
+    if (entry != null && entry.value.isNotEmpty) {
+      for (final pair in entry.value.entries) {
+        if (_aspectRatioCache.length >= _kMaxCachedRatios &&
+            !_aspectRatioCache.containsKey(pair.key)) {
+          _aspectRatioCache.remove(_aspectRatioCache.keys.first);
+        }
+        _aspectRatioCache[pair.key] = pair.value;
+      }
+    }
+  }
 
   static void _rememberAspectRatio(String url, double ratio) {
+    final existing = _aspectRatioCache[url];
+    if (existing != null && (existing - ratio).abs() < 0.005) {
+      _aspectRatioCache.remove(url);
+      _aspectRatioCache[url] = existing;
+      return;
+    }
     if (_aspectRatioCache.containsKey(url)) {
       _aspectRatioCache.remove(url);
     } else if (_aspectRatioCache.length >= _kMaxCachedRatios) {
       _aspectRatioCache.remove(_aspectRatioCache.keys.first);
     }
     _aspectRatioCache[url] = ratio;
+    final store = _diskCache;
+    if (store != null) {
+      _persistTimer?.cancel();
+      _persistTimer = Timer(const Duration(milliseconds: 600), () {
+        unawaited(
+          store.writeJson(
+            'aspect_ratios_v1',
+            Map<String, double>.from(_aspectRatioCache),
+            userScoped: false,
+          ),
+        );
+      });
+    }
   }
 
   ImageStream? _stream;
@@ -254,10 +369,9 @@ class _AdaptiveSinglePostImageState extends State<_AdaptiveSinglePostImage> {
   }
 
   void _resolveImageStream() {
-    final provider = ResizeImage.resizeIfNeeded(
-      _kDecodeCacheWidth,
-      null,
-      NetworkImage(widget.url),
+    final provider = TrashlyCachedImage.buildImageProvider(
+      widget.url,
+      cacheWidth: _kDecodeCacheWidth,
     );
     final newStream = provider.resolve(createLocalImageConfiguration(context));
     if (identical(newStream.key, _stream?.key)) return;
@@ -328,13 +442,14 @@ class _AdaptiveSinglePostImageState extends State<_AdaptiveSinglePostImage> {
           return SizedBox(
             width: maxWidth,
             height: targetHeight,
-            child: Image.network(
-              widget.url,
+            child: TrashlyCachedImage(
+              url: widget.url,
               fit: BoxFit.cover,
               width: maxWidth,
               height: targetHeight,
               // Width-only cache constraint avoids stretching/squishing images.
               cacheWidth: _kDecodeCacheWidth,
+              fadeIn: false,
               errorBuilder: (_, _, _) => _MediaErrorFallback(
                 label: widget.offlineFallbackLabel,
                 iconSize: 30,

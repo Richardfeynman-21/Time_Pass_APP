@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/cache/local_cache_store.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/session/session_provider.dart';
@@ -15,9 +18,27 @@ class DeckPresetsNotifier extends Notifier<DeckPresetsBundle> {
   Future<void> loadPresets({bool force = false}) async {
     if (state.isLoading) return;
     if (!force && state.presets.isNotEmpty) return;
+    final cache = ref.read(localCacheStoreProvider);
+    if (!force) {
+      final cached = cache.readJson<Map<String, dynamic>>(
+        'connect_deck_presets_v1',
+        maxAge: const Duration(hours: 24),
+        userScoped: false,
+        parser: (data) => Map<String, dynamic>.from(data as Map),
+      );
+      if (cached != null) {
+        state = DeckPresetsBundle.fromJson(cached.value);
+        if (!cached.isExpired && state.presets.isNotEmpty) {
+          return;
+        }
+      }
+    }
     state = state.copyWith(isLoading: true, clearErrorMessage: true);
     try {
       final json = await ref.read(apiClientProvider).getJson('/connect/deck-presets');
+      unawaited(
+        cache.writeJson('connect_deck_presets_v1', json, userScoped: false),
+      );
       state = DeckPresetsBundle.fromJson(json);
     } on ApiException catch (error) {
       state = state.copyWith(isLoading: false, errorMessage: error.message);
@@ -37,7 +58,10 @@ final deckPresetsProvider =
 
 /// Notifier managing user profile, match deck customization, privacy, and preferences.
 class ProfileNotifier extends Notifier<UserProfileState> {
+  static const Duration _profileFreshnessWindow = Duration(seconds: 60);
+
   Future<String?>? _refreshProfileFuture;
+  DateTime? _lastFetchedAt;
   bool _isUpdatingHandle = false;
   bool _isUpdatingBio = false;
   bool _isUpdatingAvatar = false;
@@ -50,11 +74,34 @@ class ProfileNotifier extends Notifier<UserProfileState> {
 
   @override
   UserProfileState build() {
-    return ref.watch(sessionProvider.select((s) => s.user));
+    ref.listen<SessionStatus>(
+      sessionProvider.select((s) => s.status),
+      (prev, next) {
+        if (next == SessionStatus.authenticated &&
+            prev != SessionStatus.authenticated) {
+          _lastFetchedAt = DateTime.now();
+        } else if (next == SessionStatus.unauthenticated) {
+          _lastFetchedAt = null;
+        }
+      },
+    );
+    final user = ref.watch(sessionProvider.select((s) => s.user));
+    if (_lastFetchedAt == null &&
+        user.handle.isNotEmpty &&
+        ref.read(sessionProvider).status == SessionStatus.authenticated) {
+      _lastFetchedAt = DateTime.now();
+    }
+    return user;
   }
 
   /// Fetches `GET /users/me` and syncs the unified session state.
-  Future<String?> refreshProfile() {
+  Future<String?> refreshProfile({bool force = false}) {
+    if (!force &&
+        state.handle.isNotEmpty &&
+        _lastFetchedAt != null &&
+        DateTime.now().difference(_lastFetchedAt!) < _profileFreshnessWindow) {
+      return Future<String?>.value(null);
+    }
     final inFlight = _refreshProfileFuture;
     if (inFlight != null) return inFlight;
 
@@ -72,6 +119,7 @@ class ProfileNotifier extends Notifier<UserProfileState> {
     try {
       final json = await ref.read(apiClientProvider).getJson('/users/me');
       if (!ref.mounted) return null;
+      _lastFetchedAt = DateTime.now();
       final user = UserProfileState.fromJson(json);
       state = user;
       ref.read(sessionProvider.notifier).updateUser(user);
@@ -188,6 +236,9 @@ class ProfileNotifier extends Notifier<UserProfileState> {
     required List<String> chips,
     required bool showInConnect,
   }) async {
+    if (ref.read(sessionProvider).isGenderMissing) {
+      return 'Account gender is required to access or create your Match Deck.';
+    }
     if (_isSavingDeck) return null;
     final trimmedPrompt = promptLabel.trim();
     final trimmedAnswer = promptAnswer.trim();

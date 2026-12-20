@@ -192,11 +192,11 @@ class _TrashlyTextFieldState extends State<TrashlyTextField> {
                     minHeight: AppSpacing.minTouchTarget,
                   ),
             constraints: const BoxConstraints(
-              minHeight: AppSpacing.minTouchTarget,
+              minHeight: 44,
             ),
             contentPadding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md,
-              vertical: AppSpacing.sm,
+              horizontal: 14,
+              vertical: 10,
             ),
             border: enabledBorder,
             enabledBorder: enabledBorder,

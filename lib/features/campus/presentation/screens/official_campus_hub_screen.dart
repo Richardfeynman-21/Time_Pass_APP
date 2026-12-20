@@ -3,9 +3,11 @@ import 'dart:async' show unawaited;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/session/session_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_button.dart';
 import '../../../../core/widgets/trashly_card.dart';
 import '../../../../core/widgets/trashly_chrome_visibility.dart';
@@ -32,15 +34,27 @@ class OfficialCampusHubScreen extends ConsumerStatefulWidget {
       _OfficialCampusHubScreenState();
 }
 
-class _OfficialCampusHubScreenState
-    extends ConsumerState<OfficialCampusHubScreen> {
+class _OfficialCampusHubScreenState extends ConsumerState<OfficialCampusHubScreen>
+    with SingleTickerProviderStateMixin {
   final ScrollController _eventsScrollController = ScrollController();
   final ScrollController _askAlumniScrollController = ScrollController();
   final ScrollController _opportunitiesScrollController = ScrollController();
+  late final AnimationController _tabAnimController;
+  late final Animation<double> _tabAnimCurve;
+  int _tabSlideDirection = 1;
 
   @override
   void initState() {
     super.initState();
+    _tabAnimController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+      value: 1.0,
+    );
+    _tabAnimCurve = CurvedAnimation(
+      parent: _tabAnimController,
+      curve: Curves.easeOutCubic,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(ref.read(campusProvider.notifier).ensureLoaded());
@@ -50,6 +64,7 @@ class _OfficialCampusHubScreenState
 
   @override
   void dispose() {
+    _tabAnimController.dispose();
     _eventsScrollController.dispose();
     _askAlumniScrollController.dispose();
     _opportunitiesScrollController.dispose();
@@ -81,6 +96,15 @@ class _OfficialCampusHubScreenState
                 (previous, next) {
                   if (previous != next) {
                     TrashlyChromeVisibilityScope.maybeOf(chromeContext)?.show();
+                    _tabSlideDirection =
+                        (previous != null && next.index < previous.index)
+                            ? -1
+                            : 1;
+                    if (MediaQuery.disableAnimationsOf(chromeContext)) {
+                      _tabAnimController.value = 1.0;
+                    } else {
+                      unawaited(_tabAnimController.forward(from: 0.0));
+                    }
                   }
                 },
               );
@@ -98,12 +122,28 @@ class _OfficialCampusHubScreenState
                           maxWidth:
                               viewportWidth >= 600 ? 680 : double.infinity,
                         ),
-                        child: IndexedStack(
-                          index: state.activeTab.index,
-                          children: <Widget>[
-                            TickerMode(
-                              enabled: state.activeTab == CampusHubTab.events,
-                              child: RefreshIndicator(
+                        child: RepaintBoundary(
+                          child: AnimatedBuilder(
+                            animation: _tabAnimCurve,
+                            builder: (context, child) {
+                              final t = _tabAnimCurve.value;
+                              final opacity = (0.35 + 0.65 * t).clamp(0.0, 1.0);
+                              final dx = _tabSlideDirection * 18.0 * (1.0 - t);
+                              return Opacity(
+                                opacity: opacity,
+                                child: Transform.translate(
+                                  offset: Offset(dx, 0),
+                                  child: child,
+                                ),
+                              );
+                            },
+                            child: IndexedStack(
+                              index: state.activeTab.index,
+                              children: <Widget>[
+                                TickerMode(
+                                  enabled:
+                                      state.activeTab == CampusHubTab.events,
+                                  child: RefreshIndicator(
                                 onRefresh: notifier.loadAll,
                                 child: ListView(
                                   controller: _eventsScrollController,
@@ -146,6 +186,14 @@ class _OfficialCampusHubScreenState
                                 onJoinWishlist: () =>
                                     unawaited(wishlistNotifier.joinWishlist()),
                                 onOpenComposer: () {
+                                  if (ref.read(sessionProvider).isGenderMissing) {
+                                    showStitchToast(
+                                      context,
+                                      'Account gender is required to post. View-only mode is active.',
+                                      icon: Icons.visibility_outlined,
+                                    );
+                                    return;
+                                  }
                                   unawaited(
                                     showAskAlumniComposerSheet(
                                       context: context,
@@ -183,11 +231,13 @@ class _OfficialCampusHubScreenState
                                           notifier.toggleSavedOpportunity(id),
                                         ),
                                       ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
+                            ],
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     ),

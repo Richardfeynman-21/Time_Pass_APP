@@ -9,6 +9,7 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/trashly_avatar.dart';
 import '../../../../core/widgets/trashly_badge.dart';
+import '../../../../core/widgets/trashly_gender_tag.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../../../core/widgets/trashly_media_viewer.dart';
 import '../../../../core/widgets/trashly_post_media_preview.dart';
@@ -106,6 +107,10 @@ class ThreadOpCard extends StatelessWidget {
                   children: <Widget>[
                     TrashlyAvatar(
                       imageUrl: thread.authorAvatarUrl,
+                      assetPath: TrashlyAnonAvatars.assetForPost(
+                        itemId: 'post:${thread.id}',
+                        authorHandle: thread.authorHandle,
+                      ),
                       emoji:
                           authorAvatarEmojiOverride ?? thread.authorAvatarEmoji,
                       initials: _initialsFromHandle(thread.authorHandle),
@@ -133,6 +138,12 @@ class ThreadOpCard extends StatelessWidget {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
+                              if (TrashlyGenderTag.isDisplayable(
+                                  thread.genderLabel))
+                                TrashlyGenderTag(
+                                  label: thread.genderLabel,
+                                  compact: true,
+                                ),
                               if (thread.authorBadge != null &&
                                   thread.authorBadge!.trim().isNotEmpty)
                                 TrashlyBadge(

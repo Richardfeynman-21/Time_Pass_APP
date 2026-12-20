@@ -9,6 +9,7 @@ import '../../../../core/router/app_routes.dart';
 import '../../../../core/session/session_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/gender_required_notice.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_button.dart';
 import '../../../../core/widgets/trashly_chrome_visibility.dart';
@@ -135,6 +136,9 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
         useRootNavigator: true,
         isScrollControlled: true,
         useSafeArea: true,
+        backgroundColor: Colors.transparent,
+        barrierColor: context.trashlyColors.scrim,
+        elevation: 0,
         builder: (_) => ThreadOptionsSheet(
           thread: thread,
           onToggleArchive: () {
@@ -182,6 +186,9 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
     final loadError = state.errorFor(widget.threadId);
     final comments = state.sortedCommentsFor(widget.threadId);
 
+    final isGenderMissing = ref.watch(
+      sessionProvider.select((s) => s.isGenderMissing),
+    );
     final activeWhisperPostId = ref.watch(
       feedProvider.select((s) => s.activeWhisperPostId),
     );
@@ -264,6 +271,7 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 640),
                   child: CustomScrollView(
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                     slivers: <Widget>[
                       if (thread.isHidden)
                         SliverToBoxAdapter(
@@ -433,6 +441,14 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
                                   ),
                                 ),
                                 onReplyToComment: (commentId, handle) {
+                                  if (isGenderMissing) {
+                                    showStitchToast(
+                                      context,
+                                      'Account gender is required to reply. View-only mode is active.',
+                                      icon: Icons.visibility_outlined,
+                                    );
+                                    return;
+                                  }
                                   notifier.setReplyingTo(
                                     handle: handle,
                                     commentId: commentId,
@@ -449,16 +465,32 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
               ),
             ),
 
-            // Flush X-style Sticky Reply Bar
-            ThreadStickyReplyBar(
-              controller: _replyController,
-              focusNode: _replyFocusNode,
-              currentUserHandle: state.currentUserHandle,
-              isSending: _isSendingReply,
-              replyingToHandle: state.replyingToHandle,
-              onCancelReplyTarget: notifier.clearReplyingTo,
-              onSend: () => unawaited(_handleSendReply()),
-            ),
+            // Flush X-style Sticky Reply Bar (or read-only banner)
+            if (isGenderMissing)
+              const SafeArea(
+                top: false,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    AppSpacing.xs,
+                    AppSpacing.md,
+                    AppSpacing.sm,
+                  ),
+                  child: ReadOnlyGenderBanner(
+                    message: 'View-only mode · Account gender required to reply',
+                  ),
+                ),
+              )
+            else
+              ThreadStickyReplyBar(
+                controller: _replyController,
+                focusNode: _replyFocusNode,
+                currentUserHandle: state.currentUserHandle,
+                isSending: _isSendingReply,
+                replyingToHandle: state.replyingToHandle,
+                onCancelReplyTarget: notifier.clearReplyingTo,
+                onSend: () => unawaited(_handleSendReply()),
+              ),
           ],
         ),
       ),

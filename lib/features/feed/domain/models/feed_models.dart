@@ -285,7 +285,9 @@ class FeedPost {
       body: json['body'] as String? ?? '',
       score: (json['score'] as num?)?.toInt() ?? 0,
       userVote: _parseVote(json['user_vote'] as String?),
-      commentCount: (json['comment_count'] as num?)?.toInt() ?? 0,
+      commentCount: (json['comment_count'] as num?)?.toInt() ??
+          (json['total_responses'] as num?)?.toInt() ??
+          0,
       isBookmarked: json['is_bookmarked'] as bool? ?? false,
       imageUrl: singleImage,
       imageUrls: rawImages.isNotEmpty

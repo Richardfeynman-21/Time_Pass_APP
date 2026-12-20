@@ -559,8 +559,8 @@ void main() {
 
           // 2. Switch to Confess tab and expand an inline guess drawer.
           await tapShellDestination(tester, 'Confess');
-          expect(_findTextInsensitive('Guess Who Confessions'), findsWidgets);
-          await _scrollToAndTap(tester, _findTextInsensitive('Drop a guess').first);
+          expect(_findTextInsensitive('Confessions'), findsWidgets);
+          await _scrollToAndTap(tester, find.text('Reply').first);
           expect(
             _findTextInsensitive('YOUR ANONYMIZED GUESS'),
             findsWidgets,
@@ -854,9 +854,9 @@ void main() {
             _readTextWidget(tester, guessesCounter),
           );
 
-          final dropGuessButton = _findTextInsensitive('Drop a guess');
-          expect(dropGuessButton, findsWidgets);
-          await _scrollToAndTap(tester, dropGuessButton.first);
+          final replyButton = find.text('Reply');
+          expect(replyButton, findsWidgets);
+          await _scrollToAndTap(tester, replyButton.first);
 
           final guessInput = find.byType(TextField);
           expect(guessInput, findsWidgets);

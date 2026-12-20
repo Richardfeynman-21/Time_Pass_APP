@@ -246,146 +246,176 @@ class _StatCell extends StatelessWidget {
   }
 }
 
-/// `My Deck` card with 3-card stacked preview and `Change deck` CTA.
+/// `My Deck` card with stacked preview and accent action pill matching the
+/// Stitch Profile & Settings design in Light and Dark modes.
 class ProfileDeckPreviewCard extends StatelessWidget {
   const ProfileDeckPreviewCard({
     super.key,
     required this.profile,
     required this.preset,
     required this.onChangeDeck,
+    this.isGenderLocked = false,
   });
 
   final UserProfileState profile;
   final MatchDeckPreset preset;
   final VoidCallback onChangeDeck;
+  final bool isGenderLocked;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.trashlyColors;
     final textTheme = Theme.of(context).textTheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final subtle = ProfileStyleTokens.subtleSurface(context);
     final accentSoft = ProfileStyleTokens.accentSoftFill(context);
     final accentFg = ProfileStyleTokens.accentText(context);
+    final accentSolid = ProfileStyleTokens.accentSolid(context);
     final hasDeck = profile.hasConfiguredDeck;
     final isLive = profile.isDeckLive;
-    final statusBg = !hasDeck ? subtle : accentSoft;
-    final statusFg = !hasDeck ? colors.inkMuted : accentFg;
-    final statusIcon = !hasDeck
-        ? Icons.layers_clear_outlined
-        : (isLive ? Icons.visibility : Icons.visibility_off);
-    final statusLabel = !hasDeck
-        ? 'Not created yet'
-        : (isLive ? 'Live in Match Deck' : 'Paused in Match Deck');
+    final activeBadge = !isGenderLocked && hasDeck;
+    final statusBg = activeBadge ? accentSoft : subtle;
+    final statusFg = activeBadge ? accentFg : colors.inkMuted;
+    final statusBorder = activeBadge
+        ? accentFg.withValues(alpha: isDark ? 0.30 : 0.22)
+        : colors.border;
+    final statusIcon = isGenderLocked
+        ? Icons.lock_outline
+        : (!hasDeck
+            ? Icons.layers_clear_outlined
+            : (isLive ? Icons.visibility : Icons.visibility_off));
+    final statusLabel = isGenderLocked
+        ? 'Gender required'
+        : (!hasDeck
+            ? 'Not created'
+            : (isLive ? 'Live' : 'Paused'));
+
+    final activePromptCount = (profile.leadPromptAnswer.trim().isNotEmpty ? 1 : 0) +
+        (profile.secondPromptAnswer.trim().isNotEmpty ? 1 : 0);
+    final metaLine = !hasDeck
+        ? 'Build your card for Campus Connect'
+        : (activePromptCount > 0
+            ? '$activePromptCount prompt${activePromptCount == 1 ? '' : 's'} active'
+            : (profile.vibeChips.isEmpty
+                ? 'Campus Connect card'
+                : '${profile.vibeChips.length} vibe${profile.vibeChips.length == 1 ? '' : 's'} active'));
 
     return Container(
       decoration: BoxDecoration(
         color: colors.cardSurface,
-        borderRadius: AppRadius.cardXlAll,
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(color: colors.border, width: 1),
       ),
-      padding: const EdgeInsets.all(AppSpacing.md),
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Wrap(
-            spacing: AppSpacing.xs,
-            runSpacing: AppSpacing.xs,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          // Header Row: "My Deck" + Status Pill | "Campus Connect"
+          Row(
             children: <Widget>[
-              Text(
-                'My Deck',
-                style: textTheme.titleMedium?.copyWith(color: colors.inkPrimary),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.xs,
-                  vertical: AppSpacing.xxs,
-                ),
-                decoration: BoxDecoration(
-                  color: statusBg,
-                  borderRadius: AppRadius.fullAll,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: <Widget>[
-                    Icon(
-                      statusIcon,
-                      size: 13,
-                      color: statusFg,
+                    Text(
+                      'My Deck',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: colors.inkPrimary,
+                      ),
                     ),
-                    const SizedBox(width: AppSpacing.xxs),
-                    Flexible(
-                      child: Text(
-                        statusLabel,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: statusFg,
-                          fontWeight: FontWeight.w600,
-                        ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: statusBg,
+                        borderRadius: AppRadius.fullAll,
+                        border: Border.all(color: statusBorder, width: 1),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            statusIcon,
+                            size: 12,
+                            color: statusFg,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              statusLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: statusFg,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
+              Text(
+                'Campus Connect',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: colors.inkMuted,
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: AppSpacing.xxs),
-          Text(
-            'This is the card stack others see when swiping in Campus Connect.',
-            style: textTheme.bodySmall?.copyWith(color: colors.inkMuted),
-          ),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: 14),
+
+          // Stack-Style Preview (rotated back card + front active deck card)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
             child: Stack(
               clipBehavior: Clip.none,
               children: <Widget>[
+                // Back rotated card
                 Positioned(
                   left: 20,
                   right: 20,
                   bottom: 0,
                   child: Transform.rotate(
-                    angle: 2.5 * math.pi / 180,
+                    angle: 2.0 * math.pi / 180,
                     child: Container(
-                      height: 64,
+                      height: 48,
                       decoration: BoxDecoration(
                         color: subtle,
-                        borderRadius: AppRadius.inputAll,
+                        borderRadius: BorderRadius.circular(16),
                         border: Border.all(color: colors.border, width: 1),
                       ),
                     ),
                   ),
                 ),
-                Positioned(
-                  left: 10,
-                  right: 10,
-                  bottom: 6,
-                  child: Transform.rotate(
-                    angle: -1.5 * math.pi / 180,
-                    child: Container(
-                      height: 64,
-                      decoration: BoxDecoration(
-                        color: colors.cardSurface,
-                        borderRadius: AppRadius.inputAll,
-                        border: Border.all(color: colors.border, width: 1),
-                      ),
-                    ),
-                  ),
-                ),
+                // Front active deck card
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 14),
+                  padding: const EdgeInsets.only(bottom: 10),
                   child: Material(
                     color: subtle,
-                    borderRadius: AppRadius.inputAll,
+                    borderRadius: BorderRadius.circular(16),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
                       onTap: onChangeDeck,
-                      borderRadius: AppRadius.inputAll,
+                      borderRadius: BorderRadius.circular(16),
                       child: Container(
                         decoration: BoxDecoration(
-                          borderRadius: AppRadius.inputAll,
+                          borderRadius: BorderRadius.circular(16),
                           border: Border.all(color: colors.border, width: 1),
                         ),
-                        padding: const EdgeInsets.all(AppSpacing.md),
+                        padding: const EdgeInsets.all(16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: <Widget>[
@@ -396,7 +426,7 @@ class ProfileDeckPreviewCard extends StatelessWidget {
                                   height: 36,
                                   decoration: BoxDecoration(
                                     color: colors.cardSurface,
-                                    borderRadius: AppRadius.mdAll,
+                                    borderRadius: BorderRadius.circular(12),
                                     border: Border.all(
                                       color: colors.border,
                                       width: 1,
@@ -406,7 +436,7 @@ class ProfileDeckPreviewCard extends StatelessWidget {
                                   child: hasDeck && preset.emoji.trim().isNotEmpty
                                       ? Text(
                                           preset.emoji,
-                                          style: const TextStyle(fontSize: 18),
+                                          style: const TextStyle(fontSize: 16),
                                         )
                                       : Icon(
                                           Icons.style_outlined,
@@ -416,7 +446,7 @@ class ProfileDeckPreviewCard extends StatelessWidget {
                                               : colors.inkMuted,
                                         ),
                                 ),
-                                const SizedBox(width: AppSpacing.xs),
+                                const SizedBox(width: 10),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
@@ -430,28 +460,26 @@ class ProfileDeckPreviewCard extends StatelessWidget {
                                                 : preset.title),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: textTheme.bodyMedium?.copyWith(
-                                          color: colors.inkPrimary,
-                                          fontWeight: FontWeight.w600,
+                                        style: TextStyle(
                                           fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: colors.inkPrimary,
                                         ),
                                       ),
                                       Text(
-                                        !hasDeck
-                                            ? 'Build your card for Campus Connect'
-                                            : (profile.vibeChips.isEmpty
-                                                ? 'Campus Connect card'
-                                                : '${profile.vibeChips.length} vibe${profile.vibeChips.length == 1 ? '' : 's'} · Campus Connect'),
+                                        metaLine,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: textTheme.labelSmall?.copyWith(
-                                          color: colors.inkMuted,
+                                        style: TextStyle(
+                                          fontSize: 11,
                                           fontWeight: FontWeight.w500,
+                                          color: colors.inkMuted,
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
+                                const SizedBox(width: 8),
                                 Icon(
                                   Icons.style,
                                   size: 18,
@@ -459,17 +487,20 @@ class ProfileDeckPreviewCard extends StatelessWidget {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: AppSpacing.sm),
+                            const SizedBox(height: 12),
                             Container(
                               decoration: BoxDecoration(
                                 color: colors.cardSurface,
-                                borderRadius: AppRadius.mdAll,
+                                borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
                                   color: colors.border,
                                   width: 1,
                                 ),
                               ),
-                              padding: const EdgeInsets.all(AppSpacing.sm),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: <Widget>[
@@ -478,42 +509,51 @@ class ProfileDeckPreviewCard extends StatelessWidget {
                                             ? 'Lead prompt'
                                             : profile.leadPromptLabel)
                                         .toUpperCase(),
-                                    style: textTheme.labelSmall?.copyWith(
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.8,
                                       color:
                                           hasDeck ? accentFg : colors.inkMuted,
-                                      fontWeight: FontWeight.w600,
-                                      letterSpacing: 0.6,
                                     ),
                                   ),
-                                  const SizedBox(height: AppSpacing.xxs),
+                                  const SizedBox(height: 3),
                                   Text(
                                     profile.leadPromptAnswer.trim().isEmpty
                                         ? (hasDeck
                                             ? 'Tap Edit my deck below to customize your Campus Connect card.'
                                             : 'Tap Create my deck below to set up your Campus Connect card.')
                                         : profile.leadPromptAnswer,
-                                    style: textTheme.bodySmall?.copyWith(
-                                      color: profile.leadPromptAnswer
-                                              .trim()
-                                              .isEmpty
-                                          ? colors.inkMuted
-                                          : colors.inkPrimary,
-                                    ),
+                                    style: profile.leadPromptAnswer
+                                            .trim()
+                                            .isEmpty
+                                        ? textTheme.bodySmall?.copyWith(
+                                            color: colors.inkMuted,
+                                          )
+                                        : AppTypography.playfairQuote(
+                                            fontSize: 15,
+                                            color: colors.inkPrimary,
+                                          ).copyWith(
+                                            fontWeight: FontWeight.w600,
+                                            height: 1.3,
+                                          ),
                                   ),
                                 ],
                               ),
                             ),
                             if (profile.vibeChips.isNotEmpty) ...<Widget>[
-                              const SizedBox(height: AppSpacing.sm),
+                              const SizedBox(height: 12),
                               Wrap(
-                                spacing: AppSpacing.xs,
-                                runSpacing: AppSpacing.xs,
+                                spacing: 6,
+                                runSpacing: 6,
                                 children: profile.vibeChips
                                     .map(
                                       (chip) => Container(
                                         padding: const EdgeInsets.symmetric(
-                                          horizontal: AppSpacing.xs,
-                                          vertical: AppSpacing.xxs,
+                                          horizontal: 10,
+                                          vertical: 4,
                                         ),
                                         decoration: BoxDecoration(
                                           color: colors.cardSurface,
@@ -525,9 +565,10 @@ class ProfileDeckPreviewCard extends StatelessWidget {
                                         ),
                                         child: Text(
                                           chip,
-                                          style: textTheme.labelSmall?.copyWith(
-                                            color: colors.inkMuted,
+                                          style: TextStyle(
+                                            fontSize: 11,
                                             fontWeight: FontWeight.w500,
+                                            color: colors.inkMuted,
                                           ),
                                         ),
                                       ),
@@ -544,12 +585,12 @@ class ProfileDeckPreviewCard extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: 14),
           ProfileCtaButton(
             label: hasDeck ? 'Edit my deck' : 'Create my deck',
-            icon: hasDeck ? Icons.edit_outlined : Icons.add_circle_outline,
-            backgroundColor: colors.inkPrimary,
-            foregroundColor: colors.canvas,
+            icon: hasDeck ? Icons.swap_horiz : Icons.add_circle_outline,
+            backgroundColor: accentSolid,
+            foregroundColor: ProfileStyleTokens.onAccentSolid(),
             onPressed: onChangeDeck,
           ),
         ],

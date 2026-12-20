@@ -150,20 +150,13 @@ class MediaUploadService {
             audioCacheDirectoryProvider ?? _defaultAudioCacheDirectory;
 
   static Future<Directory> _defaultAudioCacheDirectory() async {
-    final isFlutterTest =
-        !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
-    if (isFlutterTest) {
-      final temp = await getTemporaryDirectory();
-      return Directory('${temp.path}/whisper_cache');
-    }
-    try {
-      final support = await getApplicationSupportDirectory();
-      return Directory('${support.path}/whisper_cache');
-    } catch (_) {
-      final temp = await getTemporaryDirectory();
-      return Directory('${temp.path}/whisper_cache');
-    }
+    final temp = await getTemporaryDirectory();
+    return Directory('${temp.path}/whisper_cache');
   }
+
+  static const int maxAudioCacheBytes = 30 * 1024 * 1024; // 30 MB
+  static const int maxAudioCacheEntries = 60;
+  static const Duration maxAudioCacheAge = Duration(days: 7);
 
   static const int maxImageBytes = 2 * 1024 * 1024; // 2 MB
   static const int maxVideoBytes = 10 * 1024 * 1024; // 10 MB
@@ -177,6 +170,7 @@ class MediaUploadService {
   final Future<Directory> Function() _audioCacheDirectoryProvider;
   final Map<String, Future<String?>> _audioCacheInFlight =
       <String, Future<String?>>{};
+  final Map<String, String> _mediaIdByUrl = <String, String>{};
 
   /// Picks and compresses an image (`maxWidth: 1080`, JPEG 78%, `keepExif: false`, <= 2MB).
   Future<PreparedMediaFile?> pickAndCompressImage(ImageSource source) async {
@@ -391,7 +385,23 @@ class MediaUploadService {
       },
     );
 
+    unawaited(_deleteTempFileIfOwned(media.file));
     return UploadedMediaResult(mediaId: mediaId, publicUrl: publicUrl);
+  }
+
+  Future<void> _deleteTempFileIfOwned(File file) async {
+    try {
+      final path = file.path;
+      final fileName = file.uri.pathSegments.isEmpty
+          ? ''
+          : file.uri.pathSegments.last;
+      final isOwnedTemp = fileName.startsWith('trashly_img_') ||
+          fileName.startsWith('trashly_edit_') ||
+          path.contains('video_compress');
+      if (isOwnedTemp && file.existsSync()) {
+        await file.delete();
+      }
+    } catch (_) {}
   }
 
   /// Uploads a recorded whisper voice note (<= 45s, <= 1 MB) via multipart POST.
@@ -526,11 +536,20 @@ class MediaUploadService {
     String? audioUrl,
     String? mediaId,
   }) async {
+    final trimmedMediaId = mediaId?.trim() ?? '';
     var resolved = resolvePlayableUrl(audioUrl);
-    if (resolved == null && mediaId != null && mediaId.trim().isNotEmpty) {
-      resolved = await fetchAudioStreamUrl(mediaId);
+    if (resolved == null && trimmedMediaId.isNotEmpty) {
+      final cachedFile = await _findCachedAudioByMediaId(trimmedMediaId);
+      if (cachedFile != null) {
+        return AudioStreamSource(url: Uri.file(cachedFile.path).toString());
+      }
+      resolved = await fetchAudioStreamUrl(trimmedMediaId);
     }
     if (resolved == null || resolved.isEmpty) return null;
+
+    if (trimmedMediaId.isNotEmpty) {
+      _mediaIdByUrl[resolved] = trimmedMediaId;
+    }
 
     Map<String, String>? headers;
     if (_isSameOriginUrl(resolved)) {
@@ -540,6 +559,29 @@ class MediaUploadService {
       }
     }
     return AudioStreamSource(url: resolved, headers: headers);
+  }
+
+  Future<File?> _findCachedAudioByMediaId(String mediaId) async {
+    try {
+      final cacheDir = await _audioCacheDirectoryProvider();
+      if (!cacheDir.existsSync()) return null;
+      final existing =
+          _findExistingCachedAudio(cacheDir, _mediaIdCacheKey(mediaId));
+      if (existing == null) return null;
+      final modified = existing.lastModifiedSync();
+      if (DateTime.now().difference(modified) > maxAudioCacheAge) {
+        await existing.delete();
+        return null;
+      }
+      return existing;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _mediaIdCacheKey(String mediaId) {
+    final safe = mediaId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    return 'wh_id_$safe';
   }
 
   /// Downloads remote whisper audio into app-private cache storage and returns
@@ -572,10 +614,29 @@ class MediaUploadService {
         await cacheDir.create(recursive: true);
       }
 
-      final cacheKey = _stableCacheKey(url);
-      final existing = _findExistingCachedAudio(cacheDir, cacheKey);
+      final associatedMediaId = _mediaIdByUrl[url];
+      final cacheKey = (associatedMediaId != null && associatedMediaId.isNotEmpty)
+          ? _mediaIdCacheKey(associatedMediaId)
+          : _stableCacheKey(url);
+      final existing = _findExistingCachedAudio(cacheDir, cacheKey) ??
+          ((associatedMediaId != null && associatedMediaId.isNotEmpty)
+              ? _findExistingCachedAudio(cacheDir, _stableCacheKey(url))
+              : null);
       if (existing != null) {
-        return existing.path;
+        final now = DateTime.now();
+        try {
+          final modified = existing.lastModifiedSync();
+          if (now.difference(modified) > maxAudioCacheAge) {
+            await existing.delete();
+          } else {
+            if (now.difference(modified) > const Duration(minutes: 5)) {
+              unawaited(existing.setLastModified(now).catchError((_) => existing));
+            }
+            return existing.path;
+          }
+        } catch (_) {
+          return existing.path;
+        }
       }
 
       final withAuth =
@@ -598,11 +659,99 @@ class MediaUploadService {
         await targetFile.delete();
       }
       await tmpFile.rename(targetFile.path);
+      unawaited(_evictAudioCacheIfNeeded(cacheDir));
       return targetFile.path;
     } catch (error) {
       debugPrint('Failed to cache whisper audio: $error');
       return null;
     }
+  }
+
+  Future<void> _evictAudioCacheIfNeeded(Directory cacheDir) async {
+    try {
+      if (!cacheDir.existsSync()) return;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final entries = <({File file, int size, int modifiedMs})>[];
+      var totalBytes = 0;
+
+      await for (final entity in cacheDir.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final name = entity.uri.pathSegments.last;
+        if (name.endsWith('.part')) {
+          try {
+            await entity.delete();
+          } catch (_) {}
+          continue;
+        }
+        try {
+          final stat = await entity.stat();
+          final modifiedMs = stat.modified.millisecondsSinceEpoch;
+          if (stat.size <= 0 ||
+              (nowMs - modifiedMs) > maxAudioCacheAge.inMilliseconds) {
+            await entity.delete();
+            continue;
+          }
+          entries.add((file: entity, size: stat.size, modifiedMs: modifiedMs));
+          totalBytes += stat.size;
+        } catch (_) {}
+      }
+
+      if (totalBytes <= maxAudioCacheBytes &&
+          entries.length <= maxAudioCacheEntries) {
+        return;
+      }
+
+      entries.sort((a, b) => a.modifiedMs.compareTo(b.modifiedMs));
+      var count = entries.length;
+      for (final entry in entries) {
+        if (totalBytes <= maxAudioCacheBytes && count <= maxAudioCacheEntries) {
+          break;
+        }
+        try {
+          await entry.file.delete();
+          totalBytes -= entry.size;
+          count -= 1;
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  /// Clears all cached whisper audio files (e.g. on logout/account deletion).
+  Future<void> clearAudioCache() async {
+    _mediaIdByUrl.clear();
+    try {
+      final cacheDir = await _audioCacheDirectoryProvider();
+      if (cacheDir.existsSync()) {
+        await cacheDir.delete(recursive: true);
+      }
+    } catch (_) {}
+  }
+
+  /// Removes stale temporary upload compression files older than [maxAge].
+  Future<void> cleanupStaleTempUploads({
+    Duration maxAge = const Duration(hours: 24),
+  }) async {
+    if (kIsWeb) return;
+    try {
+      final tempDir = await getTemporaryDirectory();
+      if (!tempDir.existsSync()) return;
+      final cutoffMs =
+          DateTime.now().millisecondsSinceEpoch - maxAge.inMilliseconds;
+      await for (final entity in tempDir.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final name = entity.uri.pathSegments.last;
+        if (!name.startsWith('trashly_img_') &&
+            !name.startsWith('trashly_edit_')) {
+          continue;
+        }
+        try {
+          final stat = await entity.stat();
+          if (stat.modified.millisecondsSinceEpoch < cutoffMs) {
+            await entity.delete();
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
   }
 
   String _stableCacheKey(String url) {

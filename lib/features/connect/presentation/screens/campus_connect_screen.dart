@@ -14,20 +14,22 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/widgets/gender_required_notice.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_chrome_visibility.dart';
 import '../../../../core/widgets/trashly_logo.dart';
 import '../../../../core/widgets/trashly_shell_scaffold.dart';
-import '../../../../core/widgets/trashly_skeleton.dart';
 import '../../../profile/presentation/providers/profile_provider.dart';
 import '../../domain/models/connect_models.dart';
 import '../providers/connect_provider.dart';
 import '../widgets/connect_action_dock.dart';
 import '../widgets/connect_deck_gate_view.dart';
+import '../widgets/connect_deck_loading_view.dart';
 import '../widgets/connect_empty_state.dart';
 import '../widgets/connect_profile_card.dart';
 import '../widgets/connect_sheets.dart';
 import 'connect_requests_screen.dart';
+import 'mutual_match_screen.dart';
 
 bool get _isFlutterTest =>
     !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
@@ -76,7 +78,8 @@ class _CampusConnectScreenState extends ConsumerState<CampusConnectScreen>
           await ref.read(profileProvider.notifier).refreshProfile();
           if (!mounted) return;
         }
-        if (ref.read(profileProvider).hasConfiguredDeck) {
+        if (!ref.read(sessionProvider).isGenderMissing &&
+            ref.read(profileProvider).hasConfiguredDeck) {
           await ref.read(connectProvider.notifier).ensureLoaded();
         }
       }());
@@ -225,7 +228,7 @@ class _CampusConnectScreenState extends ConsumerState<CampusConnectScreen>
 
     if (result.isMutualMatch) {
       unawaited(
-        showMutualMatchSheet(
+        showMutualMatchScreen(
           context,
           profile: liked,
           onMessagePressed: () =>
@@ -274,12 +277,19 @@ class _CampusConnectScreenState extends ConsumerState<CampusConnectScreen>
     ref.listen<bool>(
       profileProvider.select((p) => p.hasConfiguredDeck),
       (previous, next) {
-        if (previous != true && next == true) {
+        if (previous != true &&
+            next == true &&
+            !ref.read(sessionProvider).isGenderMissing &&
+            ref.read(connectProvider).profiles.isEmpty &&
+            !ref.read(connectProvider).isLoading) {
           unawaited(ref.read(connectProvider.notifier).loadDeck());
         }
       },
     );
 
+    final isGenderMissing = ref.watch(
+      sessionProvider.select((s) => s.isGenderMissing),
+    );
     final hasConfiguredDeck = ref.watch(
       profileProvider.select((p) => p.hasConfiguredDeck),
     );
@@ -329,7 +339,20 @@ class _CampusConnectScreenState extends ConsumerState<CampusConnectScreen>
                         child: Center(
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 380),
-                            child: !hasConfiguredDeck
+                            child: isGenderMissing
+                                ? GenderRequiredGateView(
+                                    featureTitle: 'Campus Connect Deck',
+                                    actionLabel: 'Back to Campus Feed',
+                                    onAction: () {
+                                      final router = GoRouter.maybeOf(context);
+                                      if (router != null) {
+                                        router.go(AppRoutes.feed);
+                                      } else {
+                                        Navigator.of(context).maybePop();
+                                      }
+                                    },
+                                  )
+                                : !hasConfiguredDeck
                                 ? const ConnectDeckGateView(
                                     featureTitle: 'Campus Connect',
                                     description:
@@ -386,7 +409,7 @@ class _CampusConnectScreenState extends ConsumerState<CampusConnectScreen>
                                       // Stacked Peeking Deck + Active Card
                                       if (state.isLoading &&
                                           activeProfile == null)
-                                        const TrashlyConnectSkeleton()
+                                        const ConnectDeckLoadingView()
                                       else if (activeProfile != null)
                                         Padding(
                                           padding: const EdgeInsets.only(

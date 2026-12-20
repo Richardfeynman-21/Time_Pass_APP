@@ -9,7 +9,7 @@ import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/theme_provider.dart';
 import '../../../../core/widgets/stitch_toast.dart';
-import '../../../../core/widgets/trashly_icon_button.dart';
+import '../../../../core/widgets/trashly_action_sheet.dart';
 import '../providers/profile_provider.dart';
 import 'profile_shared_widgets.dart';
 
@@ -33,88 +33,17 @@ Future<void> _showProfileSheet({
   required String title,
   required Widget Function(BuildContext sheetContext) builder,
 }) {
-  return showModalBottomSheet<void>(
+  return showTrashlySheet<void>(
     context: context,
-    useRootNavigator: true,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
-    builder: (sheetContext) {
-      final colors = sheetContext.trashlyColors;
-      final textTheme = Theme.of(sheetContext).textTheme;
-      final bottomInset = MediaQuery.viewInsetsOf(sheetContext).bottom;
-
-      return Padding(
-        padding: EdgeInsets.only(bottom: bottomInset),
-        child: Container(
-          decoration: BoxDecoration(
-            color: colors.cardSurface,
-            borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(AppRadius.cardXl),
-            ),
-            border: Border(
-              top: BorderSide(color: colors.border, width: 1),
-            ),
-          ),
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.xl,
-            AppSpacing.sm,
-            AppSpacing.xl,
-            AppSpacing.xl,
-          ),
-          child: SafeArea(
-            top: false,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: colors.border,
-                        borderRadius: AppRadius.fullAll,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: Text(
-                          title,
-                          style: textTheme.titleLarge?.copyWith(
-                            color: colors.inkPrimary,
-                          ),
-                        ),
-                      ),
-                      TrashlyIconButton(
-                        icon: Icons.close,
-                        semanticLabel: 'Close',
-                        backgroundColor:
-                            ProfileStyleTokens.subtleSurface(sheetContext),
-                        iconColor: colors.inkMuted,
-                        visualSize: 36,
-                        iconSize: 20,
-                        onPressed: () {
-                          if (sheetContext.mounted) {
-                            Navigator.of(sheetContext).pop();
-                          }
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  builder(sheetContext),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    },
+    title: title,
+    showCloseButton: true,
+    contentPadding: const EdgeInsets.fromLTRB(
+      AppSpacing.lg,
+      AppSpacing.sm,
+      AppSpacing.lg,
+      AppSpacing.lg,
+    ),
+    builder: builder,
   );
 }
 

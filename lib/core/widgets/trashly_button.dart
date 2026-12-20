@@ -26,6 +26,10 @@ class TrashlyButton extends StatefulWidget {
     this.trailingIcon,
     this.isLoading = false,
     this.isExpanded = false,
+    this.gradient,
+    this.backgroundColor,
+    this.foregroundColor,
+    this.borderColor,
   });
 
   final String label;
@@ -36,6 +40,10 @@ class TrashlyButton extends StatefulWidget {
   final IconData? trailingIcon;
   final bool isLoading;
   final bool isExpanded;
+  final Gradient? gradient;
+  final Color? backgroundColor;
+  final Color? foregroundColor;
+  final Color? borderColor;
 
   @override
   State<TrashlyButton> createState() => _TrashlyButtonState();
@@ -61,7 +69,8 @@ class _TrashlyButtonState extends State<TrashlyButton> {
         ? AppSpacing.lg
         : AppSpacing.md;
 
-    final (Color bg, Color fg, Color? borderColor) = switch (widget.variant) {
+    final (Color resolvedBg, Color resolvedFg, Color? resolvedBorder) =
+        switch (widget.variant) {
       TrashlyButtonVariant.primary => (
           colors.primaryAction,
           colors.onPrimaryAction,
@@ -84,9 +93,14 @@ class _TrashlyButtonState extends State<TrashlyButton> {
         ),
     };
 
-    final effectiveBg = enabled || bg == Colors.transparent
-        ? bg
-        : bg.withValues(alpha: 0.45);
+    final bg = widget.backgroundColor ?? resolvedBg;
+    final fg = widget.foregroundColor ?? resolvedFg;
+    final borderColor = widget.borderColor ?? resolvedBorder;
+    final activeGradient = enabled ? widget.gradient : null;
+
+    final effectiveBg = activeGradient != null
+        ? Colors.transparent
+        : (enabled || bg == Colors.transparent ? bg : bg.withValues(alpha: 0.45));
     final effectiveFg = enabled ? fg : fg.withValues(alpha: 0.45);
     final effectiveBorder = borderColor == null
         ? BorderSide.none
@@ -186,21 +200,28 @@ class _TrashlyButtonState extends State<TrashlyButton> {
             minHeight: minHeight,
           ),
           child: Material(
-            color: effectiveBg,
+            color: Colors.transparent,
             elevation: 0,
             shape: RoundedRectangleBorder(
               borderRadius: AppRadius.pillAll,
               side: effectiveBorder,
             ),
             clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: enabled ? handleTap : null,
-              onHighlightChanged: enabled ? _setPressed : null,
-              borderRadius: AppRadius.pillAll,
-              highlightColor: colors.surfacePressed.withValues(alpha: 0.35),
-              child: Center(
-                widthFactor: widget.isExpanded ? null : 1.0,
-                child: content,
+            child: Ink(
+              decoration: BoxDecoration(
+                color: activeGradient == null ? effectiveBg : null,
+                gradient: activeGradient,
+                borderRadius: AppRadius.pillAll,
+              ),
+              child: InkWell(
+                onTap: enabled ? handleTap : null,
+                onHighlightChanged: enabled ? _setPressed : null,
+                borderRadius: AppRadius.pillAll,
+                highlightColor: colors.surfacePressed.withValues(alpha: 0.35),
+                child: Center(
+                  widthFactor: widget.isExpanded ? null : 1.0,
+                  child: content,
+                ),
               ),
             ),
           ),

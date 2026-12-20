@@ -8,6 +8,7 @@ import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/trashly_avatar.dart';
+import '../../../../core/widgets/trashly_gender_tag.dart';
 import '../../domain/models/thread_models.dart';
 
 /// X-style connected thread comment row with vertical thread spine and zero nested boxes.
@@ -61,6 +62,10 @@ class ThreadCommentTile extends StatelessWidget {
                 children: <Widget>[
                   TrashlyAvatar(
                     imageUrl: comment.authorAvatarUrl,
+                    assetPath: TrashlyAnonAvatars.assetForPost(
+                      itemId: 'comment:${comment.id}',
+                      authorHandle: comment.authorHandle,
+                    ),
                     emoji: comment.authorAvatarEmoji,
                     initials: _initialsFromHandle(comment.authorHandle),
                     size: avatarSize,
@@ -106,6 +111,12 @@ class ThreadCommentTile extends StatelessWidget {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
+                              if (TrashlyGenderTag.isDisplayable(
+                                  comment.genderLabel))
+                                TrashlyGenderTag(
+                                  label: comment.genderLabel,
+                                  compact: true,
+                                ),
                               if (comment.isOp)
                                 Container(
                                   padding: const EdgeInsets.symmetric(

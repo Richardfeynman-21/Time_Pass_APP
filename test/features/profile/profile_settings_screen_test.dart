@@ -202,8 +202,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Not created yet'), findsNWidgets(2));
-        expect(find.text('Live in Match Deck'), findsNothing);
+        expect(find.text('Not created'), findsOneWidget);
+        expect(find.text('Not created yet'), findsOneWidget);
+        expect(find.text('Live'), findsNothing);
         expect(find.text('No deck created yet'), findsOneWidget);
         expect(find.text('Create my deck'), findsNWidgets(2));
 
@@ -244,6 +245,7 @@ void main() {
 
           await tester.pumpWidget(
             ProviderScope(
+              key: ValueKey<String>('live_${theme.brightness.name}'),
               overrides: liveBackend.overrides,
               child: MaterialApp.router(
                 theme: theme,
@@ -253,7 +255,7 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          expect(find.text('Live in Match Deck'), findsOneWidget);
+          expect(find.text('Live'), findsOneWidget);
           expect(tester.takeException(), isNull);
 
           await tester.ensureVisible(find.text('Edit my deck').first);
@@ -280,6 +282,7 @@ void main() {
 
           await tester.pumpWidget(
             ProviderScope(
+              key: ValueKey<String>('paused_${theme.brightness.name}'),
               overrides: pausedBackend.overrides,
               child: MaterialApp(
                 theme: theme,
@@ -289,7 +292,7 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          expect(find.text('Paused in Match Deck'), findsOneWidget);
+          expect(find.text('Paused'), findsOneWidget);
           expect(tester.takeException(), isNull);
         }
       },

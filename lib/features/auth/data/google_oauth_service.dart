@@ -111,10 +111,6 @@ class ApiGoogleOAuthService implements GoogleOAuthService {
           _deepLinkCompleter = Completer<String?>();
         }
 
-        if (wokeFromDeepLink) {
-          await Future<void>.delayed(const Duration(milliseconds: 200));
-        }
-
         final sessionPayload = await _tryFetchSession(
           sessionId,
           retries: wokeFromDeepLink ? 4 : 1,

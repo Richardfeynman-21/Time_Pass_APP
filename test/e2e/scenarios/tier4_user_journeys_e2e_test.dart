@@ -330,16 +330,6 @@ Finder _findWhisperStopRecordButton() {
   return find.byWidgetPredicate((_) => false);
 }
 
-Finder _findInteractiveExactText(String label) {
-  return find.byElementPredicate((element) {
-    final w = element.widget;
-    if (w is! Text) return false;
-    final value = w.data ?? w.textSpan?.toPlainText() ?? '';
-    return value == label &&
-        _hasInteractiveAncestor(element, excludeShellNav: true);
-  });
-}
-
 Finder _findInteractiveButtonInSheet(List<String> candidates) {
   final sheet = find.byType(BottomSheet);
   final scope = sheet.evaluate().isNotEmpty ? sheet.last : null;
@@ -636,13 +626,13 @@ void main() {
           await tapShellDestination(tester, 'Confess');
           expect(_findTextInsensitive('Guess Who'), findsWidgets);
 
-          final postButton = _findInteractiveExactText('Post');
+          final postButton = find.byType(FloatingActionButton).first;
           await _scrollToAndTap(tester, postButton);
           expect(
             router.routeInformationProvider.value.uri.path,
             AppRoutes.confessionNew,
           );
-          expect(find.text('New Confession'), findsOneWidget);
+          expect(find.text('Post confession'), findsWidgets);
 
           final bodyField = find.byKey(
             const ValueKey<String>('new_confession_body_field'),
@@ -672,11 +662,11 @@ void main() {
           );
           await pumpAndSettleBounded(tester);
 
-          final publishButton = find.text('Publish').first;
+          final publishButton = find.text('Post confession').last;
           await _scrollToAndTap(tester, publishButton);
 
           // Anti-doxx protection must block submission and show privacy error.
-          expect(find.text('New Confession'), findsOneWidget);
+          expect(find.text('Post confession'), findsWidgets);
           expect(
             router.routeInformationProvider.value.uri.path,
             AppRoutes.confessionNew,
@@ -697,7 +687,7 @@ void main() {
           await pumpAndSettleBounded(tester);
           await _scrollToAndTap(tester, publishButton);
 
-          expect(find.text('New Confession'), findsNothing);
+          expect(find.text('Post confession'), findsNothing);
           expect(
             router.routeInformationProvider.value.uri.path,
             AppRoutes.confessions,

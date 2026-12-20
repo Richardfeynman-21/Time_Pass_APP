@@ -15,7 +15,6 @@ import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_chrome_visibility.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../../auth/domain/models/auth_models.dart';
-import '../../../auth/presentation/screens/campus_tour_screen.dart';
 import '../../domain/models/my_activity_models.dart';
 import '../../domain/models/profile_models.dart';
 import '../providers/profile_provider.dart';
@@ -183,6 +182,9 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
     final profile = ref.watch(profileProvider);
     final presetsBundle = ref.watch(deckPresetsProvider);
     final session = ref.watch(sessionProvider);
+    final isGenderMissing = ref.watch(
+      sessionProvider.select((s) => s.isGenderMissing),
+    );
     final preset = profile.activeDeckId.isEmpty
         ? const MatchDeckPreset.empty()
         : presetsBundle.presets.firstWhere(
@@ -217,7 +219,7 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
             child: RefreshIndicator(
               onRefresh: () async {
                 await Future.wait(<Future<void>>[
-                  ref.read(profileProvider.notifier).refreshProfile(),
+                  ref.read(profileProvider.notifier).refreshProfile(force: true),
                   ref.read(deckPresetsProvider.notifier).loadPresets(force: true),
                 ]);
               },
@@ -508,6 +510,7 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                         ProfileDeckPreviewCard(
                           profile: profile,
                           preset: preset,
+                          isGenderLocked: isGenderMissing,
                           onChangeDeck: () => _pushRoute(
                             AppRoutes.profileChangeDeck,
                             const ChangeDeckScreen(),
@@ -521,10 +524,14 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                           children: <Widget>[
                             ProfileSettingsTile(
                               icon: Icons.style_outlined,
-                              title: profile.hasConfiguredDeck
-                                  ? 'Edit my deck'
-                                  : 'Create my deck',
-                              subtitle: _deckSummary(profile, preset),
+                              title: isGenderMissing
+                                  ? 'Match deck unavailable'
+                                  : (profile.hasConfiguredDeck
+                                      ? 'Edit my deck'
+                                      : 'Create my deck'),
+                              subtitle: isGenderMissing
+                                  ? 'Gender not specified on account'
+                                  : _deckSummary(profile, preset),
                               onTap: () => _pushRoute(
                                 AppRoutes.profileChangeDeck,
                                 const ChangeDeckScreen(),
@@ -593,32 +600,6 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                               onTap: () => unawaited(
                                 showAppearanceSheet(context, ref),
                               ),
-                            ),
-                            ProfileSettingsTile(
-                              icon: Icons.explore_outlined,
-                              title: 'Campus guide',
-                              subtitle:
-                                  'Quick tour of what is where and what options mean',
-                              onTap: () {
-                                ref
-                                    .read(sessionProvider.notifier)
-                                    .startAppTour();
-                                final router = GoRouter.maybeOf(context);
-                                if (router != null) {
-                                  router.go(AppRoutes.onboardingTour);
-                                } else {
-                                  unawaited(
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) =>
-                                            const CampusTourScreen(
-                                          isReplay: true,
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                }
-                              },
                             ),
                             ProfileSettingsTile(
                               icon: Icons.help_outline,

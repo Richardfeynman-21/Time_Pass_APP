@@ -222,6 +222,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'id': '1',
         'kind': 'movies',
         'author_handle': '@velvet_chai',
+        'gender_label': 'Female',
         'author_meta': "CSE '26 · 18m ago",
         'author_badge': 'OP',
         'zone_label': 'Main Gate',
@@ -249,6 +250,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
           <String, dynamic>{
             'id': 'c1',
             'author_handle': '@silent_circuit',
+            'gender_label': 'Male',
             'is_op': false,
             'author_meta': "ECE '25",
             'body': 'Count me in for the 9:45 PM show!',
@@ -260,6 +262,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
               <String, dynamic>{
                 'id': 'c1_r1',
                 'author_handle': '@velvet_chai',
+                'gender_label': 'Female',
                 'is_op': true,
                 'body': 'Awesome, locking 3 seats near row J.',
                 'score': 7,
@@ -273,6 +276,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
           <String, dynamic>{
             'id': 'c2',
             'author_handle': '@campus_runner',
+            'gender_label': 'Male',
             'is_op': false,
             'body': 'Extra masala dosa before we leave?',
             'score': 5,
@@ -308,6 +312,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
         ),
         'kind': 'whisper_audio',
         'author_meta': "ECE '25 · 1h ago",
+        'gender_label': 'Male',
         'author_badge': "ECE '25",
         'body': 'Late-night breeze and zero assignments pending for once.',
         'score': 37,
@@ -458,6 +463,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
       <String, dynamic>{
         'id': 'conf_204',
         'number': 204,
+        'confession_title': 'Guess Who',
         'author_handle': '@anonymous',
         'gender_label': 'Female',
         'time_ago': '24m ago',
@@ -485,6 +491,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
       <String, dynamic>{
         'id': 'conf_202',
         'number': 202,
+        'confession_title': 'Guess Who',
         'author_handle': '@anonymous',
         'gender_label': 'Male',
         'time_ago': '1h ago',
@@ -632,6 +639,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'handle': '@coffee_at_2am',
         'gender_label': 'Female',
         'gender_symbol': '♀',
+        'is_online': true,
         'verification_label': "Verified NITW · CSE '25",
         'prompts': <Map<String, dynamic>>[
           <String, dynamic>{
@@ -706,6 +714,9 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'handle': '@coffee_at_2am',
         'initials': 'CA',
         'emoji': '☕',
+        'gender_label': 'Female',
+        'gender_symbol': '♀',
+        'is_online': true,
         'ring_colors': <String>['#2563EB', '#60A5FA'],
         'conversation_id': '1',
       },
@@ -714,9 +725,13 @@ class DemoBackendAdapter implements HttpClientAdapter {
     conversations = <Map<String, dynamic>>[
       <String, dynamic>{
         'id': '1',
+        'peer_id': 'p1',
         'handle': '@coffee_at_2am',
         'initials': 'CA',
         'emoji': '☕',
+        'gender_label': 'Female',
+        'gender_symbol': '♀',
+        'is_online': true,
         'is_verified': true,
         'is_encrypted': true,
         'time_ago': '2m ago',
@@ -743,9 +758,13 @@ class DemoBackendAdapter implements HttpClientAdapter {
       },
       <String, dynamic>{
         'id': '2',
+        'peer_id': 'p2',
         'handle': '@botanics_dept',
         'initials': 'BD',
         'emoji': '🌿',
+        'gender_label': 'Female',
+        'gender_symbol': '♀',
+        'is_online': false,
         'is_verified': true,
         'is_encrypted': true,
         'time_ago': '19m ago',
@@ -765,16 +784,20 @@ class DemoBackendAdapter implements HttpClientAdapter {
       },
       <String, dynamic>{
         'id': '3',
+        'peer_id': 'p3',
         'handle': '@night_owl_404',
         'initials': 'NO',
         'emoji': '🦉',
+        'gender_label': 'Male',
+        'gender_symbol': '♂',
+        'is_online': false,
         'is_verified': true,
         'is_encrypted': true,
         'time_ago': '45m ago',
         'unread_count': 0,
         'is_read_receipt_shown': false,
         'is_muted': false,
-        'reveal_status': 'anonymous',
+        'reveal_status': 'peerRequested',
         'messages': <Map<String, dynamic>>[
           <String, dynamic>{
             'id': 'm_31',
@@ -787,9 +810,13 @@ class DemoBackendAdapter implements HttpClientAdapter {
       },
       <String, dynamic>{
         'id': '4',
+        'peer_id': 'p4_vinyl',
         'handle': '@campus_vinyl',
         'initials': 'CV',
         'emoji': '🎧',
+        'gender_label': 'Male',
+        'gender_symbol': '♂',
+        'is_online': false,
         'is_verified': true,
         'is_encrypted': true,
         'time_ago': '1h ago',
@@ -1531,9 +1558,12 @@ class DemoBackendAdapter implements HttpClientAdapter {
     }
     if (method == 'POST' && path == '/confessions') {
       final nextNum = 206 + _idSeq++;
+      final rawTitle = (body['confession_title'] as String? ?? '').trim();
+      final resolvedTitle = rawTitle.isEmpty ? 'Guess Who' : rawTitle;
       final created = <String, dynamic>{
         'id': 'conf_$nextNum',
         'number': nextNum,
+        'confession_title': resolvedTitle,
         'author_handle': '@anonymous',
         'gender_label': 'Female',
         'time_ago': 'Just now',
@@ -1553,7 +1583,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'author_handle': '@anonymous',
         'gender_label': created['gender_label'],
         'time_ago': 'Just now',
-        'title': 'Confession #$nextNum · Guess Who',
+        'title': 'Confession #$nextNum · $resolvedTitle',
         'body': created['body'],
         'score': 1,
         'user_vote': 'up',
@@ -1812,9 +1842,13 @@ class DemoBackendAdapter implements HttpClientAdapter {
           : 'CT';
       final newConv = <String, dynamic>{
         'id': 'chat_${++_idSeq}',
+        'peer_id': profile['id'],
         'handle': handle,
         'initials': initials,
         'emoji': profile['emoji'] ?? '✨',
+        'gender_label': profile['gender_label'],
+        'gender_symbol': profile['gender_symbol'],
+        'is_online': profile['is_online'] ?? false,
         'is_verified': true,
         'is_encrypted': true,
         'time_ago': 'Just now',
@@ -1904,19 +1938,52 @@ class DemoBackendAdapter implements HttpClientAdapter {
       }
       final msgs = conv['messages'] as List<Map<String, dynamic>>;
       if (method == 'GET') {
+        if ((query['mark_read'] ?? '').toLowerCase() == 'true') {
+          conv['unread_count'] = 0;
+        }
+        final limit = (int.tryParse(query['limit'] ?? '') ?? 20).clamp(1, 100);
+        final offset = (int.tryParse(query['cursor'] ?? '') ?? 0).clamp(0, msgs.length);
+        final newestFirst = msgs.reversed.toList(growable: false);
+        final end = (offset + limit).clamp(0, newestFirst.length);
+        final page = newestFirst.sublist(offset, end);
+        final nextCursor = end < newestFirst.length ? '$end' : null;
         return _jsonResponse(200, <String, dynamic>{
-          'items': msgs,
-          'next_cursor': null,
+          'items': page,
+          'next_cursor': nextCursor,
         });
       }
       if (method == 'POST') {
+        final replyToId = body['reply_to_message_id']?.toString();
+        Map<String, dynamic>? replyTarget;
+        if (replyToId != null && replyToId.isNotEmpty) {
+          for (final m in msgs) {
+            if (m['id']?.toString() == replyToId) {
+              replyTarget = m;
+              break;
+            }
+          }
+        }
+        final replyText = replyTarget == null
+            ? null
+            : ((replyTarget['text'] as String? ?? '').trim().isNotEmpty
+                ? replyTarget['text'] as String
+                : (replyTarget['audio_url'] != null
+                    ? 'Voice note'
+                    : (replyTarget['media_url'] != null
+                        ? 'Photo'
+                        : 'Message')));
         final created = <String, dynamic>{
           'id': 'm_${++_idSeq}',
           'sender_label': 'You',
           'is_outbound': true,
           'text': body['text'] ?? '',
           'timestamp_label': 'Now',
-          'reply_to_message_id': body['reply_to_message_id'],
+          'reply_to_message_id': replyToId,
+          'reply_preview_text': ?replyText,
+          if (replyTarget != null)
+            'reply_to_sender_label': replyTarget['is_outbound'] == true
+                ? 'yourself'
+                : (conv['handle'] as String? ?? replyTarget['sender_label']),
           'audio_url':
               body['audio_media_id'] != null ? 'https://cdn.example/a.m4a' : null,
           'audio_duration_label':
@@ -1939,18 +2006,31 @@ class DemoBackendAdapter implements HttpClientAdapter {
         RegExp(r'^/chats/([^/]+)/reveal$').firstMatch(path);
     if (method == 'POST' && chatRevealMatch != null) {
       final id = chatRevealMatch.group(1)!;
+      final accept = body['accept'] as bool? ?? true;
       for (final c in conversations) {
         if (c['id'] == id) {
+          if (!accept) {
+            c['reveal_status'] = 'anonymous';
+            c.remove('revealed_identity');
+            return _jsonResponse(200, const <String, dynamic>{
+              'reveal_status': 'anonymous',
+            });
+          }
           final current = c['reveal_status'] as String? ?? 'anonymous';
           final next = current == 'peerRequested'
               ? 'mutuallyRevealed'
               : 'selfRequested';
           c['reveal_status'] = next;
           if (next == 'mutuallyRevealed') {
-            c['revealed_identity'] = <String, dynamic>{
-              'real_name': 'Diya M.',
-              'branch': "CSE '25",
-            };
+            c['revealed_identity'] = c['handle'] == '@night_owl_404'
+                ? <String, dynamic>{
+                    'real_name': 'Rohan K.',
+                    'branch': "ME '25",
+                  }
+                : <String, dynamic>{
+                    'real_name': 'Diya M.',
+                    'branch': "CSE '25",
+                  };
           }
           return _jsonResponse(200, <String, dynamic>{
             'reveal_status': next,

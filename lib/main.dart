@@ -8,12 +8,15 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'core/cache/local_cache_store.dart';
+import 'core/media/media_upload_service.dart';
 import 'core/notifications/push_notification_service.dart';
 import 'core/router/app_router.dart';
 import 'core/router/app_routes.dart';
 import 'core/session/session_provider.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_provider.dart';
+import 'core/widgets/trashly_post_media_preview.dart';
 import 'core/widgets/trashly_splash_screen.dart';
 import 'features/feed/presentation/providers/feed_provider.dart';
 
@@ -37,6 +40,11 @@ Future<void> main() async {
       sharedPreferencesProvider.overrideWithValue(prefs),
     ],
   );
+
+  TrashlyPostMediaPreview.attachAspectRatioCache(
+    container.read(localCacheStoreProvider),
+  );
+  unawaited(container.read(mediaUploadServiceProvider).cleanupStaleTempUploads());
 
   runApp(
     UncontrolledProviderScope(
@@ -77,6 +85,7 @@ class TrashlyApp extends ConsumerStatefulWidget {
 class _TrashlyAppState extends ConsumerState<TrashlyApp> {
   bool _launchNotificationsChecked = false;
   bool _startupSyncStarted = false;
+  String? _deferredNotificationRoute;
   late bool _showSplash;
   bool _isSplashExiting = false;
 
@@ -103,18 +112,27 @@ class _TrashlyAppState extends ConsumerState<TrashlyApp> {
         ? Future<void>.value()
         : Future<void>.delayed(widget.minSplashDuration);
 
-    final backendFuture = _bootstrapBackend();
+    final backendFuture = _bootstrapBackend().then((_) {
+      if (!mounted) return;
+      final status = ref.read(sessionProvider).status;
+      if (status == SessionStatus.authenticated) {
+        // Hydrate cached feed + start background refresh in parallel with the
+        // splash entrance animation so posts are ready the instant splash exits.
+        unawaited(ref.read(feedProvider.notifier).ensureLoaded());
+      }
+    });
     await Future.wait<void>(<Future<void>>[minBeatFuture, backendFuture]);
     if (!mounted) return;
 
     final status = ref.read(sessionProvider).status;
-    if (status == SessionStatus.authenticated) {
-      // Begin loading the feed immediately so it hydrates or transitions into
-      // the Skeleton Home in sync with the splash exit.
-      unawaited(ref.read(feedProvider.notifier).ensureLoaded());
-    } else if (status == SessionStatus.onboarding &&
-        widget.routerOverride == null) {
+    if (status == SessionStatus.onboarding && widget.routerOverride == null) {
       ref.read(appRouterProvider).go(AppRoutes.onboardingIdentity);
+    } else if (status == SessionStatus.authenticated &&
+        widget.routerOverride == null &&
+        _deferredNotificationRoute != null) {
+      final deferred = _deferredNotificationRoute!;
+      _deferredNotificationRoute = null;
+      _navigateToNotificationRoute(ref.read(appRouterProvider), deferred);
     }
 
     setState(() {
@@ -124,15 +142,9 @@ class _TrashlyAppState extends ConsumerState<TrashlyApp> {
 
   Future<void> _bootstrapBackend() async {
     final pushService = ref.read(pushNotificationServiceProvider);
+    Future<void>? pushInitFuture;
     if (widget.routerOverride == null && !_isFlutterTest) {
-      unawaited(
-        pushService.initialize().then((_) {
-          if (!_launchNotificationsChecked) {
-            _launchNotificationsChecked = true;
-            unawaited(pushService.handleInitialLaunchNotification());
-          }
-        }).catchError((_) {}),
-      );
+      pushInitFuture = pushService.initialize().catchError((_) {});
     }
 
     try {
@@ -140,24 +152,62 @@ class _TrashlyAppState extends ConsumerState<TrashlyApp> {
     } catch (_) {
       // SessionNotifier.bootstrap handles auth fallbacks internally.
     }
+
+    if (pushInitFuture != null && !_launchNotificationsChecked) {
+      await pushInitFuture.timeout(
+        const Duration(seconds: 2),
+        onTimeout: () {},
+      );
+      if (!mounted) return;
+      _launchNotificationsChecked = true;
+      await pushService.handleInitialLaunchNotification();
+    }
+  }
+
+  void _navigateToNotificationRoute(GoRouter router, String rawRoute) {
+    final route = PushNotificationService.normalizeNotificationRoute(rawRoute);
+    if (route == null) return;
+
+    final status = ref.read(sessionProvider).status;
+    if (status == SessionStatus.unknown) {
+      _deferredNotificationRoute = route;
+      return;
+    }
+    if (status != SessionStatus.authenticated) {
+      // Preserve until authenticated redirect completes, or ignore unauthenticated deep jumps.
+      _deferredNotificationRoute = null;
+      return;
+    }
+
+    const tabRoots = <String>{
+      AppRoutes.feed,
+      AppRoutes.confessions,
+      AppRoutes.campus,
+      AppRoutes.messages,
+    };
+    if (tabRoots.contains(route)) {
+      router.go(route);
+      return;
+    }
+
+    final currentLoc = router.routerDelegate.currentConfiguration.uri.path;
+    if (currentLoc == AppRoutes.signIn || currentLoc == '/') {
+      if (route.startsWith('/chat/') || route.startsWith('/connect')) {
+        router.go(AppRoutes.messages);
+      } else if (route.startsWith('/confessions/')) {
+        router.go(AppRoutes.confessions);
+      } else {
+        router.go(AppRoutes.feed);
+      }
+    }
+    unawaited(router.push(route));
   }
 
   void _wireNotificationNavigation(GoRouter router) {
     if (widget.routerOverride != null) return;
     final pushService = ref.read(pushNotificationServiceProvider);
     pushService.onNavigateRoute = (route) {
-      if (!route.startsWith('/')) return;
-      const tabRoots = <String>{
-        AppRoutes.feed,
-        AppRoutes.confessions,
-        AppRoutes.campus,
-        AppRoutes.messages,
-      };
-      if (tabRoots.contains(route)) {
-        router.go(route);
-      } else {
-        unawaited(router.push(route));
-      }
+      _navigateToNotificationRoute(router, route);
     };
     if (!widget.enableStartupSplash && !_launchNotificationsChecked) {
       _launchNotificationsChecked = true;
@@ -172,6 +222,29 @@ class _TrashlyAppState extends ConsumerState<TrashlyApp> {
     final themeMode = ref.watch(themeModeProvider);
     final GoRouter router = widget.routerOverride ?? ref.watch(appRouterProvider);
     _wireNotificationNavigation(router);
+
+    if (widget.routerOverride == null) {
+      ref.listen<SessionStatus>(
+        sessionProvider.select((s) => s.status),
+        (previous, next) {
+          if (next == SessionStatus.authenticated) {
+            if (previous != SessionStatus.authenticated) {
+              // Start loading/hydrating feed immediately on login or onboarding
+              // completion instead of waiting for route transition & post-frame.
+              unawaited(ref.read(feedProvider.notifier).ensureLoaded());
+            }
+            if (_deferredNotificationRoute != null) {
+              final deferred = _deferredNotificationRoute!;
+              _deferredNotificationRoute = null;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted) return;
+                _navigateToNotificationRoute(router, deferred);
+              });
+            }
+          }
+        },
+      );
+    }
 
     return MaterialApp.router(
       title: 'Trashly',

@@ -5,8 +5,10 @@ import 'package:trashly/core/theme/app_theme.dart';
 import 'package:trashly/core/widgets/trashly_button.dart';
 import 'package:trashly/core/widgets/trashly_icon_button.dart';
 import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
+import 'package:trashly/features/confessions/domain/models/confession_models.dart';
 import 'package:trashly/features/confessions/presentation/screens/guess_who_screen.dart';
 import 'package:trashly/features/confessions/presentation/widgets/confession_card.dart';
+import 'package:trashly/features/confessions/presentation/widgets/confession_glass_style.dart';
 
 import '../../../helpers/fake_api_client.dart';
 
@@ -102,8 +104,8 @@ void main() {
                     'Viewport $viewport $mode scale=$scale: ${errors.map((e) => e.toString()).join('\n')}',
               );
               expect(find.byType(SafeArea), findsWidgets);
-              expect(find.text('Guess Who'), findsOneWidget);
-              expect(find.text('Post'), findsOneWidget);
+              expect(find.text('Confessions'), findsOneWidget);
+              expect(find.byType(FloatingActionButton), findsOneWidget);
               expect(find.byType(ConfessionCard), findsWidgets);
               expect(find.byType(AppBar), findsNothing);
               expect(find.byType(NavigationBar), findsNothing);
@@ -164,7 +166,7 @@ void main() {
       final buttons = tester.widgetList<TrashlyButton>(
         find.byType(TrashlyButton),
       );
-      expect(buttons.length, greaterThanOrEqualTo(3));
+      expect(buttons.length, greaterThanOrEqualTo(2));
 
       for (final buttonElement in find.byType(TrashlyButton).evaluate()) {
         final box = buttonElement.renderObject! as RenderBox;
@@ -172,8 +174,14 @@ void main() {
         expect(box.size.height, greaterThanOrEqualTo(48.0));
       }
 
+      final fabBox = tester.renderObject<RenderBox>(
+        find.byType(FloatingActionButton),
+      );
+      expect(fabBox.size.width, greaterThanOrEqualTo(48.0));
+      expect(fabBox.size.height, greaterThanOrEqualTo(48.0));
+
       // Also verify icon buttons in the composer sheet meet >= 48x48dp.
-      await tester.tap(find.text('Post'));
+      await tester.tap(find.byType(FloatingActionButton));
       await tester.pumpAndSettle();
 
       for (final iconButtonElement
@@ -197,9 +205,18 @@ void main() {
 
         expect(find.text('19 guesses dropped'), findsOneWidget);
 
-        await tester.ensureVisible(find.text('Drop a guess').first);
+        // Verify View replies and Reply stay side by side on 360dp width.
+        final viewRepliesRect = tester.getRect(find.text('View replies').first);
+        final replyRect = tester.getRect(find.text('Reply').first);
+        expect(
+          (viewRepliesRect.center.dy - replyRect.center.dy).abs(),
+          lessThan(4.0),
+        );
+        expect(viewRepliesRect.right, lessThan(replyRect.left));
+
+        await tester.ensureVisible(find.text('Reply').first);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Drop a guess').first);
+        await tester.tap(find.text('Reply').first);
         await tester.pumpAndSettle();
 
         expect(find.text('Send'), findsOneWidget);
@@ -235,9 +252,9 @@ void main() {
         expect(find.textContaining('Clout score +10'), findsNothing);
         expect(tester.takeException(), isNull);
 
-        await tester.ensureVisible(find.textContaining('View guesses').first);
+        await tester.ensureVisible(find.text('View replies').first);
         await tester.pumpAndSettle();
-        await tester.tap(find.textContaining('View guesses').first);
+        await tester.tap(find.text('View replies').first);
         await tester.pumpAndSettle();
 
         expect(find.text('Guesses'), findsOneWidget);
@@ -257,10 +274,10 @@ void main() {
       (tester) async {
         await _pumpGuessWhoScreen(tester, viewport: const Size(412, 915));
 
-        final viewGuessesButtons = find.textContaining('View guesses');
-        await tester.ensureVisible(viewGuessesButtons.at(1));
+        final viewRepliesButtons = find.text('View replies');
+        await tester.ensureVisible(viewRepliesButtons.at(1));
         await tester.pumpAndSettle();
-        await tester.tap(viewGuessesButtons.at(1));
+        await tester.tap(viewRepliesButtons.at(1));
         await tester.pumpAndSettle();
 
         expect(find.text('Guesses'), findsOneWidget);
@@ -278,10 +295,10 @@ void main() {
       (tester) async {
         await _pumpGuessWhoScreen(tester, viewport: const Size(360, 640));
 
-        await tester.tap(find.text('Post'));
+        await tester.tap(find.byType(FloatingActionButton));
         await tester.pumpAndSettle();
 
-        expect(find.text('New Confession'), findsOneWidget);
+        expect(find.text('Post confession'), findsWidgets);
         await tester.enterText(
           find.byKey(const ValueKey<String>('new_confession_body_field')),
           'Unsaved confession draft',
@@ -291,8 +308,8 @@ void main() {
         await tester.tap(find.byIcon(Icons.close));
         await tester.pumpAndSettle();
 
-        expect(find.text('New Confession'), findsNothing);
-        expect(find.text('Confession #306'), findsNothing);
+        expect(find.text('Post confession'), findsNothing);
+        expect(find.text('#306'), findsNothing);
         expect(find.textContaining('Unsaved confession draft'), findsNothing);
         expect(tester.takeException(), isNull);
       },
@@ -307,21 +324,21 @@ void main() {
           viewInsetsBottom: 300,
         );
 
-        await tester.tap(find.text('Post'));
+        await tester.tap(find.byType(FloatingActionButton));
         await tester.pumpAndSettle();
 
-        expect(find.text('New Confession'), findsOneWidget);
+        expect(find.text('Post confession'), findsWidgets);
         expect(tester.takeException(), isNull);
 
         // Attempt empty submit
         await tester.ensureVisible(
-          find.widgetWithText(TrashlyButton, 'Publish'),
+          find.widgetWithText(TrashlyButton, 'Post confession'),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TrashlyButton, 'Publish'));
+        await tester.tap(find.widgetWithText(TrashlyButton, 'Post confession'));
         await tester.pumpAndSettle();
 
-        expect(find.text('New Confession'), findsOneWidget);
+        expect(find.text('Post confession'), findsWidgets);
         expect(
           find.text('Please write your confession before publishing.'),
           findsOneWidget,
@@ -335,13 +352,13 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.ensureVisible(
-          find.widgetWithText(TrashlyButton, 'Publish'),
+          find.widgetWithText(TrashlyButton, 'Post confession'),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TrashlyButton, 'Publish'));
+        await tester.tap(find.widgetWithText(TrashlyButton, 'Post confession'));
         await tester.pumpAndSettle();
 
-        expect(find.text('New Confession'), findsOneWidget);
+        expect(find.text('Post confession'), findsWidgets);
         expect(
           find.text('Phone numbers are blocked for privacy.'),
           findsOneWidget,
@@ -355,19 +372,31 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.ensureVisible(
-          find.widgetWithText(TrashlyButton, 'Publish'),
+          find.widgetWithText(TrashlyButton, 'Post confession'),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TrashlyButton, 'Publish'));
+        await tester.tap(find.widgetWithText(TrashlyButton, 'Post confession'));
         await tester.pumpAndSettle();
 
-        expect(find.text('New Confession'), findsOneWidget);
+        expect(find.text('Post confession'), findsWidgets);
         expect(
           find.text('Student roll IDs are blocked for privacy.'),
           findsOneWidget,
         );
 
-        // Toggle off "Post without clues" and add custom clues + valid body.
+        // Select custom title and toggle off "Post without clues" + add custom clue.
+        final titleFieldFinder = find.byKey(
+          const ValueKey<String>('new_confession_title_field'),
+        );
+        await tester.ensureVisible(titleFieldFinder);
+        await tester.pumpAndSettle();
+        await tester.enterText(titleFieldFinder, 'Studio note');
+        await tester.pumpAndSettle();
+        // Unfocus title field before scrolling down so EditableText does not
+        // scroll back up to keep caret visible while toggling Switch below.
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+
         await tester.ensureVisible(find.byType(Switch));
         await tester.pumpAndSettle();
         await tester.tap(find.byType(Switch));
@@ -378,25 +407,37 @@ void main() {
         await tester.tap(find.text('Add a clue'));
         await tester.pumpAndSettle();
 
+        final bodyFieldFinder = find.byKey(
+          const ValueKey<String>('new_confession_body_field'),
+        );
+        await tester.ensureVisible(bodyFieldFinder);
+        await tester.pumpAndSettle();
         await tester.enterText(
-          find.byKey(const ValueKey<String>('new_confession_body_field')),
+          bodyFieldFinder,
           'Whoever left a sketchbook near the studio bench, it is safe at reception.',
         );
-        await tester.enterText(
-          find.byKey(const ValueKey<String>('custom_clue_field_0')),
-          'Starts with R',
+        await tester.pumpAndSettle();
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+
+        final clueFieldFinder = find.byKey(
+          const ValueKey<String>('custom_clue_field_0'),
         );
+        await tester.ensureVisible(clueFieldFinder);
+        await tester.pumpAndSettle();
+        await tester.enterText(clueFieldFinder, 'Starts with R');
         await tester.pumpAndSettle();
 
         await tester.ensureVisible(
-          find.widgetWithText(TrashlyButton, 'Publish'),
+          find.widgetWithText(TrashlyButton, 'Post confession'),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TrashlyButton, 'Publish'));
+        await tester.tap(find.widgetWithText(TrashlyButton, 'Post confession'));
         await tester.pumpAndSettle();
 
-        expect(find.text('New Confession'), findsNothing);
-        expect(find.text('Confession #306'), findsOneWidget);
+        expect(find.text('Post confession'), findsNothing);
+        expect(find.text('#306'), findsOneWidget);
+        expect(find.text('Studio note'), findsOneWidget);
         expect(
           find.textContaining('sketchbook near the studio bench'),
           findsOneWidget,
@@ -429,9 +470,9 @@ void main() {
                     viewPadding: const EdgeInsets.only(top: 24, bottom: 24),
                   );
 
-                  await tester.ensureVisible(find.text('Drop a guess').first);
+                  await tester.ensureVisible(find.text('Reply').first);
                   await tester.pumpAndSettle();
-                  await tester.tap(find.text('Drop a guess').first);
+                  await tester.tap(find.text('Reply').first);
                   await tester.pumpAndSettle();
                 } finally {
                   FlutterError.onError = prevOnError;
@@ -476,7 +517,7 @@ void main() {
               viewInsetsBottom: 300,
             );
 
-            await tester.tap(find.text('Post'));
+            await tester.tap(find.byType(FloatingActionButton));
             await tester.pumpAndSettle();
           } finally {
             FlutterError.onError = prevOnError;
@@ -490,7 +531,7 @@ void main() {
           );
           expect(find.text('Posted anonymously'), findsOneWidget);
           expect(
-            find.widgetWithText(TrashlyButton, 'Publish'),
+            find.widgetWithText(TrashlyButton, 'Post confession'),
             findsOneWidget,
           );
           expect(tester.takeException(), isNull);
@@ -526,13 +567,13 @@ void main() {
           await tester.pumpAndSettle();
 
           await tester.ensureVisible(
-            find.widgetWithText(TrashlyButton, 'Publish'),
+            find.widgetWithText(TrashlyButton, 'Post confession'),
           );
           await tester.pumpAndSettle();
-          await tester.tap(find.widgetWithText(TrashlyButton, 'Publish'));
+          await tester.tap(find.widgetWithText(TrashlyButton, 'Post confession'));
           await tester.pumpAndSettle();
 
-          expect(find.text('New Confession'), findsOneWidget);
+          expect(find.text('Post confession'), findsWidgets);
           expect(
             find.text('Phone numbers are blocked for privacy.'),
             findsOneWidget,
@@ -548,6 +589,94 @@ void main() {
           await tester.tap(find.byTooltip('Close'));
           await tester.pumpAndSettle();
         }
+      },
+    );
+
+    testWidgets(
+      'category filter bar switches views, uses Playfair Display quotes, and GuessesScreen renders sticky Reply CTA',
+      (tester) async {
+        await _pumpGuessWhoScreen(tester, viewport: const Size(412, 915));
+
+        expect(find.byType(ConfessionCategoryFilterBar), findsOneWidget);
+        expect(find.text('All'), findsOneWidget);
+        expect(find.text('NGL'), findsOneWidget);
+        expect(find.text('Crush'), findsOneWidget);
+
+        // Quote renders with Playfair Display font family.
+        final quoteText = tester.widget<Text>(
+          find.textContaining('debugging our DSP lab'),
+        );
+        expect(quoteText.style?.fontFamily, 'Playfair Display');
+
+        // Switching to a category with 0 items renders empty state cleanly.
+        final filterScrollable = find.descendant(
+          of: find.byType(ConfessionCategoryFilterBar),
+          matching: find.byType(Scrollable),
+        );
+        await tester.scrollUntilVisible(
+          find.text('Crush'),
+          120,
+          scrollable: filterScrollable,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Crush'));
+        await tester.pumpAndSettle();
+        expect(find.text('Quiet night in Crush'), findsOneWidget);
+
+        // Switching back to Guess Who restores confession cards.
+        await tester.scrollUntilVisible(
+          find.text('Guess Who'),
+          -120,
+          scrollable: filterScrollable,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Guess Who'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ConfessionCard), findsWidgets);
+
+        // Open View guesses and verify sticky Reply CTA renders cleanly.
+        await tester.ensureVisible(find.text('View replies').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('View replies').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Reply to #204'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'anonymous confession card displays confessionTitle instead of @anonymous without duplicating chip',
+      (tester) async {
+        const anonItem = ConfessionItem(
+          id: 'conf_anon_title',
+          number: 404,
+          authorHandle: '@anonymous',
+          confessionTitle: 'Library crush',
+          genderLabel: 'He/Him',
+          timeAgo: '5m ago',
+          body: 'Saw you reading near the window seat.',
+          guessCount: 0,
+          guesses: <ConfessionGuess>[],
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: TrashlyTheme.dark,
+            home: Scaffold(
+              body: ConfessionCard(
+                item: anonItem,
+                isDrawerOpen: false,
+                onToggleDrawer: () {},
+                onViewGuesses: () {},
+                onSubmitGuess: (_) async => null,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('@anonymous'), findsNothing);
+        expect(find.text('Library crush'), findsOneWidget);
+        expect(tester.takeException(), isNull);
       },
     );
   });

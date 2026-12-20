@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../features/auth/presentation/screens/campus_tour_screen.dart';
 import '../../features/auth/presentation/screens/identity_setup_screen.dart';
 import '../../features/auth/presentation/screens/sign_in_screen.dart';
 import '../../features/campus/presentation/screens/official_campus_hub_screen.dart';
@@ -25,6 +24,7 @@ import '../../features/profile/presentation/screens/my_activity_screen.dart';
 import '../../features/profile/presentation/screens/privacy_anonymity_screen.dart';
 import '../../features/profile/presentation/screens/profile_settings_screen.dart';
 import '../../features/thread/presentation/screens/thread_detail_screen.dart';
+import '../notifications/push_notification_service.dart';
 import '../session/session_provider.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
@@ -43,16 +43,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     sessionProvider.select((s) => s.status),
     (_, _) => refreshNotifier.value++,
   );
-  ref.listen<bool>(
-    sessionProvider.select((s) => s.showFirstTimeTour),
-    (_, _) => refreshNotifier.value++,
-  );
 
-  final initialSession = ref.read(sessionProvider);
-  final initialLocation = switch (initialSession.status) {
-    SessionStatus.authenticated => initialSession.showFirstTimeTour
-        ? AppRoutes.onboardingTour
-        : AppRoutes.feed,
+  final initialStatus = ref.read(sessionProvider).status;
+  final initialLocation = switch (initialStatus) {
+    SessionStatus.authenticated => AppRoutes.feed,
     SessionStatus.onboarding => AppRoutes.onboardingIdentity,
     SessionStatus.unauthenticated || SessionStatus.unknown => AppRoutes.signIn,
   };
@@ -61,8 +55,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     initialLocation: initialLocation,
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
-      final session = ref.read(sessionProvider);
-      final status = session.status;
+      final status = ref.read(sessionProvider).status;
       if (status == SessionStatus.unknown) {
         return null;
       }
@@ -72,7 +65,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           loc == '/auth/callback' ||
           loc == '/';
       final isOnboarding = loc == AppRoutes.onboardingIdentity;
-      final isTour = loc == AppRoutes.onboardingTour;
 
       if (status == SessionStatus.unauthenticated) {
         return isAuthRoute ? null : AppRoutes.signIn;
@@ -82,11 +74,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ? null
             : AppRoutes.onboardingIdentity;
       }
-      if (status == SessionStatus.authenticated && session.showFirstTimeTour) {
-        return isTour ? null : AppRoutes.onboardingTour;
-      }
       if (status == SessionStatus.authenticated &&
-          (isAuthRoute || isOnboarding || isTour)) {
+          (isAuthRoute || isOnboarding)) {
         return AppRoutes.feed;
       }
       return null;
@@ -153,11 +142,38 @@ GoRouter createAppRouter({
   return GoRouter(
     navigatorKey: navigatorKey,
     initialLocation: initialLocation,
-    redirect: redirect,
+    redirect: (context, state) {
+      final incomingUri = state.uri;
+      if (incomingUri.scheme == 'trashly' ||
+          ((incomingUri.scheme == 'http' || incomingUri.scheme == 'https') &&
+              (incomingUri.host.toLowerCase() == 'trashly.app' ||
+                  incomingUri.host.toLowerCase().endsWith('.trashly.app')))) {
+        final mapped = PushNotificationService.normalizeNotificationRoute(
+          incomingUri.toString(),
+        );
+        if (mapped != null) return mapped;
+      } else if (incomingUri.path.length > 1 && incomingUri.path.endsWith('/')) {
+        final trimmedPath = incomingUri.path.replaceFirst(RegExp(r'/+$'), '');
+        if (trimmedPath.isNotEmpty) {
+          return incomingUri.hasQuery
+              ? '$trimmedPath?${incomingUri.query}'
+              : trimmedPath;
+        }
+      }
+      return redirect?.call(context, state);
+    },
     refreshListenable: refreshListenable,
     routes: <RouteBase>[
       GoRoute(
         path: '/',
+        redirect: (_, _) => AppRoutes.signIn,
+      ),
+      GoRoute(
+        path: '/home',
+        redirect: (_, _) => AppRoutes.feed,
+      ),
+      GoRoute(
+        path: '/login',
         redirect: (_, _) => AppRoutes.signIn,
       ),
       GoRoute(
@@ -169,6 +185,18 @@ GoRouter createAppRouter({
         redirect: (_, _) => AppRoutes.signIn,
       ),
       GoRoute(
+        path: '/onboarding',
+        redirect: (_, _) => AppRoutes.onboardingIdentity,
+      ),
+      GoRoute(
+        path: '/onboarding/handle',
+        redirect: (_, _) => AppRoutes.onboardingIdentity,
+      ),
+      GoRoute(
+        path: '/onboarding/deck',
+        redirect: (_, _) => AppRoutes.onboardingIdentity,
+      ),
+      GoRoute(
         path: AppRoutes.signIn,
         builder: (context, state) => const SignInScreen(),
       ),
@@ -177,13 +205,6 @@ GoRouter createAppRouter({
         pageBuilder: (context, state) => _buildTransitionPage(
           state: state,
           child: const IdentitySetupScreen(),
-        ),
-      ),
-      GoRoute(
-        path: AppRoutes.onboardingTour,
-        pageBuilder: (context, state) => _buildTransitionPage(
-          state: state,
-          child: const CampusTourScreen(),
         ),
       ),
       GoRoute(
@@ -212,6 +233,21 @@ GoRouter createAppRouter({
         },
       ),
       GoRoute(
+        path: '/threads/:id',
+        redirect: (_, state) =>
+            AppRoutes.threadDetailPath(state.pathParameters['id'] ?? '1'),
+      ),
+      GoRoute(
+        path: '/post/:id',
+        redirect: (_, state) =>
+            AppRoutes.threadDetailPath(state.pathParameters['id'] ?? '1'),
+      ),
+      GoRoute(
+        path: '/posts/:id',
+        redirect: (_, state) =>
+            AppRoutes.threadDetailPath(state.pathParameters['id'] ?? '1'),
+      ),
+      GoRoute(
         path: AppRoutes.confessionNew,
         pageBuilder: (context, state) => _buildTransitionPage(
           state: state,
@@ -230,6 +266,15 @@ GoRouter createAppRouter({
         },
       ),
       GoRoute(
+        path: '/confessions/:id',
+        redirect: (_, state) {
+          final id = state.pathParameters['id'] ?? 'conf_203';
+          return id == 'new'
+              ? AppRoutes.confessionNew
+              : AppRoutes.confessionGuessesPath(id);
+        },
+      ),
+      GoRoute(
         path: AppRoutes.connect,
         pageBuilder: (context, state) => _buildTransitionPage(
           state: state,
@@ -245,6 +290,18 @@ GoRouter createAppRouter({
         ),
       ),
       GoRoute(
+        path: '/requests',
+        redirect: (_, _) => AppRoutes.connectRequests,
+      ),
+      GoRoute(
+        path: '/matches',
+        redirect: (_, _) => AppRoutes.messages,
+      ),
+      GoRoute(
+        path: '/sparks',
+        redirect: (_, _) => AppRoutes.messages,
+      ),
+      GoRoute(
         path: AppRoutes.chatReveal,
         pageBuilder: (context, state) {
           final id = state.pathParameters['id'] ?? '1';
@@ -253,6 +310,26 @@ GoRouter createAppRouter({
             child: ChatRevealScreen(chatId: id),
           );
         },
+      ),
+      GoRoute(
+        path: '/chat/:id',
+        redirect: (_, state) =>
+            AppRoutes.chatRevealPath(state.pathParameters['id'] ?? '1'),
+      ),
+      GoRoute(
+        path: '/chats/:id',
+        redirect: (_, state) =>
+            AppRoutes.chatRevealPath(state.pathParameters['id'] ?? '1'),
+      ),
+      GoRoute(
+        path: '/chats/:id/reveal',
+        redirect: (_, state) =>
+            AppRoutes.chatRevealPath(state.pathParameters['id'] ?? '1'),
+      ),
+      GoRoute(
+        path: '/messages/:id',
+        redirect: (_, state) =>
+            AppRoutes.chatRevealPath(state.pathParameters['id'] ?? '1'),
       ),
       GoRoute(
         path: AppRoutes.profile,
@@ -307,7 +384,16 @@ GoRouter createAppRouter({
           ),
         ),
       ),
-      StatefulShellRoute.indexedStack(
+      StatefulShellRoute(
+        navigatorContainerBuilder: (context, navigationShell, children) {
+          return TrashlyShellPageView(
+            currentIndex: navigationShell.currentIndex,
+            onPageChanged: (index) {
+              navigationShell.goBranch(index);
+            },
+            children: children,
+          );
+        },
         builder: (context, state, navigationShell) {
           final index = navigationShell.currentIndex;
           final title = (index >= 0 && index < _kShellTabTitles.length)
@@ -322,6 +408,7 @@ GoRouter createAppRouter({
                 selectedIndex: index,
                 title: title,
                 hasUnreadConnect: hasUnread,
+                animateBodyTransitions: false,
                 onDestinationSelected: (targetIndex) {
                   navigationShell.goBranch(
                     targetIndex,

@@ -1,4 +1,5 @@
 import 'dart:async' show unawaited;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,14 +9,15 @@ import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 
-/// Stitch bottom composer dock with Camera button, pill `Message...` input,
-/// `mic`/`image`/`sentiment_satisfied` swapping to `Send` pill when text is entered,
-/// and optional reply-to banner.
+/// Instagram DM-styled bottom composer dock with frosted backdrop,
+/// crimson-gradient Camera & Send pills, tactile press scale, media actions,
+/// and animated reply-to preview strip.
 class ChatComposerBar extends StatefulWidget {
   const ChatComposerBar({
     super.key,
     required this.hintText,
     required this.onSend,
+    this.focusNode,
     this.onChanged,
     this.onCameraTap,
     this.onMicTap,
@@ -28,6 +30,7 @@ class ChatComposerBar extends StatefulWidget {
 
   final String hintText;
   final ValueChanged<String> onSend;
+  final FocusNode? focusNode;
   final ValueChanged<String>? onChanged;
   final VoidCallback? onCameraTap;
   final VoidCallback? onMicTap;
@@ -44,6 +47,8 @@ class ChatComposerBar extends StatefulWidget {
 class _ChatComposerBarState extends State<ChatComposerBar> {
   final TextEditingController _controller = TextEditingController();
   bool _canSend = false;
+  bool _cameraPressed = false;
+  bool _sendPressed = false;
 
   @override
   void initState() {
@@ -84,281 +89,339 @@ class _ChatComposerBarState extends State<ChatComposerBar> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = isDark ? AppColors.darkCanvas : AppColors.lightCanvas;
-    final pillBg = isDark
-        ? AppColors.darkSurfaceElevated
-        : AppColors.lightSurfaceSubtle;
+    final pillBg = isDark ? const Color(0xFF1E1E24) : const Color(0xFFEFEFEF);
+    final replyBarBg =
+        isDark ? const Color(0xFF121216) : const Color(0xFFF6F7F9);
     final borderColor = isDark
         ? Colors.white.withValues(alpha: 0.08)
-        : AppColors.lightBorder;
+        : const Color(0xFFE5E7EB);
     final accentColor =
-        isDark ? AppColors.darkRose : AppColors.lightBlueAccent;
+        isDark ? const Color(0xFFFF3B5C) : AppColors.lightRose;
     final inkColor = isDark ? Colors.white : AppColors.lightInkPrimary;
     final mutedColor = isDark ? AppColors.darkInkGray : AppColors.lightInkMuted;
+    final redGradient = isDark
+        ? const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: <Color>[
+              Color(0xFFFF3B5C),
+              Color(0xFFE11D48),
+              Color(0xFFBE123C),
+            ],
+          )
+        : const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: <Color>[
+              Color(0xFFF43F5E),
+              Color(0xFFE11D48),
+              Color(0xFFC8102E),
+            ],
+          );
 
-    return Container(
-      decoration: BoxDecoration(
-        color: bg.withValues(alpha: 0.96),
-        border: Border(
-          top: BorderSide(color: borderColor, width: 1),
-        ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            AppSpacing.xs,
-            AppSpacing.md,
-            AppSpacing.sm,
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: Container(
+          decoration: BoxDecoration(
+            color: bg.withValues(alpha: 0.88),
+            border: Border(
+              top: BorderSide(color: borderColor, width: 0.5),
+            ),
           ),
+          child: SafeArea(
+            top: false,
             child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              AnimatedSize(
-                duration: const Duration(milliseconds: 180),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.bottomCenter,
-                child: widget.replyPreviewText != null
-                    ? Container(
-                        margin: const EdgeInsets.only(bottom: AppSpacing.xs),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.sm,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: pillBg,
-                          borderRadius: AppRadius.mdAll,
-                          border: Border.all(color: borderColor, width: 1),
-                        ),
-                        child: Row(
-                          children: <Widget>[
-                            Container(
-                              width: 3,
-                              height: 28,
-                              decoration: BoxDecoration(
-                                color: accentColor,
-                                borderRadius: AppRadius.fullAll,
-                              ),
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.bottomCenter,
+                  child: widget.replyPreviewText != null
+                      ? Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.fromLTRB(
+                            AppSpacing.md,
+                            8,
+                            AppSpacing.xs,
+                            8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: replyBarBg,
+                            border: Border(
+                              bottom: BorderSide(color: borderColor, width: 0.5),
                             ),
-                            const SizedBox(width: AppSpacing.xs),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  Text(
-                                    'Replying to ${widget.replyPreviewSender ?? 'message'}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: accentColor,
-                                    ),
-                                  ),
-                                  Text(
-                                    widget.replyPreviewText!,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: mutedColor,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            TrashlyIconButton(
-                              icon: Icons.close,
-                              semanticLabel: 'Cancel reply',
-                              iconSize: 16,
-                              visualSize: 28,
-                              iconColor: mutedColor,
-                              onPressed: widget.onCancelReply,
-                            ),
-                          ],
-                        ),
-                      )
-                    : const SizedBox.shrink(),
-              ),
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                curve: Curves.easeOutCubic,
-                decoration: BoxDecoration(
-                  color: pillBg,
-                  borderRadius: AppRadius.pillAll,
-                  border: Border.all(
-                    color: _canSend ? accentColor : borderColor,
-                    width: 1,
-                  ),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: <Widget>[
-                    // Camera Circular Button
-                    Semantics(
-                      button: true,
-                      label: 'Camera',
-                      child: Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          onTap: () {
-                            unawaited(HapticFeedback.selectionClick());
-                            widget.onCameraTap?.call();
-                          },
-                          borderRadius: AppRadius.fullAll,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              minWidth: AppSpacing.minTouchTarget,
-                              minHeight: AppSpacing.minTouchTarget,
-                            ),
-                            child: Center(
-                              widthFactor: 1.0,
-                              heightFactor: 1.0,
-                              child: Container(
-                                width: 36,
-                                height: 36,
+                          ),
+                          child: Row(
+                            children: <Widget>[
+                              Container(
+                                width: 3,
+                                height: 30,
                                 decoration: BoxDecoration(
                                   color: accentColor,
-                                  shape: BoxShape.circle,
+                                  borderRadius: AppRadius.fullAll,
                                 ),
-                                alignment: Alignment.center,
-                                child: const Icon(
-                                  Icons.photo_camera,
-                                  size: 19,
-                                  color: Colors.white,
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    Text(
+                                      'Replying to ${widget.replyPreviewSender ?? 'message'}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: accentColor,
+                                      ),
+                                    ),
+                                    Text(
+                                      widget.replyPreviewText!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: mutedColor,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              TrashlyIconButton(
+                                icon: Icons.close,
+                                semanticLabel: 'Cancel reply',
+                                iconSize: 18,
+                                iconColor: mutedColor,
+                                onPressed: widget.onCancelReply,
+                              ),
+                            ],
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.sm + 4,
+                    6,
+                    AppSpacing.sm + 4,
+                    AppSpacing.xs + 2,
+                  ),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    curve: Curves.easeOutCubic,
+                    decoration: BoxDecoration(
+                      color: pillBg,
+                      borderRadius: AppRadius.pillAll,
+                      border: Border.all(
+                        color: _canSend
+                            ? accentColor.withValues(alpha: 0.48)
+                            : (isDark
+                                ? Colors.white.withValues(alpha: 0.07)
+                                : Colors.black.withValues(alpha: 0.06)),
+                        width: 1,
+                      ),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: <Widget>[
+                        // Crimson Circular Camera Button with tactile bounce
+                        Semantics(
+                          button: true,
+                          label: 'Camera',
+                          child: AnimatedScale(
+                            scale: _cameraPressed ? 0.90 : 1.0,
+                            duration: const Duration(milliseconds: 100),
+                            curve: Curves.easeOutCubic,
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTapDown: (_) =>
+                                    setState(() => _cameraPressed = true),
+                                onTapCancel: () =>
+                                    setState(() => _cameraPressed = false),
+                                onTap: () {
+                                  setState(() => _cameraPressed = false);
+                                  unawaited(HapticFeedback.selectionClick());
+                                  widget.onCameraTap?.call();
+                                },
+                                borderRadius: AppRadius.fullAll,
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    minWidth: AppSpacing.minTouchTarget,
+                                    minHeight: AppSpacing.minTouchTarget,
+                                  ),
+                                  child: Center(
+                                    widthFactor: 1.0,
+                                    heightFactor: 1.0,
+                                    child: Container(
+                                      width: 36,
+                                      height: 36,
+                                      decoration: BoxDecoration(
+                                        gradient: redGradient,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: const Icon(
+                                        Icons.photo_camera,
+                                        size: 19,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    // Message... Input
-                    Expanded(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minHeight: AppSpacing.minTouchTarget,
-                        ),
-                        child: Center(
+                        const SizedBox(width: 6),
+                        // Message... Input (compact Instagram DM pill height)
+                        Expanded(
                           child: TextFormField(
                             controller: _controller,
+                            focusNode: widget.focusNode,
                             minLines: 1,
                             maxLines: 4,
                             textInputAction: TextInputAction.send,
                             onFieldSubmitted: (_) => _handleSend(),
                             style: TextStyle(
                               fontSize: 14.5,
+                              height: 1.25,
                               color: inkColor,
                             ),
                             decoration: InputDecoration(
                               isDense: true,
                               filled: false,
+                              constraints: const BoxConstraints(),
                               border: InputBorder.none,
                               enabledBorder: InputBorder.none,
                               focusedBorder: InputBorder.none,
                               hintText: widget.hintText,
                               hintStyle: TextStyle(
                                 fontSize: 14.5,
+                                height: 1.25,
                                 color: mutedColor,
                               ),
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 4,
-                                vertical: 10,
+                                vertical: 8,
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                    // Right Actions: mic/image/emoji OR Send pill
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 180),
-                      switchInCurve: Curves.easeOutBack,
-                      switchOutCurve: Curves.easeIn,
-                      transitionBuilder: (child, animation) {
-                        return ScaleTransition(
-                          scale: Tween<double>(begin: 0.85, end: 1.0)
-                              .animate(animation),
-                          child: FadeTransition(opacity: animation, child: child),
-                        );
-                      },
-                      child: _canSend
-                          ? Padding(
-                              key: const ValueKey<bool>(true),
-                              padding: const EdgeInsets.only(left: 4),
-                              child: Semantics(
-                                button: true,
-                                label: 'Send message',
-                                child: Material(
-                                  color: Colors.transparent,
-                                  child: InkWell(
-                                    onTap: _handleSend,
-                                    borderRadius: AppRadius.fullAll,
-                                    child: ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        minWidth: AppSpacing.minTouchTarget,
-                                        minHeight: AppSpacing.minTouchTarget,
-                                      ),
-                                      child: Center(
-                                        widthFactor: 1.0,
-                                        heightFactor: 1.0,
-                                        child: Container(
-                                          height: 36,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 16,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: accentColor,
-                                            borderRadius: AppRadius.fullAll,
-                                          ),
-                                          alignment: Alignment.center,
-                                          child: const Text(
-                                            'Send',
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w600,
-                                              color: Colors.white,
+                        // Right Actions: mic/image/emoji OR Crimson Send pill
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 180),
+                          switchInCurve: Curves.easeOutBack,
+                          switchOutCurve: Curves.easeIn,
+                          transitionBuilder: (child, animation) {
+                            return ScaleTransition(
+                              scale: Tween<double>(begin: 0.85, end: 1.0)
+                                  .animate(animation),
+                              child: FadeTransition(
+                                opacity: animation,
+                                child: child,
+                              ),
+                            );
+                          },
+                          child: _canSend
+                              ? Padding(
+                                  key: const ValueKey<bool>(true),
+                                  padding: const EdgeInsets.only(left: 4),
+                                  child: Semantics(
+                                    button: true,
+                                    label: 'Send message',
+                                    child: AnimatedScale(
+                                      scale: _sendPressed ? 0.92 : 1.0,
+                                      duration:
+                                          const Duration(milliseconds: 100),
+                                      curve: Curves.easeOutCubic,
+                                      child: Material(
+                                        color: Colors.transparent,
+                                        child: InkWell(
+                                          onTapDown: (_) => setState(
+                                              () => _sendPressed = true),
+                                          onTapCancel: () => setState(
+                                              () => _sendPressed = false),
+                                          onTap: () {
+                                            setState(
+                                                () => _sendPressed = false);
+                                            _handleSend();
+                                          },
+                                          borderRadius: AppRadius.fullAll,
+                                          child: ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              minWidth:
+                                                  AppSpacing.minTouchTarget,
+                                              minHeight:
+                                                  AppSpacing.minTouchTarget,
+                                            ),
+                                            child: Center(
+                                              widthFactor: 1.0,
+                                              heightFactor: 1.0,
+                                              child: Container(
+                                                height: 36,
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 15,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  gradient: redGradient,
+                                                  borderRadius:
+                                                      AppRadius.fullAll,
+                                                ),
+                                                alignment: Alignment.center,
+                                                child: const Text(
+                                                  'Send',
+                                                  style: TextStyle(
+                                                    fontSize: 13,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: Colors.white,
+                                                  ),
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ),
                                       ),
                                     ),
                                   ),
+                                )
+                              : Row(
+                                  key: const ValueKey<bool>(false),
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    _ComposerMediaIcon(
+                                      icon: Icons.mic,
+                                      semanticLabel: 'Voice message',
+                                      color: inkColor,
+                                      onTap: widget.onMicTap,
+                                    ),
+                                    _ComposerMediaIcon(
+                                      icon: Icons.image_outlined,
+                                      semanticLabel: 'Photo gallery',
+                                      color: inkColor,
+                                      onTap: widget.onGalleryTap,
+                                    ),
+                                    _ComposerMediaIcon(
+                                      icon: Icons.sentiment_satisfied_outlined,
+                                      semanticLabel: 'Emoji',
+                                      color: inkColor,
+                                      onTap: widget.onEmojiTap,
+                                    ),
+                                  ],
                                 ),
-                              ),
-                            )
-                          : Row(
-                              key: const ValueKey<bool>(false),
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                _ComposerMediaIcon(
-                                  icon: Icons.mic,
-                                  semanticLabel: 'Voice message',
-                                  color: inkColor,
-                                  onTap: widget.onMicTap,
-                                ),
-                                _ComposerMediaIcon(
-                                  icon: Icons.image_outlined,
-                                  semanticLabel: 'Photo gallery',
-                                  color: inkColor,
-                                  onTap: widget.onGalleryTap,
-                                ),
-                                _ComposerMediaIcon(
-                                  icon: Icons.sentiment_satisfied_outlined,
-                                  semanticLabel: 'Emoji',
-                                  color: inkColor,
-                                  onTap: widget.onEmojiTap,
-                                ),
-                              ],
-                            ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -366,7 +429,7 @@ class _ChatComposerBarState extends State<ChatComposerBar> {
   }
 }
 
-class _ComposerMediaIcon extends StatelessWidget {
+class _ComposerMediaIcon extends StatefulWidget {
   const _ComposerMediaIcon({
     required this.icon,
     required this.semanticLabel,
@@ -380,27 +443,42 @@ class _ComposerMediaIcon extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  State<_ComposerMediaIcon> createState() => _ComposerMediaIconState();
+}
+
+class _ComposerMediaIconState extends State<_ComposerMediaIcon> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: semanticLabel,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () {
-            unawaited(HapticFeedback.selectionClick());
-            onTap?.call();
-          },
-          borderRadius: AppRadius.fullAll,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minWidth: AppSpacing.minTouchTarget,
-              minHeight: AppSpacing.minTouchTarget,
-            ),
-            child: Center(
-              widthFactor: 1.0,
-              heightFactor: 1.0,
-              child: Icon(icon, size: 20, color: color),
+      label: widget.semanticLabel,
+      child: AnimatedScale(
+        scale: _pressed ? 0.86 : 1.0,
+        duration: const Duration(milliseconds: 95),
+        curve: Curves.easeOutCubic,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTapDown: (_) => setState(() => _pressed = true),
+            onTapCancel: () => setState(() => _pressed = false),
+            onTap: () {
+              setState(() => _pressed = false);
+              unawaited(HapticFeedback.selectionClick());
+              widget.onTap?.call();
+            },
+            borderRadius: AppRadius.fullAll,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: AppSpacing.minTouchTarget,
+                minHeight: AppSpacing.minTouchTarget,
+              ),
+              child: Center(
+                widthFactor: 1.0,
+                heightFactor: 1.0,
+                child: Icon(widget.icon, size: 20, color: widget.color),
+              ),
             ),
           ),
         ),

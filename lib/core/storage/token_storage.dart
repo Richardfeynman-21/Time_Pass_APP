@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -50,21 +51,50 @@ class SecureTokenStorage implements TokenStorage {
   static const String _tokensKey = 'trashly_auth_tokens_v1';
 
   final FlutterSecureStorage _storage;
+  AuthTokens? _cachedTokens;
+  bool _hasLoaded = false;
+  int _generation = 0;
+  Future<AuthTokens?>? _inFlightRead;
 
   @override
   Future<AuthTokens?> readTokens() async {
+    if (_hasLoaded) return _cachedTokens;
+    final inFlight = _inFlightRead;
+    if (inFlight != null) return inFlight;
+
+    final readGen = _generation;
+    final future = _readFromStorage(readGen);
+    _inFlightRead = future;
+    unawaited(
+      future.whenComplete(() {
+        if (identical(_inFlightRead, future)) {
+          _inFlightRead = null;
+        }
+      }),
+    );
+    return future;
+  }
+
+  Future<AuthTokens?> _readFromStorage(int readGen) async {
     final raw = await _storage.read(key: _tokensKey);
-    if (raw == null || raw.isEmpty) return null;
-    try {
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      final tokens = AuthTokens.fromJson(decoded);
-      if (tokens.accessToken.isEmpty && tokens.refreshToken.isEmpty) {
-        return null;
+    AuthTokens? parsed;
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw) as Map<String, dynamic>;
+        final tokens = AuthTokens.fromJson(decoded);
+        if (tokens.accessToken.isNotEmpty || tokens.refreshToken.isNotEmpty) {
+          parsed = tokens;
+        }
+      } catch (_) {
+        parsed = null;
       }
-      return tokens;
-    } catch (_) {
-      return null;
     }
+    if (_generation == readGen) {
+      _cachedTokens = parsed;
+      _hasLoaded = true;
+      return parsed;
+    }
+    return _cachedTokens;
   }
 
   @override
@@ -76,14 +106,26 @@ class SecureTokenStorage implements TokenStorage {
 
   @override
   Future<void> saveTokens(AuthTokens tokens) async {
-    await _storage.write(
-      key: _tokensKey,
-      value: jsonEncode(tokens.toJson()),
-    );
+    _generation += 1;
+    _cachedTokens = tokens;
+    _hasLoaded = true;
+    try {
+      await _storage.write(
+        key: _tokensKey,
+        value: jsonEncode(tokens.toJson()),
+      );
+    } catch (_) {
+      _cachedTokens = null;
+      _hasLoaded = false;
+      rethrow;
+    }
   }
 
   @override
   Future<void> clearTokens() async {
+    _generation += 1;
+    _cachedTokens = null;
+    _hasLoaded = true;
     await _storage.delete(key: _tokensKey);
   }
 }

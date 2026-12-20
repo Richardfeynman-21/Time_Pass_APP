@@ -2,11 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show PaintingBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../features/auth/domain/models/auth_models.dart';
 import '../../features/profile/domain/models/profile_models.dart';
+import '../cache/disk_image_cache.dart';
+import '../cache/local_cache_store.dart';
+import '../media/media_upload_service.dart';
 import '../network/api_client.dart';
 import '../network/api_exception.dart';
 import '../network/realtime_service.dart';
@@ -35,7 +39,6 @@ class SessionState {
     this.unreadConnectCount = 0,
     this.activeChatId,
     this.isBootstrapping = false,
-    this.showFirstTimeTour = false,
   });
 
   factory SessionState.fromSeedJson({
@@ -62,9 +65,40 @@ class SessionState {
   final int unreadConnectCount;
   final String? activeChatId;
   final bool isBootstrapping;
-  final bool showFirstTimeTour;
 
   bool get isAuthenticated => status == SessionStatus.authenticated;
+
+  static const Set<String> _unspecifiedGenderValues = <String>{
+    '',
+    'not shared by google',
+    'not verified yet',
+    'unspecified',
+    'not specified',
+    'none',
+    'unknown',
+    'n/a',
+  };
+
+  static bool _isSpecifiedGender(String? raw) {
+    final normalized = (raw ?? '').trim().toLowerCase();
+    return !_unspecifiedGenderValues.contains(normalized);
+  }
+
+  /// True when the account has a valid gender from profile or verified OAuth data.
+  bool get hasSpecifiedGender =>
+      _isSpecifiedGender(user.gender) ||
+      _isSpecifiedGender(verifiedProfile?.genderRawValue) ||
+      _isSpecifiedGender(verifiedProfile?.genderLabel);
+
+  /// True once account/session data has been loaded (not an unbootstrapped stub).
+  bool get isAccountLoaded =>
+      status == SessionStatus.authenticated ||
+      status == SessionStatus.onboarding ||
+      user.handle.isNotEmpty ||
+      verifiedProfile != null;
+
+  /// True when the loaded account has no gender specified and must stay view-only.
+  bool get isGenderMissing => isAccountLoaded && !hasSpecifiedGender;
 
   String get handle => user.handle;
 
@@ -92,7 +126,6 @@ class SessionState {
     String? activeChatId,
     bool clearActiveChatId = false,
     bool? isBootstrapping,
-    bool? showFirstTimeTour,
   }) {
     return SessionState(
       status: status ?? this.status,
@@ -104,7 +137,6 @@ class SessionState {
       activeChatId:
           clearActiveChatId ? null : (activeChatId ?? this.activeChatId),
       isBootstrapping: isBootstrapping ?? this.isBootstrapping,
-      showFirstTimeTour: showFirstTimeTour ?? this.showFirstTimeTour,
     );
   }
 }
@@ -112,10 +144,11 @@ class SessionState {
 /// Manages session bootstrap, token lifecycle, WebSocket connection, and FCM registration.
 class SessionNotifier extends Notifier<SessionState> {
   static const String _cachedUserKey = 'trashly_cached_user_v1';
-  static const String _tourSeenPrefix = 'trashly_tour_seen_v1_';
+  static const String _cachedSessionKey = 'trashly_cached_session_v2';
   Future<void>? _bootstrapFuture;
   Future<void>? _logoutFuture;
   Future<void>? _clearSessionFuture;
+  Future<void>? _reconcileFuture;
 
   @override
   SessionState build() {
@@ -142,6 +175,7 @@ class SessionNotifier extends Notifier<SessionState> {
     final tokens = await tokenStorage.readTokens();
 
     if (tokens == null || tokens.accessToken.isEmpty) {
+      ref.read(localCacheStoreProvider).setUserScope(null);
       state = const SessionState(
         status: SessionStatus.unauthenticated,
         isBootstrapping: false,
@@ -149,23 +183,56 @@ class SessionNotifier extends Notifier<SessionState> {
       return;
     }
 
+    // Fast path: if we have a cached onboarded session, hydrate immediately so
+    // the app renders cached feed/profile right away while /auth/me reconciles
+    // in the background.
+    if (_restoreCachedSessionIfAvailable()) {
+      unawaited(ref.read(realtimeServiceProvider).connect(tokens.accessToken));
+      unawaited(
+        ref.read(pushNotificationServiceProvider).requestPermissionAndRegisterToken(),
+      );
+      unawaited(_reconcileSessionInBackground());
+      return;
+    }
+
+    await _fetchAndApplyAuthMe(tokens.accessToken);
+  }
+
+  Future<void> _reconcileSessionInBackground() {
+    final active = _reconcileFuture;
+    if (active != null) return active;
+    final future = _fetchAndApplyAuthMe(null).whenComplete(() {
+      _reconcileFuture = null;
+    });
+    _reconcileFuture = future;
+    return future;
+  }
+
+  Future<void> _fetchAndApplyAuthMe(String? accessToken) async {
     try {
       final mePayload = await ref.read(apiClientProvider).getJson('/auth/me');
+      if (!ref.mounted) return;
       _applyAuthMePayload(mePayload);
-      unawaited(ref.read(realtimeServiceProvider).connect(tokens.accessToken));
-      if (state.status == SessionStatus.authenticated) {
-        unawaited(
-          ref.read(pushNotificationServiceProvider).requestPermissionAndRegisterToken(),
-        );
+      if (accessToken != null) {
+        unawaited(ref.read(realtimeServiceProvider).connect(accessToken));
+        if (state.status == SessionStatus.authenticated) {
+          unawaited(
+            ref.read(pushNotificationServiceProvider).requestPermissionAndRegisterToken(),
+          );
+        }
       }
     } on ApiException catch (error) {
+      if (!ref.mounted) return;
       if (error.isUnauthorized) {
         await clearSessionLocally();
-      } else {
+      } else if (state.status != SessionStatus.authenticated) {
         _restoreCachedFallback();
       }
     } catch (_) {
-      _restoreCachedFallback();
+      if (!ref.mounted) return;
+      if (state.status != SessionStatus.authenticated) {
+        _restoreCachedFallback();
+      }
     }
   }
 
@@ -196,27 +263,77 @@ class SessionNotifier extends Notifier<SessionState> {
     );
 
     if (onboarded) {
-      unawaited(_cacheUser(user));
+      _syncCacheScope(user);
+      unawaited(
+        _cacheSessionSnapshot(
+          user: user,
+          verifiedProfile: verified,
+          unreadConnectCount: unreadCount < 0 ? 0 : unreadCount,
+        ),
+      );
     }
   }
 
-  void _restoreCachedFallback() {
+  void _syncCacheScope(UserProfileState user) {
+    final scope = user.lockedEmail.trim().isNotEmpty
+        ? user.lockedEmail.trim()
+        : user.handle.trim();
+    ref.read(localCacheStoreProvider).setUserScope(scope);
+  }
+
+  bool _restoreCachedSessionIfAvailable() {
     final prefs = ref.read(sharedPreferencesProvider);
-    final raw = prefs?.getString(_cachedUserKey);
-    if (raw != null && raw.isNotEmpty) {
+    if (prefs == null) return false;
+
+    final rawSession = prefs.getString(_cachedSessionKey);
+    if (rawSession != null && rawSession.isNotEmpty) {
       try {
-        final decoded = jsonDecode(raw) as Map<String, dynamic>;
+        final decoded = jsonDecode(rawSession) as Map<String, dynamic>;
+        final userJson = decoded['user'] as Map<String, dynamic>?;
+        final verifiedJson = decoded['verified_profile'] as Map<String, dynamic>?;
+        final unread = (decoded['unread_connect_count'] as num?)?.toInt() ?? 0;
+        if (userJson != null) {
+          final cachedUser = UserProfileState.fromJson(userJson);
+          if (cachedUser.handle.isNotEmpty) {
+            _syncCacheScope(cachedUser);
+            state = state.copyWith(
+              status: SessionStatus.authenticated,
+              user: cachedUser,
+              verifiedProfile: verifiedJson != null
+                  ? VerifiedCampusProfile.fromJson(verifiedJson)
+                  : null,
+              unreadConnectCount: unread < 0 ? 0 : unread,
+              isBootstrapping: false,
+            );
+            return true;
+          }
+        }
+      } catch (_) {}
+    }
+
+    final rawUser = prefs.getString(_cachedUserKey);
+    if (rawUser != null && rawUser.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawUser) as Map<String, dynamic>;
         final cachedUser = UserProfileState.fromJson(decoded);
         if (cachedUser.handle.isNotEmpty) {
+          _syncCacheScope(cachedUser);
           state = state.copyWith(
             status: SessionStatus.authenticated,
             user: cachedUser,
             isBootstrapping: false,
           );
-          unawaited(ref.read(realtimeServiceProvider).connect());
-          return;
+          return true;
         }
       } catch (_) {}
+    }
+    return false;
+  }
+
+  void _restoreCachedFallback() {
+    if (_restoreCachedSessionIfAvailable()) {
+      unawaited(ref.read(realtimeServiceProvider).connect());
+      return;
     }
     state = state.copyWith(
       status: SessionStatus.authenticated,
@@ -224,10 +341,24 @@ class SessionNotifier extends Notifier<SessionState> {
     );
   }
 
-  Future<void> _cacheUser(UserProfileState user) async {
+  Future<void> _cacheSessionSnapshot({
+    required UserProfileState user,
+    VerifiedCampusProfile? verifiedProfile,
+    int? unreadConnectCount,
+  }) async {
     final prefs = ref.read(sharedPreferencesProvider);
     if (prefs == null) return;
-    await prefs.setString(_cachedUserKey, jsonEncode(user.toJson()));
+    final userJson = user.toJson();
+    await prefs.setString(_cachedUserKey, jsonEncode(userJson));
+    await prefs.setString(
+      _cachedSessionKey,
+      jsonEncode(<String, dynamic>{
+        'user': userJson,
+        if (verifiedProfile != null)
+          'verified_profile': verifiedProfile.toJson(),
+        'unread_connect_count': unreadConnectCount ?? state.unreadConnectCount,
+      }),
+    );
   }
 
   /// Called after OAuth completes with verified profile + optional tokens.
@@ -260,7 +391,13 @@ class SessionNotifier extends Notifier<SessionState> {
     );
 
     if (isOnboarded) {
-      unawaited(_cacheUser(resolvedUser));
+      _syncCacheScope(resolvedUser);
+      unawaited(
+        _cacheSessionSnapshot(
+          user: resolvedUser,
+          verifiedProfile: verifiedProfile,
+        ),
+      );
       unawaited(ref.read(realtimeServiceProvider).connect(tokens?.accessToken));
       unawaited(
         ref.read(pushNotificationServiceProvider).requestPermissionAndRegisterToken(),
@@ -268,47 +405,34 @@ class SessionNotifier extends Notifier<SessionState> {
     }
   }
 
-  String _tourKey(String handle) {
-    final normalized = handle.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
-    return '$_tourSeenPrefix${normalized.isEmpty ? 'default' : normalized}';
-  }
-
-  /// Called after `POST /users/onboarding` succeeds for a newly created account.
+  /// Called after `POST /users/onboarding` succeeds.
   Future<void> completeOnboarding(UserProfileState user) async {
-    final prefs = ref.read(sharedPreferencesProvider);
-    final hasSeenTour = prefs?.getBool(_tourKey(user.handle)) ?? false;
     state = state.copyWith(
       status: SessionStatus.authenticated,
       user: user,
       isBootstrapping: false,
-      showFirstTimeTour: !hasSeenTour,
     );
-    await _cacheUser(user);
+    _syncCacheScope(user);
+    await _cacheSessionSnapshot(
+      user: user,
+      verifiedProfile: state.verifiedProfile,
+    );
     unawaited(ref.read(realtimeServiceProvider).connect());
     unawaited(
       ref.read(pushNotificationServiceProvider).requestPermissionAndRegisterToken(),
     );
   }
 
-  /// Opens the interactive Campus Guide walkthrough.
-  void startAppTour() {
-    state = state.copyWith(showFirstTimeTour: true);
-  }
-
-  /// Marks the Campus Guide walkthrough completed for the current account.
-  Future<void> completeAppTour() async {
-    final handle = state.user.handle;
-    state = state.copyWith(showFirstTimeTour: false);
-    final prefs = ref.read(sharedPreferencesProvider);
-    if (prefs != null) {
-      await prefs.setBool(_tourKey(handle), true);
-    }
-  }
-
   /// Updates the cached [UserProfileState] across the app after profile edits.
   void updateUser(UserProfileState user) {
     state = state.copyWith(user: user);
-    unawaited(_cacheUser(user));
+    _syncCacheScope(user);
+    unawaited(
+      _cacheSessionSnapshot(
+        user: user,
+        verifiedProfile: state.verifiedProfile,
+      ),
+    );
   }
 
   void setUnreadConnectCount(int count) {
@@ -374,7 +498,18 @@ class SessionNotifier extends Notifier<SessionState> {
     await ref.read(tokenStorageProvider).clearTokens();
     final prefs = ref.read(sharedPreferencesProvider);
     await prefs?.remove(_cachedUserKey);
-    await ref.read(pushNotificationServiceProvider).clearOnLogout();
+    await prefs?.remove(_cachedSessionKey);
+    await ref.read(localCacheStoreProvider).clearUserCaches();
+    ref.read(localCacheStoreProvider).setUserScope(null);
+    try {
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    } catch (_) {}
+    unawaited(DiskImageCache.instance.clear());
+    unawaited(ref.read(mediaUploadServiceProvider).clearAudioCache());
+    // `clearOnLogout` marks push service unauthenticated synchronously before
+    // awaiting FCM token deletion, so logout navigation doesn't stall on FCM.
+    unawaited(ref.read(pushNotificationServiceProvider).clearOnLogout());
     state = const SessionState(
       status: SessionStatus.unauthenticated,
       isBootstrapping: false,

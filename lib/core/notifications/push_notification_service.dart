@@ -100,49 +100,304 @@ class PushNotificationService {
     _flushPendingRoute();
   }
 
-  /// Resolves an app route from an FCM `data` payload.
+  /// Normalizes explicit `route` / `deep_link` / URL targets into canonical
+  /// [GoRouter] paths so backend variations (e.g. `/chat/:id`, `/chats/:id`,
+  /// `/posts/:id`, `/confessions/:id`, trailing slashes, or `trashly://` URIs)
+  /// never trigger a 404 Page Not Found screen.
   ///
-  /// Supports explicit `route` (starting with `/`) as well as structured payload
-  /// keys (`chat_id`, `post_id`/`thread_id`, `confession_id`, `channel_id`, `type`).
-  static String? resolveNotificationRoute(Map<String, dynamic> data) {
-    final explicitRoute = data['route']?.toString().trim();
-    if (explicitRoute != null && explicitRoute.startsWith('/')) {
-      return explicitRoute;
+  /// Returns `null` for untrusted external URLs or unrecognized paths.
+  static String? normalizeNotificationRoute(String? raw) {
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+
+    Uri? uri;
+    if (trimmed.startsWith('/')) {
+      uri = Uri.tryParse(trimmed);
+    } else if (trimmed.contains('://')) {
+      final parsed = Uri.tryParse(trimmed);
+      if (parsed == null) return null;
+      final scheme = parsed.scheme.toLowerCase();
+      if (scheme == 'trashly') {
+        final combined = parsed.host.isEmpty
+            ? parsed.path
+            : '/${parsed.host}${parsed.path}';
+        uri = Uri(
+          path: combined.isEmpty ? '/' : combined,
+          query: parsed.hasQuery ? parsed.query : null,
+        );
+      } else if ((scheme == 'https' || scheme == 'http') &&
+          (parsed.host.toLowerCase() == 'trashly.app' ||
+              parsed.host.toLowerCase().endsWith('.trashly.app'))) {
+        uri = Uri(
+          path: parsed.path.isEmpty ? '/' : parsed.path,
+          query: parsed.hasQuery ? parsed.query : null,
+        );
+      } else {
+        return null;
+      }
+    } else {
+      uri = Uri.tryParse('/$trimmed');
     }
 
-    final chatId = data['chat_id']?.toString().trim();
+    if (uri == null) return null;
+
+    var path = uri.path;
+    if (path.length > 1 && path.endsWith('/')) {
+      path = path.replaceFirst(RegExp(r'/+$'), '');
+    }
+    if (path.isEmpty) path = '/';
+
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    if (segments.isEmpty) return AppRoutes.feed;
+
+    final first = segments[0].toLowerCase();
+    final second = segments.length > 1 ? segments[1] : null;
+    final third = segments.length > 2 ? segments[2].toLowerCase() : null;
+
+    switch (first) {
+      case 'feed':
+        if (second != null && second.toLowerCase() == 'search') {
+          return AppRoutes.feedSearch;
+        }
+        return AppRoutes.feed;
+      case 'home':
+        return AppRoutes.feed;
+      case 'search':
+        return AppRoutes.feedSearch;
+      case 'create-post':
+        return AppRoutes.createPost;
+      case 'thread':
+      case 'threads':
+      case 'post':
+      case 'posts':
+        if (second == null) return AppRoutes.feed;
+        if (second.toLowerCase() == 'new') return AppRoutes.createPost;
+        return AppRoutes.threadDetailPath(second);
+      case 'confession':
+      case 'confessions':
+        if (second == null) return AppRoutes.confessions;
+        if (second.toLowerCase() == 'new') return AppRoutes.confessionNew;
+        if (third == null || third == 'guesses') {
+          return AppRoutes.confessionGuessesPath(second);
+        }
+        return AppRoutes.confessions;
+      case 'campus':
+      case 'events':
+      case 'opportunities':
+      case 'alumni':
+        return AppRoutes.campus;
+      case 'connect':
+      case 'deck':
+      case 'match-deck':
+        if (second != null && second.toLowerCase() == 'requests') {
+          return AppRoutes.connectRequests;
+        }
+        return AppRoutes.connect;
+      case 'requests':
+      case 'connect-requests':
+        return AppRoutes.connectRequests;
+      case 'matches':
+      case 'sparks':
+      case 'inbox':
+      case 'dm':
+        if (second != null && first == 'dm') {
+          return AppRoutes.chatRevealPath(second);
+        }
+        if (second != null &&
+            first == 'matches' &&
+            second.toLowerCase() == 'requests') {
+          return AppRoutes.connectRequests;
+        }
+        return AppRoutes.messages;
+      case 'messages':
+        if (second != null) {
+          return AppRoutes.chatRevealPath(second);
+        }
+        return AppRoutes.messages;
+      case 'chat':
+      case 'chats':
+        if (second == null) return AppRoutes.messages;
+        return AppRoutes.chatRevealPath(second);
+      case 'profile':
+        if (second == null) return AppRoutes.profile;
+        switch (second.toLowerCase()) {
+          case 'change-deck':
+            return AppRoutes.profileChangeDeck;
+          case 'account':
+            return AppRoutes.profileAccount;
+          case 'privacy':
+            return AppRoutes.profilePrivacy;
+          case 'about':
+            return AppRoutes.profileAbout;
+          case 'help':
+            return AppRoutes.profileHelp;
+          case 'activity':
+            final filter = uri.queryParameters['filter']?.trim();
+            if (filter != null && filter.isNotEmpty) {
+              return AppRoutes.profileActivityPath(filter: filter);
+            }
+            return AppRoutes.profileActivity;
+          default:
+            return AppRoutes.profile;
+        }
+      case 'sign-in':
+      case 'login':
+      case 'callback':
+        return AppRoutes.signIn;
+      case 'auth':
+        if (second != null && second.toLowerCase() == 'callback') {
+          return AppRoutes.signIn;
+        }
+        return AppRoutes.signIn;
+      case 'onboarding':
+        return AppRoutes.onboardingIdentity;
+      default:
+        return null;
+    }
+  }
+
+  /// Resolves an app route from an FCM `data` payload.
+  ///
+  /// Supports explicit `route` (including backend `/chat/{id}` aliases) as well
+  /// as structured payload keys (`chat_id`, `post_id`/`thread_id`,
+  /// `confession_id`, `channel_id`, `type`).
+  static String? resolveNotificationRoute(Map<String, dynamic> data) {
+    final routeCandidates = <dynamic>[
+      data['route'],
+      data['target_route'],
+      data['deep_link'],
+      data['deeplink'],
+      data['link'],
+      data['url'],
+      data['path'],
+      data['screen'],
+      if (data['fcm_options'] is Map)
+        (data['fcm_options'] as Map)['link'],
+    ];
+    for (final candidate in routeCandidates) {
+      final raw = candidate?.toString().trim();
+      if (raw == null || raw.isEmpty) continue;
+      final normalized = normalizeNotificationRoute(raw);
+      if (normalized != null) {
+        return normalized;
+      }
+      // Reject explicit external URLs instead of falling back.
+      if (raw.contains('://')) {
+        return null;
+      }
+    }
+
+    final chatId = (data['chat_id'] ??
+            data['chatId'] ??
+            data['conversation_id'] ??
+            data['conversationId'])
+        ?.toString()
+        .trim()
+        .replaceFirst(RegExp(r'^/+'), '');
     if (chatId != null && chatId.isNotEmpty) {
       return AppRoutes.chatRevealPath(chatId);
     }
 
-    final postId =
-        (data['post_id'] ?? data['thread_id'])?.toString().trim();
+    final postId = (data['post_id'] ??
+            data['postId'] ??
+            data['thread_id'] ??
+            data['threadId'])
+        ?.toString()
+        .trim()
+        .replaceFirst(RegExp(r'^/+'), '');
     if (postId != null && postId.isNotEmpty) {
       return AppRoutes.threadDetailPath(postId);
     }
 
-    final confessionId = data['confession_id']?.toString().trim();
+    final confessionId =
+        (data['confession_id'] ?? data['confessionId'])
+            ?.toString()
+            .trim()
+            .replaceFirst(RegExp(r'^/+'), '');
     if (confessionId != null && confessionId.isNotEmpty) {
       return AppRoutes.confessionGuessesPath(confessionId);
     }
 
     final channelId = data['channel_id']?.toString().trim().toLowerCase();
     final type = data['type']?.toString().trim().toLowerCase();
+    if (type == 'request' ||
+        type == 'connect_request' ||
+        type == 'connect.request' ||
+        type == 'connect_requests') {
+      return AppRoutes.connectRequests;
+    }
     if (channelId == 'matches' ||
         type == 'match' ||
+        type == 'match.created' ||
+        type == 'new_match' ||
         type == 'spark' ||
-        type == 'request') {
-      return type == 'request' ? AppRoutes.connectRequests : AppRoutes.messages;
+        type == 'wave') {
+      return AppRoutes.messages;
     }
     if (channelId == 'confessions' ||
         type == 'confession' ||
-        type == 'guess') {
+        type == 'confession_guess' ||
+        type == 'confession.guess' ||
+        type == 'confession_reply' ||
+        type == 'guess' ||
+        type == 'guess_who') {
       return AppRoutes.confessions;
     }
-    if (channelId == 'messages' || type == 'message' || type == 'reveal') {
+    if (channelId == 'messages' ||
+        type == 'message' ||
+        type == 'chat_message' ||
+        type == 'chat.message' ||
+        type == 'chat.reveal' ||
+        type == 'chat.reaction' ||
+        type == 'reveal' ||
+        type == 'reveal_request' ||
+        type == 'direct_message' ||
+        type == 'dm') {
       return AppRoutes.messages;
     }
+    if (channelId == 'feed' ||
+        type == 'post' ||
+        type == 'thread' ||
+        type == 'comment' ||
+        type == 'reply' ||
+        type == 'thread_reply' ||
+        type == 'post_reply' ||
+        type == 'mention' ||
+        type == 'upvote') {
+      return AppRoutes.feed;
+    }
+    if (channelId == 'campus' ||
+        type == 'campus' ||
+        type == 'event' ||
+        type == 'opportunity' ||
+        type == 'alumni') {
+      return AppRoutes.campus;
+    }
+    if (type == 'profile') {
+      return AppRoutes.profile;
+    }
     return null;
+  }
+
+  /// Resolves a notification click payload (JSON map or raw route/deep-link
+  /// string) into a canonical GoRouter path.
+  static String? resolveNotificationPayload(String? payload) {
+    final trimmed = payload?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    if (trimmed.startsWith('{')) {
+      try {
+        final decoded = jsonDecode(trimmed);
+        if (decoded is Map<String, dynamic>) {
+          return resolveNotificationRoute(decoded);
+        }
+        if (decoded is Map) {
+          return resolveNotificationRoute(
+            decoded.map((k, v) => MapEntry(k.toString(), v)),
+          );
+        }
+      } catch (_) {}
+    }
+    return normalizeNotificationRoute(trimmed);
   }
 
   static const String notificationSmallIcon = 'ic_stat_trashly';
@@ -214,13 +469,8 @@ class PushNotificationService {
           onDidReceiveNotificationResponse: (details) {
             final payload = details.payload;
             if (payload == null || payload.isEmpty) return;
-            try {
-              final map = jsonDecode(payload) as Map<String, dynamic>;
-              final route = resolveNotificationRoute(map);
-              if (route != null && route.isNotEmpty) {
-                _dispatchRoute(route);
-              }
-            } catch (_) {}
+            final route = resolveNotificationPayload(payload);
+            _dispatchRoute(route ?? AppRoutes.feed);
           },
         );
         _localNotificationsReady = didInitialize ?? true;
@@ -294,12 +544,9 @@ class PushNotificationService {
         if (launchDetails?.didNotificationLaunchApp == true &&
             payload != null &&
             payload.isNotEmpty) {
-          final map = jsonDecode(payload) as Map<String, dynamic>;
-          final route = resolveNotificationRoute(map);
-          if (route != null && route.isNotEmpty) {
-            _dispatchRoute(route);
-            return;
-          }
+          final route = resolveNotificationPayload(payload);
+          _dispatchRoute(route ?? AppRoutes.feed);
+          return;
         }
       }
 
@@ -474,7 +721,17 @@ class PushNotificationService {
     final route = resolveNotificationRoute(message.data);
     if (route != null && route.isNotEmpty) {
       _dispatchRoute(route);
+      return;
     }
+    // If an untrusted external URL caused null rejection, don't force navigation.
+    final rawRoute = (message.data['route'] ?? message.data['url'] ?? '')
+        .toString()
+        .trim();
+    if (rawRoute.contains('://') && normalizeNotificationRoute(rawRoute) == null) {
+      return;
+    }
+    // Otherwise safely open the Campus Feed rather than failing or staying stale.
+    _dispatchRoute(AppRoutes.feed);
   }
 
   void _dispatchRoute(String route) {

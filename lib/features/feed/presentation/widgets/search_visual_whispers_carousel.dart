@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/trashly_cached_image.dart';
 import '../../../../core/widgets/trashly_card.dart';
 import '../../domain/models/feed_models.dart';
 
@@ -157,8 +158,8 @@ class _WhisperThumbnail extends StatelessWidget {
 
     return ClipRRect(
       borderRadius: AppRadius.mdAll,
-      child: Image.network(
-        url,
+      child: TrashlyCachedImage(
+        url: url,
         width: 68,
         height: 68,
         fit: BoxFit.cover,

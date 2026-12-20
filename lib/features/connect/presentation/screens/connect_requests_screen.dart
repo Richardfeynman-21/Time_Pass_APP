@@ -11,17 +11,30 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/widgets/gender_required_notice.dart';
 import '../../../../core/widgets/stitch_toast.dart';
+import '../../../../core/widgets/trashly_avatar.dart';
 import '../../../../core/widgets/trashly_button.dart';
+import '../../../../core/widgets/trashly_gender_tag.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
+import '../../../../core/widgets/trashly_pulse_dot.dart';
 import '../../../../core/widgets/trashly_skeleton.dart';
+import '../../../messages/domain/models/messages_models.dart';
+import '../../../messages/presentation/providers/messages_provider.dart';
+import '../../../messages/presentation/screens/chat_reveal_screen.dart';
 import '../../../profile/presentation/providers/profile_provider.dart';
 import '../../domain/models/connect_models.dart';
 import '../providers/connect_provider.dart';
 import '../widgets/connect_deck_gate_view.dart';
-import '../widgets/connect_sheets.dart';
+import 'mutual_match_screen.dart';
 
-/// Displays incoming Campus Connect requests from students who liked the user's profile.
+enum _RequestsFilter {
+  all,
+  connect,
+  mutualReveals,
+}
+
+/// Displays incoming Campus Connect likes and Mutual Identity Reveal requests.
 class ConnectRequestsScreen extends ConsumerStatefulWidget {
   const ConnectRequestsScreen({super.key});
 
@@ -32,6 +45,8 @@ class ConnectRequestsScreen extends ConsumerStatefulWidget {
 
 class _ConnectRequestsScreenState extends ConsumerState<ConnectRequestsScreen> {
   final Set<String> _busyRequestIds = <String>{};
+  final Set<String> _busyRevealChatIds = <String>{};
+  _RequestsFilter _activeFilter = _RequestsFilter.all;
 
   @override
   void initState() {
@@ -43,8 +58,12 @@ class _ConnectRequestsScreenState extends ConsumerState<ConnectRequestsScreen> {
           await ref.read(profileProvider.notifier).refreshProfile();
           if (!mounted) return;
         }
-        if (ref.read(profileProvider).hasConfiguredDeck) {
-          await ref.read(connectProvider.notifier).loadRequests();
+        if (!ref.read(sessionProvider).isGenderMissing &&
+            ref.read(profileProvider).hasConfiguredDeck) {
+          await Future.wait<void>(<Future<void>>[
+            ref.read(connectProvider.notifier).ensureRequestsLoaded(),
+            ref.read(messagesProvider.notifier).ensureLoaded(),
+          ]);
         }
       }());
     });
@@ -96,7 +115,7 @@ class _ConnectRequestsScreenState extends ConsumerState<ConnectRequestsScreen> {
     }
 
     unawaited(
-      showMutualMatchSheet(
+      showMutualMatchScreen(
         context,
         profile: profile,
         onMessagePressed: () => _openChat(context, result.conversation?.id),
@@ -124,21 +143,116 @@ class _ConnectRequestsScreenState extends ConsumerState<ConnectRequestsScreen> {
     showStitchToast(context, 'Declined request from ${declined.handle}');
   }
 
+  void _openRevealChat(BuildContext context, String chatId) {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      unawaited(router.push(AppRoutes.chatRevealPath(chatId)));
+      return;
+    }
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ChatRevealScreen(chatId: chatId),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleAcceptReveal(ChatConversation conversation) async {
+    if (_busyRevealChatIds.contains(conversation.id)) return;
+    setState(() => _busyRevealChatIds.add(conversation.id));
+    unawaited(HapticFeedback.mediumImpact());
+    final err = await ref
+        .read(messagesProvider.notifier)
+        .requestMutualReveal(conversation.id);
+    if (!mounted) return;
+    setState(() => _busyRevealChatIds.remove(conversation.id));
+
+    if (err != null) {
+      showStitchToast(context, err, icon: Icons.error_outline);
+      return;
+    }
+    final updated = ref
+        .read(messagesProvider)
+        .conversationById(conversation.id);
+    final revealedIdentity = updated?.visibleRealIdentity;
+    if (revealedIdentity != null) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Identity Revealed'),
+          content: Text(
+            '${conversation.handle} is $revealedIdentity. You can now view each other\'s real identity in chat.',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Done'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                _openRevealChat(context, conversation.id);
+              },
+              child: const Text('Open Chat'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    showStitchToast(
+      context,
+      'Mutual reveal accepted for ${conversation.handle}',
+      icon: Icons.verified_user_outlined,
+    );
+  }
+
+  Future<void> _handleDeclineReveal(ChatConversation conversation) async {
+    if (_busyRevealChatIds.contains(conversation.id)) return;
+    setState(() => _busyRevealChatIds.add(conversation.id));
+    unawaited(HapticFeedback.lightImpact());
+    final err = await ref
+        .read(messagesProvider.notifier)
+        .declineMutualReveal(conversation.id);
+    if (!mounted) return;
+    setState(() => _busyRevealChatIds.remove(conversation.id));
+
+    if (err != null) {
+      showStitchToast(context, err, icon: Icons.error_outline);
+      return;
+    }
+    showStitchToast(
+      context,
+      'Declined mutual reveal from ${conversation.handle}',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen<bool>(
       profileProvider.select((p) => p.hasConfiguredDeck),
       (previous, next) {
-        if (previous != true && next == true) {
-          unawaited(ref.read(connectProvider.notifier).loadRequests());
+        if (previous != true &&
+            next == true &&
+            !ref.read(sessionProvider).isGenderMissing) {
+          unawaited(ref.read(connectProvider.notifier).ensureRequestsLoaded());
+          unawaited(ref.read(messagesProvider.notifier).ensureLoaded());
         }
       },
     );
 
+    final isGenderMissing = ref.watch(
+      sessionProvider.select((s) => s.isGenderMissing),
+    );
     final hasConfiguredDeck = ref.watch(
       profileProvider.select((p) => p.hasConfiguredDeck),
     );
     final state = ref.watch(connectProvider);
+    final revealRequests = ref.watch(
+      messagesProvider.select((s) => s.incomingRevealRequests),
+    );
+    final totalPending = state.requestsCount + revealRequests.length;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final canvasColor =
         isDark ? AppColors.darkCanvas : AppColors.lightConnectCanvas;
@@ -177,7 +291,7 @@ class _ConnectRequestsScreenState extends ConsumerState<ConnectRequestsScreen> {
                   const SizedBox(width: AppSpacing.xs),
                   Expanded(
                     child: Text(
-                      'Connect Requests',
+                      'Requests',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.plusJakarta(
@@ -188,7 +302,9 @@ class _ConnectRequestsScreenState extends ConsumerState<ConnectRequestsScreen> {
                       ),
                     ),
                   ),
-                  if (hasConfiguredDeck && state.requestsCount > 0)
+                  if (!isGenderMissing &&
+                      hasConfiguredDeck &&
+                      totalPending > 0)
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -196,18 +312,18 @@ class _ConnectRequestsScreenState extends ConsumerState<ConnectRequestsScreen> {
                       ),
                       decoration: BoxDecoration(
                         color: isDark
-                            ? AppColors.darkRedTint
-                            : AppColors.lightBlueSoft,
+                            ? AppColors.darkRose.withValues(alpha: 0.18)
+                            : AppColors.lightRose.withValues(alpha: 0.10),
                         borderRadius: AppRadius.fullAll,
                       ),
                       child: Text(
-                        '${state.requestsCount} pending',
+                        '$totalPending pending',
                         style: AppTypography.plusJakarta(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: isDark
-                              ? AppColors.darkPrimaryAccent
-                              : AppColors.lightBlueAccent,
+                              ? const Color(0xFFFF5C77)
+                              : AppColors.lightRose,
                         ),
                       ),
                     ),
@@ -215,7 +331,33 @@ class _ConnectRequestsScreenState extends ConsumerState<ConnectRequestsScreen> {
               ),
             ),
             Expanded(
-              child: !hasConfiguredDeck
+              child: isGenderMissing
+                  ? SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.md,
+                        AppSpacing.lg,
+                        AppSpacing.md,
+                        AppSpacing.xxl,
+                      ),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 400),
+                          child: GenderRequiredGateView(
+                            featureTitle: 'Connect Requests',
+                            actionLabel: 'Back to Campus Feed',
+                            onAction: () {
+                              final router = GoRouter.maybeOf(context);
+                              if (router != null) {
+                                router.go(AppRoutes.feed);
+                              } else {
+                                Navigator.of(context).maybePop();
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                    )
+                  : !hasConfiguredDeck
                   ? SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(
                         AppSpacing.md,
@@ -235,19 +377,105 @@ class _ConnectRequestsScreenState extends ConsumerState<ConnectRequestsScreen> {
                       ),
                     )
                   : RefreshIndicator(
-                      onRefresh: () =>
-                          ref.read(connectProvider.notifier).loadRequests(),
+                      onRefresh: () => Future.wait<void>(<Future<void>>[
+                        ref.read(connectProvider.notifier).loadRequests(),
+                        ref
+                            .read(messagesProvider.notifier)
+                            .loadInbox(refresh: true, force: true),
+                      ]),
                       child: CustomScrollView(
                         physics: const AlwaysScrollableScrollPhysics(),
                         slivers: <Widget>[
-                          if (state.isRequestsLoading && state.requests.isEmpty)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                AppSpacing.md,
+                                AppSpacing.xs,
+                                AppSpacing.md,
+                                2,
+                              ),
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 440,
+                                  ),
+                                  child: Row(
+                                    children: <Widget>[
+                                      Expanded(
+                                        child: _RequestsFilterChip(
+                                          key: const ValueKey<String>(
+                                            'requests_filter_all',
+                                          ),
+                                          label: totalPending > 0
+                                              ? 'All ($totalPending)'
+                                              : 'All',
+                                          selected: _activeFilter ==
+                                              _RequestsFilter.all,
+                                          isDark: isDark,
+                                          onTap: () => setState(
+                                            () => _activeFilter =
+                                                _RequestsFilter.all,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: AppSpacing.xs),
+                                      Expanded(
+                                        child: _RequestsFilterChip(
+                                          key: const ValueKey<String>(
+                                            'requests_filter_connect',
+                                          ),
+                                          label: state.requestsCount > 0
+                                              ? 'Connect (${state.requestsCount})'
+                                              : 'Connect',
+                                          selected: _activeFilter ==
+                                              _RequestsFilter.connect,
+                                          isDark: isDark,
+                                          onTap: () => setState(
+                                            () => _activeFilter =
+                                                _RequestsFilter.connect,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: AppSpacing.xs),
+                                      Expanded(
+                                        child: _RequestsFilterChip(
+                                          key: const ValueKey<String>(
+                                            'requests_filter_mutual_reveal',
+                                          ),
+                                          label: revealRequests.isNotEmpty
+                                              ? 'Reveals (${revealRequests.length})'
+                                              : 'Reveals',
+                                          selected: _activeFilter ==
+                                              _RequestsFilter.mutualReveals,
+                                          isDark: isDark,
+                                          onTap: () => setState(
+                                            () => _activeFilter =
+                                                _RequestsFilter.mutualReveals,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (state.isRequestsLoading &&
+                              state.requests.isEmpty &&
+                              revealRequests.isEmpty)
                             const SliverToBoxAdapter(
                               child: Padding(
                                 padding: EdgeInsets.all(AppSpacing.md),
                                 child: TrashlyConnectSkeleton(),
                               ),
                             )
-                          else if (state.requests.isEmpty)
+                          else if ((_activeFilter == _RequestsFilter.all &&
+                                  state.requests.isEmpty &&
+                                  revealRequests.isEmpty) ||
+                              (_activeFilter == _RequestsFilter.connect &&
+                                  state.requests.isEmpty) ||
+                              (_activeFilter == _RequestsFilter.mutualReveals &&
+                                  revealRequests.isEmpty))
                             SliverToBoxAdapter(
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(
@@ -263,6 +491,14 @@ class _ConnectRequestsScreenState extends ConsumerState<ConnectRequestsScreen> {
                                     ),
                                     child: _EmptyRequestsCard(
                                       isDark: isDark,
+                                      title: _activeFilter ==
+                                              _RequestsFilter.mutualReveals
+                                          ? 'No mutual reveal requests'
+                                          : 'No pending requests yet',
+                                      description: _activeFilter ==
+                                              _RequestsFilter.mutualReveals
+                                          ? 'When a match requests to reveal real identities with you, it will appear here to accept or decline.'
+                                          : 'Incoming Match Deck likes and mutual identity reveal requests will appear here for you to accept or decline.',
                                       onBackToDeck: () => _handleBack(context),
                                     ),
                                   ),
@@ -270,68 +506,181 @@ class _ConnectRequestsScreenState extends ConsumerState<ConnectRequestsScreen> {
                               ),
                             )
                           else ...<Widget>[
-                            SliverToBoxAdapter(
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  AppSpacing.md,
-                                  AppSpacing.md,
-                                  AppSpacing.md,
-                                  AppSpacing.xs,
-                                ),
-                                child: Center(
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 440,
-                                    ),
-                                    child: Text(
-                                      'Students who liked your Match Deck appear here. Accept to spark a private chat.',
-                                      style: AppTypography.plusJakarta(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w400,
-                                        color: mutedColor,
+                            if (_activeFilter !=
+                                    _RequestsFilter.mutualReveals &&
+                                state.requests.isNotEmpty) ...<Widget>[
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    AppSpacing.md,
+                                    AppSpacing.xs,
+                                    AppSpacing.md,
+                                    2,
+                                  ),
+                                  child: Center(
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 440,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: <Widget>[
+                                          Text(
+                                            'Connect Requests',
+                                            style: AppTypography.plusJakarta(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w700,
+                                              letterSpacing: 0.4,
+                                              color: inkColor,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Students who liked your Match Deck appear here. Accept to spark a private chat.',
+                                            style: AppTypography.plusJakarta(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w400,
+                                              color: mutedColor,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                            SliverPadding(
-                              padding: const EdgeInsets.fromLTRB(
-                                AppSpacing.md,
-                                AppSpacing.xs,
-                                AppSpacing.md,
-                                AppSpacing.xxl,
+                              SliverPadding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  AppSpacing.md,
+                                  AppSpacing.xs,
+                                  AppSpacing.md,
+                                  AppSpacing.sm,
+                                ),
+                                sliver: SliverList.builder(
+                                  itemCount: state.requests.length,
+                                  itemBuilder: (context, index) {
+                                    final request = state.requests[index];
+                                    final isBusy =
+                                        _busyRequestIds.contains(request.id);
+                                    return Center(
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 440,
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: 12,
+                                          ),
+                                          child: _RequestProfileCard(
+                                            request: request,
+                                            isDark: isDark,
+                                            isBusy: isBusy,
+                                            onAccept: () => unawaited(
+                                              _handleAccept(request),
+                                            ),
+                                            onDecline: () => unawaited(
+                                              _handleDecline(request),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
                               ),
-                              sliver: SliverList.builder(
-                                itemCount: state.requests.length,
-                                itemBuilder: (context, index) {
-                                  final request = state.requests[index];
-                                  final isBusy =
-                                      _busyRequestIds.contains(request.id);
-                                  return Center(
+                            ],
+                            if (_activeFilter != _RequestsFilter.connect &&
+                                revealRequests.isNotEmpty) ...<Widget>[
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    AppSpacing.md,
+                                    AppSpacing.xs,
+                                    AppSpacing.md,
+                                    2,
+                                  ),
+                                  child: Center(
                                     child: ConstrainedBox(
                                       constraints: const BoxConstraints(
                                         maxWidth: 440,
                                       ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(
-                                          bottom: AppSpacing.md,
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: <Widget>[
+                                          Text(
+                                            'Mutual Reveal Requests',
+                                            style: AppTypography.plusJakarta(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w700,
+                                              letterSpacing: 0.4,
+                                              color: inkColor,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Accepting shares both real campus names and branches simultaneously — never one-way.',
+                                            style: AppTypography.plusJakarta(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w400,
+                                              color: mutedColor,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              SliverPadding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  AppSpacing.md,
+                                  AppSpacing.xs,
+                                  AppSpacing.md,
+                                  AppSpacing.xxl,
+                                ),
+                                sliver: SliverList.builder(
+                                  itemCount: revealRequests.length,
+                                  itemBuilder: (context, index) {
+                                    final conversation = revealRequests[index];
+                                    final isBusy = _busyRevealChatIds
+                                        .contains(conversation.id);
+                                    return Center(
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 440,
                                         ),
-                                        child: _RequestProfileCard(
-                                          request: request,
-                                          isDark: isDark,
-                                          isBusy: isBusy,
-                                          onAccept: () =>
-                                              unawaited(_handleAccept(request)),
-                                          onDecline: () => unawaited(
-                                            _handleDecline(request),
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: AppSpacing.md,
+                                          ),
+                                          child: _MutualRevealRequestCard(
+                                            conversation: conversation,
+                                            isDark: isDark,
+                                            isBusy: isBusy,
+                                            onOpenChat: () => _openRevealChat(
+                                              context,
+                                              conversation.id,
+                                            ),
+                                            onAccept: () => unawaited(
+                                              _handleAcceptReveal(conversation),
+                                            ),
+                                            onDecline: () => unawaited(
+                                              _handleDeclineReveal(
+                                                conversation,
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  );
-                                },
+                                    );
+                                  },
+                                ),
                               ),
+                            ],
+                            const SliverToBoxAdapter(
+                              child: SizedBox(height: AppSpacing.xl),
                             ),
                           ],
                         ],
@@ -375,7 +724,7 @@ class _RequestProfileCard extends StatelessWidget {
 
     return Container(
       key: ValueKey<String>('connect_request_card_${request.id}'),
-      padding: const EdgeInsets.all(AppSpacing.lg),
+      padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: BorderRadius.circular(24),
@@ -405,15 +754,27 @@ class _RequestProfileCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(
-                      profile.handle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.plusJakarta(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: inkPrimary,
-                      ),
+                    Row(
+                      children: <Widget>[
+                        Flexible(
+                          child: Text(
+                            profile.handle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.plusJakarta(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: inkPrimary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        TrashlyGenderTag(
+                          label: profile.genderLabel,
+                          symbol: profile.genderSymbol,
+                          compact: true,
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -432,9 +793,9 @@ class _RequestProfileCard extends StatelessWidget {
             ],
           ),
           if (profile.prompts.isNotEmpty) ...<Widget>[
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: AppSpacing.sm),
             Container(
-              padding: const EdgeInsets.all(AppSpacing.md),
+              padding: const EdgeInsets.all(AppSpacing.sm),
               decoration: BoxDecoration(
                 color: subtleBg,
                 borderRadius: AppRadius.inputAll,
@@ -498,7 +859,7 @@ class _RequestProfileCard extends StatelessWidget {
                   .toList(growable: false),
             ),
           ],
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: AppSpacing.sm),
           Row(
             children: <Widget>[
               Expanded(
@@ -529,13 +890,287 @@ class _RequestProfileCard extends StatelessWidget {
   }
 }
 
+class _RequestsFilterChip extends StatelessWidget {
+  const _RequestsFilterChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = selected
+        ? (isDark ? const Color(0xFFFF3B5C) : AppColors.lightRose)
+        : (isDark ? const Color(0xFF1A1A20) : const Color(0xFFF3F4F6));
+    final border = selected
+        ? Colors.transparent
+        : (isDark
+            ? Colors.white.withValues(alpha: 0.08)
+            : const Color(0xFFE5E7EB));
+    final fg = selected
+        ? Colors.white
+        : (isDark ? AppColors.darkInkSecondary : AppColors.lightConnectInk);
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: bg,
+        shape: StadiumBorder(
+          side: BorderSide(color: border, width: 1),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const StadiumBorder(),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: AppSpacing.minTouchTarget,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Center(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.plusJakarta(
+                    fontSize: 12.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    color: fg,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MutualRevealRequestCard extends StatelessWidget {
+  const _MutualRevealRequestCard({
+    required this.conversation,
+    required this.isDark,
+    required this.isBusy,
+    required this.onOpenChat,
+    required this.onAccept,
+    required this.onDecline,
+  });
+
+  final ChatConversation conversation;
+  final bool isDark;
+  final bool isBusy;
+  final VoidCallback onOpenChat;
+  final VoidCallback onAccept;
+  final VoidCallback onDecline;
+
+  @override
+  Widget build(BuildContext context) {
+    final cardBg = isDark ? const Color(0xFF16161B) : AppColors.lightSurface;
+    final cardBorder = isDark
+        ? Colors.white.withValues(alpha: 0.09)
+        : const Color(0xFFE7E5E4);
+    final inkPrimary =
+        isDark ? AppColors.darkInkPrimary : AppColors.lightConnectInk;
+    final inkMuted =
+        isDark ? AppColors.darkInkSecondary : const Color(0xFF78716C);
+    final accent = isDark ? const Color(0xFFFF5C77) : AppColors.lightRose;
+    final pillBg = isDark
+        ? AppColors.darkRose.withValues(alpha: 0.16)
+        : AppColors.lightRose.withValues(alpha: 0.10);
+    final onlineColor = isDark ? AppColors.darkEmerald : AppColors.lightGreen;
+    final lastPreview = conversation.lastMessage?.text ?? 'Open chat to view conversation';
+
+    return Container(
+      key: ValueKey<String>('mutual_reveal_card_${conversation.id}'),
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: cardBorder, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          InkWell(
+            onTap: onOpenChat,
+            borderRadius: AppRadius.inputAll,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: <Widget>[
+                  SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: <Widget>[
+                        TrashlyAvatar(
+                          imageUrl: conversation.imageUrl,
+                          initials: conversation.initials,
+                          emoji: conversation.emoji,
+                          size: 48,
+                          backgroundColor: isDark
+                              ? const Color(0xFF222228)
+                              : const Color(0xFFEFF2F7),
+                          borderColor: cardBorder,
+                          semanticLabel: '${conversation.handle} avatar',
+                        ),
+                        if (conversation.isOnline)
+                          Positioned(
+                            right: -1,
+                            bottom: -1,
+                            child: TrashlyPulseDot(
+                              color: onlineColor,
+                              size: 12,
+                              ringBorderColor: cardBg,
+                              ringBorderWidth: 2,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            Flexible(
+                              child: Text(
+                                conversation.handle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.plusJakarta(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: inkPrimary,
+                                ),
+                              ),
+                            ),
+                            if (conversation.hasGenderLabel) ...<Widget>[
+                              const SizedBox(width: 6),
+                              TrashlyGenderTag(
+                                label: conversation.genderLabel,
+                                symbol: conversation.genderSymbol,
+                                compact: true,
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          conversation.timeAgo,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.plusJakarta(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: inkMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: inkMuted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: pillBg,
+              borderRadius: AppRadius.inputAll,
+            ),
+            child: Row(
+              children: <Widget>[
+                Icon(Icons.key_outlined, size: 16, color: accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Requested a mutual identity reveal',
+                    style: AppTypography.plusJakarta(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: accent,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            lastPreview,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.plusJakarta(
+              fontSize: 13,
+              color: inkMuted,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: TrashlyButton(
+                  key: ValueKey<String>(
+                    'mutual_reveal_decline_${conversation.id}',
+                  ),
+                  label: 'Decline',
+                  leadingIcon: Icons.close,
+                  variant: TrashlyButtonVariant.subtle,
+                  isExpanded: true,
+                  onPressed: isBusy ? null : onDecline,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: TrashlyButton(
+                  key: ValueKey<String>(
+                    'mutual_reveal_accept_${conversation.id}',
+                  ),
+                  label: 'Accept & Reveal',
+                  leadingIcon: Icons.verified_user_outlined,
+                  isLoading: isBusy,
+                  isExpanded: true,
+                  onPressed: isBusy ? null : onAccept,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _EmptyRequestsCard extends StatelessWidget {
   const _EmptyRequestsCard({
     required this.isDark,
+    required this.title,
+    required this.description,
     required this.onBackToDeck,
   });
 
   final bool isDark;
+  final String title;
+  final String description;
   final VoidCallback onBackToDeck;
 
   @override
@@ -575,7 +1210,7 @@ class _EmptyRequestsCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.md),
           Text(
-            'No pending requests yet',
+            title,
             textAlign: TextAlign.center,
             style: AppTypography.plusJakarta(
               fontSize: 19,
@@ -585,7 +1220,7 @@ class _EmptyRequestsCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'When someone likes your Match Deck, their request will appear here for you to accept or decline.',
+            description,
             textAlign: TextAlign.center,
             style: AppTypography.plusJakarta(
               fontSize: 14,

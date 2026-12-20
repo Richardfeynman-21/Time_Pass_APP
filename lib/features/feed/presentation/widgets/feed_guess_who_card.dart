@@ -60,6 +60,11 @@ class FeedGuessWhoCard extends StatelessWidget {
                 child: TrashlyAvatar(
                   size: 40,
                   imageUrl: post.authorAvatarUrl,
+                  assetPath: TrashlyAnonAvatars.assetForPost(
+                    itemId: 'post:${post.id}',
+                    authorHandle: post.authorHandle,
+                    isAnon: post.isAnon,
+                  ),
                   emoji: authorAvatarEmojiOverride ?? post.authorAvatarEmoji,
                   initials: _initialsFromHandle(post.authorHandle),
                   backgroundColor: colors.surfacePill,

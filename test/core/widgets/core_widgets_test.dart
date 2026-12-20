@@ -409,6 +409,50 @@ void main() {
         semantics.dispose();
       }
     });
+
+    testWidgets(
+        'renders bundled anonymous avatar assets and assigns them randomly per key',
+        (tester) async {
+      TrashlyAnonAvatars.resetAssignmentsForTest();
+      expect(
+        TrashlyAnonAvatars.assetForPost(
+          itemId: 'post:1',
+          authorHandle: '@velvet_chai',
+          isAnon: false,
+        ),
+        isNull,
+      );
+
+      final picks = <String>{};
+      for (var i = 0; i < 40; i++) {
+        final chosen = TrashlyAnonAvatars.assetForPost(
+          itemId: 'post:anon_$i',
+          authorHandle: '@anonymous',
+        );
+        expect(chosen, isIn(TrashlyAnonAvatars.assets));
+        expect(
+          TrashlyAnonAvatars.assetForPost(
+            itemId: 'post:anon_$i',
+            authorHandle: '@anonymous',
+          ),
+          chosen,
+        );
+        if (chosen != null) picks.add(chosen);
+      }
+      expect(picks.length, 2);
+
+      await _pumpScopedWidget(
+        tester,
+        child: TrashlyAvatar(
+          assetPath: TrashlyAnonAvatars.assets.first,
+          initials: 'AN',
+          size: 40,
+        ),
+      );
+      final image = tester.widget<Image>(find.byType(Image));
+      expect(image.image, isA<ResizeImage>());
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('TrashlyTextField', () {

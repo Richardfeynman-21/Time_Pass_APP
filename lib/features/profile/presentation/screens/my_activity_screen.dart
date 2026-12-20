@@ -6,10 +6,13 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/router/app_routes.dart';
+import '../../../../core/session/session_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/gender_required_notice.dart';
 import '../../../../core/widgets/trashly_button.dart';
+import '../../../../core/widgets/trashly_cached_image.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../../confessions/presentation/screens/guesses_screen.dart';
 import '../../../confessions/presentation/screens/new_confession_screen.dart';
@@ -43,7 +46,6 @@ class _MyActivityScreenState extends ConsumerState<MyActivityScreen> {
       unawaited(
         ref.read(myActivityProvider.notifier).loadActivity(
               initialFilter: widget.initialFilter,
-              force: true,
             ),
       );
     });
@@ -193,16 +195,22 @@ class _MyActivityScreenState extends ConsumerState<MyActivityScreen> {
                         const SizedBox(height: AppSpacing.md),
                     ],
                   const SizedBox(height: AppSpacing.md),
-                  _QuickComposeActions(
-                    onNewPost: () => _navigateOrPush(
-                      AppRoutes.createPost,
-                      (_) => const NewPostScreen(),
+                  if (ref.watch(sessionProvider.select((s) => s.isGenderMissing)))
+                    const ReadOnlyGenderBanner(
+                      message:
+                          'View-only mode · Account gender required to post or confess',
+                    )
+                  else
+                    _QuickComposeActions(
+                      onNewPost: () => _navigateOrPush(
+                        AppRoutes.createPost,
+                        (_) => const NewPostScreen(),
+                      ),
+                      onNewConfession: () => _navigateOrPush(
+                        AppRoutes.confessionNew,
+                        (_) => const NewConfessionScreen(),
+                      ),
                     ),
-                    onNewConfession: () => _navigateOrPush(
-                      AppRoutes.confessionNew,
-                      (_) => const NewConfessionScreen(),
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -610,9 +618,10 @@ class _ActivityCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: colors.border, width: 1),
                 ),
-                child: Image.network(
-                  item.imageUrl!,
+                child: TrashlyCachedImage(
+                  url: item.imageUrl!,
                   fit: BoxFit.cover,
+                  cacheWidth: 800,
                   errorBuilder: (_, _, _) => Center(
                     child: Icon(
                       Icons.image_outlined,
