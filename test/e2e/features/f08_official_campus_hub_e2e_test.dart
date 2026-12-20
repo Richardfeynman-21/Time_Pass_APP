@@ -56,7 +56,10 @@ Future<void> _scrollIntoView(WidgetTester tester, Finder finder) async {
     }
   }
   expect(finder, findsWidgets);
-  await tester.ensureVisible(finder.first);
+  await Scrollable.ensureVisible(
+    tester.element(finder.first),
+    alignment: 0.5,
+  );
   await pumpAndSettleBounded(tester);
 }
 

@@ -635,92 +635,76 @@ class _CampusFeedScreenState extends ConsumerState<CampusFeedScreen> {
           ),
         );
 
-    final Widget topHeaderChild = SafeArea(
-      bottom: false,
-      child: RepaintBoundary(
-        child: TrashlyAutoHideHeader(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Container(
-                height: logoBarHeight,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                ),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      color: colors.divider.withValues(alpha: 0.22),
-                      width: 0.5,
-                    ),
-                  ),
-                ),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 640),
+    final Widget topHeaderContent = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Container(
+          height: logoBarHeight,
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
                     child: Row(
                       children: <Widget>[
-                        Expanded(
-                          child: Row(
-                            children: <Widget>[
-                              const TrashlyLogoMark(size: 32),
-                              const SizedBox(width: AppSpacing.xs),
-                              Flexible(
-                                child: Text(
-                                  'Campus Feed',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.titleMedium?.copyWith(
-                                    color: colors.inkPrimary,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: -0.3,
-                                  ),
-                                ),
-                              ),
-                            ],
+                        const TrashlyLogoMark(size: 32),
+                        const SizedBox(width: AppSpacing.xs),
+                        Flexible(
+                          child: Text(
+                            'Campus Feed',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.titleMedium?.copyWith(
+                              color: colors.inkPrimary,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.3,
+                            ),
                           ),
                         ),
-                        TrashlyIconButton(
-                          icon: Icons.search,
-                          semanticLabel: 'Search campus feed',
-                          backgroundColor:
-                              isDark ? null : AppColors.lightBlueSoft,
-                          borderColor: isDark
-                              ? null
-                              : AppColors.lightBlueAccent
-                                  .withValues(alpha: 0.20),
-                          visualSize: 36,
-                          iconSize: 20,
-                          iconColor: isDark
-                              ? colors.inkPrimary
-                              : AppColors.lightBlueAccent,
-                          onPressed: () => _openSearch(context),
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        const StitchProfileHeaderButton(),
                       ],
                     ),
                   ),
-                ),
-              ),
-              Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 640),
-                  child: SizedBox(
-                    height: filterBarHeight,
-                    child: FeedFilterStrip(
-                      activeFilter: activeFilter,
-                      transparentBackground: true,
-                      onSelected: (filter) =>
-                          ref.read(feedProvider.notifier).setFilter(filter),
-                    ),
+                  TrashlyIconButton(
+                    icon: Icons.search,
+                    semanticLabel: 'Search campus feed',
+                    backgroundColor:
+                        isDark ? null : AppColors.lightBlueSoft,
+                    borderColor: isDark
+                        ? null
+                        : AppColors.lightBlueAccent.withValues(alpha: 0.20),
+                    visualSize: 36,
+                    iconSize: 20,
+                    iconColor: isDark
+                        ? colors.inkPrimary
+                        : AppColors.lightBlueAccent,
+                    onPressed: () => _openSearch(context),
                   ),
-                ),
+                  const SizedBox(width: AppSpacing.xs),
+                  const StitchProfileHeaderButton(),
+                ],
               ),
-            ],
+            ),
           ),
         ),
-      ),
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: SizedBox(
+              height: filterBarHeight,
+              child: FeedFilterStrip(
+                activeFilter: activeFilter,
+                transparentBackground: true,
+                onSelected: (filter) =>
+                    ref.read(feedProvider.notifier).setFilter(filter),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
 
     final Widget composeFab = Semantics(
@@ -755,10 +739,10 @@ class _CampusFeedScreenState extends ConsumerState<CampusFeedScreen> {
             top: 0,
             left: 0,
             right: 0,
-            child: _LiquidGradientTopChrome(
+            child: TrashlyXHeaderOverlay(
               canvasColor: colors.canvas,
               isDark: isDark,
-              child: topHeaderChild,
+              child: topHeaderContent,
             ),
           ),
           if (!isGenderMissing)
@@ -877,188 +861,6 @@ class _ComposeEntryRow extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Builds a smoothstep-eased multi-stop vertical fade gradient so transitions
-/// into transparent canvas show zero banding and require zero GPU blur passes.
-LinearGradient _buildSmoothTopGradient({
-  required Color topColor,
-  required Color midColor,
-  required Color endColor,
-  required double startAlpha,
-  int steps = 16,
-}) {
-  final stops = <double>[];
-  final colors = <Color>[];
-  for (var i = 0; i <= steps; i++) {
-    final t = i / steps;
-    // Cubic smoothstep curve eliminates visible banding bands on OLED/LCD.
-    final eased = t * t * (3.0 - 2.0 * t);
-    final alpha = (startAlpha * (1.0 - eased)).clamp(0.0, 1.0);
-    final base = t < 0.45
-        ? Color.lerp(topColor, midColor, t / 0.45)!
-        : Color.lerp(midColor, endColor, (t - 0.45) / 0.55)!;
-    stops.add(t);
-    colors.add(base.withValues(alpha: alpha));
-  }
-  return LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    stops: stops,
-    colors: colors,
-  );
-}
-
-/// Top chrome feathered gradient backdrop with ZERO [BackdropFilter] blur passes
-/// and ZERO [saveLayer] allocations. Crossfades two cached [RepaintBoundary]
-/// gradient layers on the compositor when header visibility toggles.
-class _LiquidGradientTopChrome extends StatefulWidget {
-  const _LiquidGradientTopChrome({
-    required this.canvasColor,
-    required this.isDark,
-    required this.child,
-  });
-
-  final Color canvasColor;
-  final bool isDark;
-  final Widget child;
-
-  @override
-  State<_LiquidGradientTopChrome> createState() =>
-      _LiquidGradientTopChromeState();
-}
-
-class _LiquidGradientTopChromeState extends State<_LiquidGradientTopChrome>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _animController;
-  late final CurvedAnimation _fadeCurve;
-  late final Animation<double> _collapsedOpacity;
-  TrashlyChromeVisibilityController? _chromeController;
-  bool _reduceMotion = false;
-  late LinearGradient _expandedGradient;
-  late LinearGradient _collapsedGradient;
-
-  @override
-  void initState() {
-    super.initState();
-    _animController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 220),
-      reverseDuration: const Duration(milliseconds: 180),
-      value: 1.0,
-    );
-    _fadeCurve = CurvedAnimation(
-      parent: _animController,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeInCubic,
-    );
-    _collapsedOpacity = ReverseAnimation(_fadeCurve);
-    _rebuildGradients();
-  }
-
-  void _rebuildGradients() {
-    final canvas = widget.canvasColor;
-    final isDark = widget.isDark;
-    final topTint = isDark
-        ? canvas
-        : Color.lerp(canvas, AppColors.lightRedTint, 0.72)!;
-    final midTint = isDark
-        ? canvas
-        : Color.lerp(canvas, AppColors.lightOrangeTint, 0.32)!;
-    _expandedGradient = _buildSmoothTopGradient(
-      topColor: topTint,
-      midColor: midTint,
-      endColor: canvas,
-      startAlpha: isDark ? 0.97 : 0.98,
-    );
-    _collapsedGradient = _buildSmoothTopGradient(
-      topColor: canvas,
-      midColor: canvas,
-      endColor: canvas,
-      startAlpha: isDark ? 0.86 : 0.88,
-    );
-  }
-
-  @override
-  void didUpdateWidget(covariant _LiquidGradientTopChrome oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.canvasColor != widget.canvasColor ||
-        oldWidget.isDark != widget.isDark) {
-      _rebuildGradients();
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final nextController =
-        TrashlyChromeVisibilityScope.readControllerOf(context);
-    if (!identical(_chromeController, nextController)) {
-      _chromeController?.removeListener(_syncVisibility);
-      _chromeController = nextController;
-      _chromeController?.addListener(_syncVisibility);
-      _syncVisibility(immediate: true);
-    }
-  }
-
-  void _syncVisibility({bool immediate = false}) {
-    final visible = _chromeController?.isVisible ?? true;
-    final target = visible ? 1.0 : 0.0;
-    if (immediate || _reduceMotion) {
-      _animController.value = target;
-    } else if (_animController.value != target) {
-      if (visible) {
-        _animController.forward();
-      } else {
-        _animController.reverse();
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _chromeController?.removeListener(_syncVisibility);
-    _fadeCurve.dispose();
-    _animController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      children: <Widget>[
-        Positioned.fill(
-          child: IgnorePointer(
-            child: Stack(
-              fit: StackFit.expand,
-              children: <Widget>[
-                FadeTransition(
-                  opacity: _fadeCurve,
-                  child: RepaintBoundary(
-                    child: DecoratedBox(
-                      key: const ValueKey<String>('feed_top_gradient_expanded'),
-                      decoration: BoxDecoration(gradient: _expandedGradient),
-                    ),
-                  ),
-                ),
-                FadeTransition(
-                  opacity: _collapsedOpacity,
-                  child: RepaintBoundary(
-                    child: DecoratedBox(
-                      key: const ValueKey<String>('feed_top_gradient_collapsed'),
-                      decoration: BoxDecoration(gradient: _collapsedGradient),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        widget.child,
-      ],
     );
   }
 }

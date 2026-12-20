@@ -225,7 +225,7 @@ void main() {
         viewPadding: const EdgeInsets.only(top: 24, bottom: 24),
       );
 
-      expect(find.byType(SafeArea), findsOneWidget);
+      expect(find.byType(SafeArea), findsWidgets);
       final backRect = tester.getRect(
         find.byKey(const ValueKey<String>('connect_back_button')),
       );

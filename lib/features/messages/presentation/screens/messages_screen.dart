@@ -1,6 +1,5 @@
 import 'dart:async' show unawaited;
 import 'dart:io' show Platform;
-import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -223,7 +222,10 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
     final allConversations = state.conversations;
     final filtered = _applySearchFilter(allConversations);
     final isCompletelyEmpty = allConversations.isEmpty;
+    final topInset = MediaQuery.paddingOf(context).top;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    const double headerBarHeight = 56.0;
+    final headerTotalHeight = topInset + headerBarHeight;
     final hasFloatingNav =
         widget.embeddedInShell && MediaQuery.sizeOf(context).width < 600.0;
     final bottomListPadding =
@@ -232,150 +234,79 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
     final Widget body = TrashlyAutoHideChromeHost(
       child: ColoredBox(
         color: canvasColor,
-        child: Column(
+        child: Stack(
           children: <Widget>[
-            // Sticky Frosted Instagram DM Header (auto-hides smoothly on vertical scroll)
-            ClipRect(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: canvasColor.withValues(alpha: 0.86),
-                    border: Border(
-                      bottom: BorderSide(
-                        color: borderColor.withValues(alpha: isDark ? 1.0 : 0.7),
-                        width: 0.5,
-                      ),
-                    ),
-                  ),
-                  child: SafeArea(
+            // Scrollable Main Feed (gated behind gender & deck creation)
+            Positioned.fill(
+              child: SafeArea(
+                top: false,
                 bottom: false,
-                child: TrashlyAutoHideHeader(
-                  child: SizedBox(
-                    height: 56,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: <Widget>[
-                          if (!widget.embeddedInShell)
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: TrashlyIconButton(
-                                key: const ValueKey<String>('messages_back_button'),
-                                icon: Icons.arrow_back_ios_new,
-                                semanticLabel: 'Go back',
-                                iconSize: 20,
-                                iconColor: inkColor,
-                                onPressed: () => _handleBack(context),
-                              ),
-                            ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 52),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                const TrashlyLogoMark(size: 32),
-                                const SizedBox(width: 6),
-                                Flexible(
-                                  child: Text(
-                                    'Messages',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w600,
-                                      letterSpacing: -0.3,
-                                      color: inkColor,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                child: isGenderMissing
+                    ? SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(
+                          AppSpacing.md,
+                          headerTotalHeight + AppSpacing.lg,
+                          AppSpacing.md,
+                          bottomListPadding,
+                        ),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 400),
+                            child: GenderRequiredGateView(
+                              featureTitle: 'Match Deck & Messages',
+                              actionLabel: 'Back to Campus Feed',
+                              onAction: () {
+                                final router = GoRouter.maybeOf(context);
+                                if (router != null) {
+                                  router.go(AppRoutes.feed);
+                                } else {
+                                  Navigator.of(context).maybePop();
+                                }
+                              },
                             ),
                           ),
-                          const Align(
-                            alignment: Alignment.centerRight,
-                            child: StitchProfileHeaderButton(),
-                          ),
-                    ],
-                  ),
-                ),
-                ),
-              ),
-            ),
-              ),
-            ),
-          ),
-          // Scrollable Main Feed (gated behind gender & deck creation)
-          Expanded(
-            child: SafeArea(
-              top: false,
-              bottom: false,
-              child: isGenderMissing
-                  ? SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(
-                        AppSpacing.md,
-                        AppSpacing.lg,
-                        AppSpacing.md,
-                        bottomListPadding,
-                      ),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 400),
-                          child: GenderRequiredGateView(
-                            featureTitle: 'Match Deck & Messages',
-                            actionLabel: 'Back to Campus Feed',
-                            onAction: () {
-                              final router = GoRouter.maybeOf(context);
-                              if (router != null) {
-                                router.go(AppRoutes.feed);
-                              } else {
-                                Navigator.of(context).maybePop();
-                              }
-                            },
+                        ),
+                      )
+                    : !hasConfiguredDeck
+                    ? SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(
+                          AppSpacing.md,
+                          headerTotalHeight + AppSpacing.lg,
+                          AppSpacing.md,
+                          bottomListPadding,
+                        ),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 400),
+                            child: const ConnectDeckGateView(
+                              featureTitle: 'Messages & Sparks',
+                              description:
+                                  'Create your Match Deck with a lead prompt and vibe chips before viewing other profiles, sparks, or messages.',
+                              icon: Icons.chat_bubble_outline,
+                            ),
                           ),
                         ),
-                      ),
-                    )
-                  : !hasConfiguredDeck
-                  ? SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(
-                        AppSpacing.md,
-                        AppSpacing.lg,
-                        AppSpacing.md,
-                        bottomListPadding,
-                      ),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 400),
-                          child: const ConnectDeckGateView(
-                            featureTitle: 'Messages & Sparks',
-                            description:
-                                'Create your Match Deck with a lead prompt and vibe chips before viewing other profiles, sparks, or messages.',
-                            icon: Icons.chat_bubble_outline,
-                          ),
-                        ),
-                      ),
-                    )
-                  : RefreshIndicator(
-                onRefresh: () => Future.wait<void>(<Future<void>>[
-                  ref
-                      .read(messagesProvider.notifier)
-                      .loadInbox(refresh: true, force: true),
-                  ref.read(connectProvider.notifier).loadRequests(),
-                ]),
-                child: CustomScrollView(
-                scrollCacheExtent: const ScrollCacheExtent.pixels(600),
-                physics: const AlwaysScrollableScrollPhysics(),
-                slivers: <Widget>[
-                // Search Bar + Glowing Sparks Match Deck Card
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.md,
-                    AppSpacing.md,
-                    AppSpacing.md,
-                    0,
-                  ),
+                      )
+                    : RefreshIndicator(
+                  edgeOffset: headerTotalHeight,
+                  onRefresh: () => Future.wait<void>(<Future<void>>[
+                    ref
+                        .read(messagesProvider.notifier)
+                        .loadInbox(refresh: true, force: true),
+                    ref.read(connectProvider.notifier).loadRequests(),
+                  ]),
+                  child: CustomScrollView(
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: <Widget>[
+                  // Search Bar + Glowing Sparks Match Deck Card
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      headerTotalHeight + AppSpacing.md,
+                      AppSpacing.md,
+                      0,
+                    ),
                   sliver: SliverList.list(
                     children: <Widget>[
                       _SearchMessagesField(
@@ -536,6 +467,67 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
               ],
             ),
             ),
+            ),
+          ),
+          // Universal X-style collapsible header + feathered status-bar scrim.
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: TrashlyXHeaderOverlay(
+              canvasColor: canvasColor,
+              isDark: isDark,
+              child: SizedBox(
+                height: headerBarHeight,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: <Widget>[
+                      if (!widget.embeddedInShell)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TrashlyIconButton(
+                            key: const ValueKey<String>('messages_back_button'),
+                            icon: Icons.arrow_back_ios_new,
+                            semanticLabel: 'Go back',
+                            iconSize: 20,
+                            iconColor: inkColor,
+                            onPressed: () => _handleBack(context),
+                          ),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 52),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            const TrashlyLogoMark(size: 32),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                'Messages',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: -0.3,
+                                  color: inkColor,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Align(
+                        alignment: Alignment.centerRight,
+                        child: StitchProfileHeaderButton(),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ],

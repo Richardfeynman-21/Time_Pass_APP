@@ -452,13 +452,13 @@ void main() {
 
       expect(tester.getSize(headerFinder).height, lessThanOrEqualTo(0.5));
 
-      // Top smooth gradient uses zero BackdropFilter blur passes above scroll content.
+      // Top X-style overlay uses zero BackdropFilter blur passes above scroll content.
       expect(
-        find.byKey(const ValueKey<String>('feed_top_gradient_expanded')),
+        find.byKey(const ValueKey<String>('trashly_x_expanded_backdrop')),
         findsOneWidget,
       );
       expect(
-        find.byKey(const ValueKey<String>('feed_top_gradient_collapsed')),
+        find.byKey(const ValueKey<String>('trashly_x_status_scrim')),
         findsOneWidget,
       );
 
@@ -470,7 +470,7 @@ void main() {
     });
 
     testWidgets(
-        'collapsed top gradient matches exact status-bar/notch height with zero top BackdropFilter',
+        'collapsed top status-bar scrim feathers smoothly below notch with zero top BackdropFilter',
         (tester) async {
       tester.view.padding = const FakeViewPadding(top: 44);
       addTearDown(tester.view.resetPadding);
@@ -486,7 +486,7 @@ void main() {
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -140));
       await tester.pumpAndSettle(const Duration(milliseconds: 350));
 
-      // Top smooth gradient uses zero BackdropFilter blur passes.
+      // Top smooth X-style scrim uses zero BackdropFilter blur passes.
       final topBlurs = find
           .byType(BackdropFilter)
           .evaluate()
@@ -495,11 +495,11 @@ void main() {
           .toList();
       expect(topBlurs, isEmpty);
 
-      // Collapsed gradient matches exact 44dp status-bar/notch height.
+      // Collapsed X-style scrim covers status bar (44dp) + 28dp feather tail (72dp).
       final collapsedGradientRect = tester.getRect(
-        find.byKey(const ValueKey<String>('feed_top_gradient_collapsed')),
+        find.byKey(const ValueKey<String>('trashly_x_status_scrim')),
       );
-      expect(collapsedGradientRect.height, closeTo(44.0, 0.5));
+      expect(collapsedGradientRect.height, closeTo(72.0, 0.5));
     });
 
     testWidgets(

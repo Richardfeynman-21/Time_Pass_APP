@@ -229,7 +229,10 @@ class _GuessWhoScreenState extends ConsumerState<GuessWhoScreen> {
     final isGenderMissing = ref.watch(
       sessionProvider.select((s) => s.isGenderMissing),
     );
+    final topInset = MediaQuery.paddingOf(context).top;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    const double headerBarHeight = 56.0;
+    final headerTotalHeight = topInset + headerBarHeight;
     final hasFloatingNav =
         MediaQuery.sizeOf(context).width < 600.0 &&
             context.findAncestorWidgetOfExactType<TrashlyShellScaffold>() !=
@@ -261,77 +264,75 @@ class _GuessWhoScreenState extends ConsumerState<GuessWhoScreen> {
       ),
     );
 
+    final canvasColor = ConfessionGlassStyle.canvasColor(isDark);
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      backgroundColor: ConfessionGlassStyle.canvasColor(isDark),
+      backgroundColor: canvasColor,
       body: TrashlyAutoHideChromeHost(
         child: Stack(
           children: <Widget>[
+            const Positioned.fill(
+              child: ConfessionsAmbientBackdrop(),
+            ),
             Positioned.fill(
-              child: Column(
-                children: <Widget>[
-                  const _GuessWhoStickyHeader(),
-                  Expanded(
-                    child: Stack(
-                      children: <Widget>[
-                        const Positioned.fill(
-                          child: ConfessionsAmbientBackdrop(),
-                        ),
-                        SafeArea(
-                          top: false,
-                          bottom: false,
-                          child: LayoutBuilder(
-                            builder: (context, constraints) {
-                              final horizontalPadding =
-                                  constraints.maxWidth >= 720
-                                      ? (constraints.maxWidth - 680) / 2
-                                      : AppSpacing.screenMargin;
+              child: SafeArea(
+                top: false,
+                bottom: false,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final horizontalPadding =
+                        constraints.maxWidth >= 720
+                            ? (constraints.maxWidth - 680) / 2
+                            : AppSpacing.screenMargin;
 
-                              return RefreshIndicator(
-                                onRefresh: () =>
-                                    notifier.loadConfessions(refresh: true),
-                                child: CustomScrollView(
-                                  controller: _scrollController,
-                                  scrollCacheExtent:
-                                      const ScrollCacheExtent.pixels(600),
-                                  physics:
-                                      const AlwaysScrollableScrollPhysics(),
-                                  slivers: <Widget>[
-                                    if (isGenderMissing)
-                                      SliverPadding(
-                                        padding: EdgeInsets.fromLTRB(
-                                          horizontalPadding,
-                                          AppSpacing.sm,
-                                          horizontalPadding,
-                                          AppSpacing.xxs,
-                                        ),
-                                        sliver: const SliverToBoxAdapter(
-                                          child: ReadOnlyGenderBanner(
-                                            message:
-                                                'View-only mode · Account gender required to post confessions',
-                                          ),
-                                        ),
-                                      ),
-                                    SliverPadding(
-                                      padding: const EdgeInsets.only(
-                                        top: AppSpacing.xs,
-                                      ),
-                                      sliver: SliverToBoxAdapter(
-                                        child: ConfessionCategoryFilterBar(
-                                          activeCategory: state.activeCategory,
-                                          horizontalPadding: horizontalPadding,
-                                          onSelected: notifier.setCategory,
-                                        ),
-                                      ),
-                                    ),
-                                    SliverPadding(
-                                      padding: EdgeInsets.fromLTRB(
-                                        horizontalPadding,
-                                        AppSpacing.sm,
-                                        horizontalPadding,
-                                        bottomListPadding,
-                                      ),
-                                      sliver: filteredConfessions.isEmpty
+                    return RefreshIndicator(
+                      edgeOffset: headerTotalHeight,
+                      onRefresh: () =>
+                          notifier.loadConfessions(refresh: true),
+                      child: CustomScrollView(
+                        controller: _scrollController,
+                        scrollCacheExtent:
+                            const ScrollCacheExtent.pixels(600),
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        slivers: <Widget>[
+                          SliverToBoxAdapter(
+                            child: SizedBox(height: headerTotalHeight),
+                          ),
+                          if (isGenderMissing)
+                            SliverPadding(
+                              padding: EdgeInsets.fromLTRB(
+                                horizontalPadding,
+                                AppSpacing.sm,
+                                horizontalPadding,
+                                AppSpacing.xxs,
+                              ),
+                              sliver: const SliverToBoxAdapter(
+                                child: ReadOnlyGenderBanner(
+                                  message:
+                                      'View-only mode · Account gender required to post confessions',
+                                ),
+                              ),
+                            ),
+                          SliverPadding(
+                            padding: const EdgeInsets.only(
+                              top: AppSpacing.xs,
+                            ),
+                            sliver: SliverToBoxAdapter(
+                              child: ConfessionCategoryFilterBar(
+                                activeCategory: state.activeCategory,
+                                horizontalPadding: horizontalPadding,
+                                onSelected: notifier.setCategory,
+                              ),
+                            ),
+                          ),
+                          SliverPadding(
+                            padding: EdgeInsets.fromLTRB(
+                              horizontalPadding,
+                              AppSpacing.sm,
+                              horizontalPadding,
+                              bottomListPadding,
+                            ),
+                            sliver: filteredConfessions.isEmpty
                                           ? SliverToBoxAdapter(
                                               child: state.confessions.isEmpty
                                                   ? ((!state.hasInitialized ||
@@ -496,11 +497,16 @@ class _GuessWhoScreenState extends ConsumerState<GuessWhoScreen> {
                               );
                             },
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                ),
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: TrashlyXHeaderOverlay(
+                canvasColor: canvasColor,
+                isDark: isDark,
+                child: const _GuessWhoStickyHeader(),
               ),
             ),
             if (!isGenderMissing)
@@ -614,62 +620,33 @@ class _GuessWhoStickyHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.trashlyColors;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final textTheme = Theme.of(context).textTheme;
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: isDark ? colors.canvas : null,
-        gradient: isDark
-            ? null
-            : LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: <Color>[
-                  AppColors.lightPurpleTint,
-                  colors.surface,
-                ],
-              ),
-        border: Border(
-          bottom: BorderSide(
-            color: isDark
-                ? colors.border
-                : AppColors.lightPurple.withValues(alpha: 0.22),
-            width: 1,
-          ),
+    return SizedBox(
+      height: 56,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.screenMargin,
         ),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: TrashlyAutoHideHeader(
-          child: SizedBox(
-            height: 56,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.screenMargin,
-              ),
-              child: Row(
-                children: <Widget>[
-                  const TrashlyLogoMark(size: 36),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(
-                    child: Text(
-                      'Confessions',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.titleMedium?.copyWith(
-                        color: colors.inkPrimary,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  const StitchProfileHeaderButton(),
-                ],
+        child: Row(
+          children: <Widget>[
+            const TrashlyLogoMark(size: 36),
+            const SizedBox(width: AppSpacing.xs),
+            Expanded(
+              child: Text(
+                'Confessions',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.titleMedium?.copyWith(
+                  color: colors.inkPrimary,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.2,
+                ),
               ),
             ),
-          ),
+            const SizedBox(width: AppSpacing.xs),
+            const StitchProfileHeaderButton(),
+          ],
         ),
       ),
     );

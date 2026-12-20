@@ -228,7 +228,10 @@ void main() {
       );
 
       final firstRegister = find.text('Register').first;
-      await tester.ensureVisible(firstRegister);
+      await Scrollable.ensureVisible(
+        tester.element(firstRegister),
+        alignment: 0.5,
+      );
       await tester.pump();
       await tester.tap(firstRegister);
       await tester.pump(const Duration(milliseconds: 50));

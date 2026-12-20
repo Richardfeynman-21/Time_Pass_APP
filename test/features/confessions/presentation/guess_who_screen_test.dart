@@ -214,7 +214,10 @@ void main() {
         );
         expect(viewRepliesRect.right, lessThan(replyRect.left));
 
-        await tester.ensureVisible(find.text('Reply').first);
+        await Scrollable.ensureVisible(
+          tester.element(find.text('Reply').first),
+          alignment: 0.5,
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.text('Reply').first);
         await tester.pumpAndSettle();
@@ -228,7 +231,10 @@ void main() {
           '   ',
         );
         await tester.pump();
-        await tester.ensureVisible(find.text('Send'));
+        await Scrollable.ensureVisible(
+          tester.element(find.text('Send')),
+          alignment: 0.5,
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.text('Send'));
         await tester.pumpAndSettle();
@@ -243,7 +249,10 @@ void main() {
         );
         await tester.pump();
 
-        await tester.ensureVisible(find.text('Send'));
+        await Scrollable.ensureVisible(
+          tester.element(find.text('Send')),
+          alignment: 0.5,
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.text('Send'));
         await tester.pumpAndSettle();
@@ -470,7 +479,10 @@ void main() {
                     viewPadding: const EdgeInsets.only(top: 24, bottom: 24),
                   );
 
-                  await tester.ensureVisible(find.text('Reply').first);
+                  await Scrollable.ensureVisible(
+                    tester.element(find.text('Reply').first),
+                    alignment: 0.5,
+                  );
                   await tester.pumpAndSettle();
                   await tester.tap(find.text('Reply').first);
                   await tester.pumpAndSettle();

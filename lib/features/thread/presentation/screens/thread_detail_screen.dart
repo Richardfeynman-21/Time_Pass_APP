@@ -245,34 +245,32 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
       );
     }
 
+    final topInset = MediaQuery.paddingOf(context).top;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const double headerBarHeight = 52.0;
+    final headerTotalHeight = topInset + headerBarHeight;
+
     return Scaffold(
       resizeToAvoidBottomInset: true,
       backgroundColor: colors.canvas,
       body: TrashlyAutoHideChromeHost(
         child: Column(
           children: <Widget>[
-            // X-Style Compact Sticky Header (auto-hides smoothly on scroll)
-            Container(
-              color: colors.canvas.withValues(alpha: 0.94),
-              child: SafeArea(
-                bottom: false,
-                child: TrashlyAutoHideHeader(
-                  child: _ThreadHeaderBar(
-                    onBack: _handleBack,
-                    showLogo: true,
-                  ),
-                ),
-              ),
-            ),
-
-            // Scrollable Focal Post & Connected Replies
+            // Scrollable Focal Post & Connected Replies beneath universal X header.
             Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 640),
-                  child: CustomScrollView(
-                    scrollCacheExtent: const ScrollCacheExtent.pixels(600),
-                    slivers: <Widget>[
+              child: Stack(
+                children: <Widget>[
+                  Positioned.fill(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 640),
+                        child: CustomScrollView(
+                          scrollCacheExtent:
+                              const ScrollCacheExtent.pixels(600),
+                          slivers: <Widget>[
+                            SliverToBoxAdapter(
+                              child: SizedBox(height: headerTotalHeight),
+                            ),
                       if (thread.isHidden)
                         SliverToBoxAdapter(
                           child: Container(
@@ -463,6 +461,22 @@ class _ThreadDetailScreenState extends ConsumerState<ThreadDetailScreen> {
                   ),
                 ),
               ),
+                  ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: TrashlyXHeaderOverlay(
+                      canvasColor: colors.canvas,
+                      isDark: isDark,
+                      child: _ThreadHeaderBar(
+                        onBack: _handleBack,
+                        showLogo: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
 
             // Flush X-style Sticky Reply Bar (or read-only banner)
@@ -512,18 +526,11 @@ class _ThreadHeaderBar extends StatelessWidget {
     final colors = context.trashlyColors;
     final textTheme = Theme.of(context).textTheme;
 
-    return Container(
+    return SizedBox(
       height: 52,
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: colors.divider,
-            width: 1,
-          ),
-        ),
-      ),
-      child: Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+        child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
           child: Row(
@@ -564,6 +571,7 @@ class _ThreadHeaderBar extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }

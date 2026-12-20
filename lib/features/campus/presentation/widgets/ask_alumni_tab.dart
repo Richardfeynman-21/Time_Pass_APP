@@ -55,6 +55,7 @@ class AskAlumniTab extends StatelessWidget {
     this.scrollController,
     this.isOnWishlist = false,
     this.onJoinWishlist,
+    this.topPadding = AppSpacing.md,
     this.bottomPadding = AppSpacing.xl,
   });
 
@@ -63,6 +64,7 @@ class AskAlumniTab extends StatelessWidget {
   final ScrollController? scrollController;
   final bool isOnWishlist;
   final VoidCallback? onJoinWishlist;
+  final double topPadding;
   final double bottomPadding;
 
   @override
@@ -73,13 +75,13 @@ class AskAlumniTab extends StatelessWidget {
       builder: (context, constraints) {
         final maxHeight =
             constraints.hasBoundedHeight ? constraints.maxHeight : 640.0;
-        final unobstructedHeight = maxHeight - bottomPadding;
+        final unobstructedHeight = maxHeight - topPadding - bottomPadding;
 
         if (unobstructedHeight >= 580.0 && textScale <= 1.1) {
           final view = ComingSoonView(
             padding: EdgeInsets.fromLTRB(
               AppSpacing.md,
-              AppSpacing.md,
+              topPadding,
               AppSpacing.md,
               bottomPadding,
             ),
@@ -119,6 +121,7 @@ class AskAlumniTab extends StatelessWidget {
 
         return _CompactAskAlumniView(
           scrollController: scrollController,
+          topPadding: topPadding,
           bottomPadding: bottomPadding,
           isOnWishlist: isOnWishlist,
           onJoinWishlist: onJoinWishlist,
@@ -132,6 +135,7 @@ class AskAlumniTab extends StatelessWidget {
 class _CompactAskAlumniView extends StatelessWidget {
   const _CompactAskAlumniView({
     required this.scrollController,
+    required this.topPadding,
     required this.bottomPadding,
     required this.isOnWishlist,
     required this.onJoinWishlist,
@@ -139,6 +143,7 @@ class _CompactAskAlumniView extends StatelessWidget {
   });
 
   final ScrollController? scrollController;
+  final double topPadding;
   final double bottomPadding;
   final bool isOnWishlist;
   final VoidCallback? onJoinWishlist;
@@ -178,7 +183,7 @@ class _CompactAskAlumniView extends StatelessWidget {
           primary: scrollController == null ? false : null,
           padding: EdgeInsets.fromLTRB(
             AppSpacing.md,
-            AppSpacing.xs,
+            topPadding,
             AppSpacing.md,
             bottomPadding,
           ),

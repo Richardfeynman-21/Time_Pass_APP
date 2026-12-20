@@ -1042,5 +1042,86 @@ void main() {
       expect(shownSlide.position.value, Offset.zero);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+        'TrashlyXHeaderOverlay hides child into feathered status-bar scrim with zero child rebuilds',
+        (tester) async {
+      tester.view.physicalSize = const Size(412, 844);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.padding = const FakeViewPadding(top: 44);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetPadding();
+      });
+
+      var childBuilds = 0;
+      final headerChild = Builder(
+        builder: (_) {
+          childBuilds++;
+          return const SizedBox(
+            height: 56,
+            child: Center(child: Text('Universal X Header')),
+          );
+        },
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TrashlyTheme.light,
+          home: Scaffold(
+            body: TrashlyAutoHideChromeHost(
+              child: Stack(
+                children: <Widget>[
+                  Positioned.fill(
+                    child: ListView.builder(
+                      itemCount: 40,
+                      itemBuilder: (_, index) => SizedBox(
+                        height: 80,
+                        child: Text('Row $index'),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: TrashlyXHeaderOverlay(
+                      canvasColor: Colors.white,
+                      isDark: false,
+                      child: headerChild,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final initialBuilds = childBuilds;
+      expect(tester.getSize(find.byType(TrashlyAutoHideHeader)).height, 56);
+      expect(find.byType(BackdropFilter), findsNothing);
+
+      // Scroll down -> header hides, feathered status scrim covers 44 + 28 = 72dp.
+      await tester.drag(find.byType(ListView), const Offset(0, -320));
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(find.byType(TrashlyAutoHideHeader)).height, 0);
+      expect(
+        tester.getRect(find.byKey(const ValueKey<String>('trashly_x_status_scrim'))).height,
+        closeTo(72.0, 0.5),
+      );
+      expect(childBuilds, initialBuilds);
+
+      // Scroll back up -> header restores with zero extra child rebuilds.
+      await tester.drag(find.byType(ListView), const Offset(0, 140));
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(find.byType(TrashlyAutoHideHeader)).height, 56);
+      expect(childBuilds, initialBuilds);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

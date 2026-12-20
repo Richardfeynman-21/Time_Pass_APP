@@ -202,36 +202,39 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
     final accentFg = ProfileStyleTokens.accentText(context);
     final accentSoft = ProfileStyleTokens.accentSoftFill(context);
 
+    final topInset = MediaQuery.paddingOf(context).top;
+    const double headerBarHeight = 56.0;
+    final headerTotalHeight = topInset + headerBarHeight;
+
     return Scaffold(
       resizeToAvoidBottomInset: true,
       backgroundColor: colors.canvas,
       body: TrashlyAutoHideChromeHost(
-        child: Column(
+        child: Stack(
           children: <Widget>[
-            const ProfileHeader(
-              title: 'Profile',
-              backLabel: 'Trashly',
-              isBrandBackLabel: true,
-              showProfileAction: true,
-              fallbackRoute: AppRoutes.feed,
-            ),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: () async {
-                await Future.wait(<Future<void>>[
-                  ref.read(profileProvider.notifier).refreshProfile(force: true),
-                  ref.read(deckPresetsProvider.notifier).loadPresets(force: true),
-                ]);
-              },
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.lg,
-                  AppSpacing.md,
-                  AppSpacing.xl,
-                ),
+            Positioned.fill(
+              child: RefreshIndicator(
+                edgeOffset: headerTotalHeight,
+                onRefresh: () async {
+                  await Future.wait(<Future<void>>[
+                    ref
+                        .read(profileProvider.notifier)
+                        .refreshProfile(force: true),
+                    ref
+                        .read(deckPresetsProvider.notifier)
+                        .loadPresets(force: true),
+                  ]);
+                },
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    headerTotalHeight + AppSpacing.lg,
+                    AppSpacing.md,
+                    AppSpacing.xl,
+                  ),
                 child: SafeArea(
                   top: false,
                   child: Center(
@@ -622,6 +625,19 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                 ),
               ),
             ),
+            ),
+          ),
+          const Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: ProfileHeader(
+              title: 'Profile',
+              backLabel: 'Trashly',
+              isBrandBackLabel: true,
+              showProfileAction: true,
+              fallbackRoute: AppRoutes.feed,
+              overlayMode: true,
             ),
           ),
         ],

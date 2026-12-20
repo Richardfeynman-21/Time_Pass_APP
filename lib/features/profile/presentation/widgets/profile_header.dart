@@ -22,6 +22,7 @@ class ProfileHeader extends StatelessWidget {
     this.isBrandBackLabel = false,
     this.showProfileAction = false,
     this.fallbackRoute = AppRoutes.profile,
+    this.overlayMode = false,
   });
 
   final String title;
@@ -29,6 +30,7 @@ class ProfileHeader extends StatelessWidget {
   final bool isBrandBackLabel;
   final bool showProfileAction;
   final String fallbackRoute;
+  final bool overlayMode;
 
   void _handleBack(BuildContext context) {
     unawaited(HapticFeedback.selectionClick());
@@ -50,31 +52,11 @@ class ProfileHeader extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textTheme = Theme.of(context).textTheme;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? colors.canvas.withValues(alpha: 0.95) : null,
-        gradient: isDark
-            ? null
-            : LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: <Color>[
-                  AppColors.lightPurpleTint.withValues(alpha: 0.7),
-                  colors.surface,
-                ],
-              ),
-        border: Border(
-          bottom: BorderSide(color: colors.border, width: 1),
-        ),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: TrashlyAutoHideHeader(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 56),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-              child: Stack(
+    final Widget barContent = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 56),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+        child: Stack(
                 alignment: Alignment.center,
                 children: <Widget>[
                   Align(
@@ -165,8 +147,36 @@ class ProfileHeader extends StatelessWidget {
               ],
             ),
           ),
+        );
+
+    if (overlayMode) {
+      return TrashlyXHeaderOverlay(
+        canvasColor: colors.canvas,
+        isDark: isDark,
+        child: barContent,
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? colors.canvas.withValues(alpha: 0.95) : null,
+        gradient: isDark
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: <Color>[
+                  AppColors.lightPurpleTint.withValues(alpha: 0.7),
+                  colors.surface,
+                ],
+              ),
+        border: Border(
+          bottom: BorderSide(color: colors.border, width: 1),
         ),
-        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: TrashlyAutoHideHeader(child: barContent),
       ),
     );
   }

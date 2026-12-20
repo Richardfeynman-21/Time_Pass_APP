@@ -302,6 +302,11 @@ class _CampusConnectScreenState extends ConsumerState<CampusConnectScreen>
     final peekingMid = deckProfiles.length > 1 ? deckProfiles[1] : null;
     final peekingBack = deckProfiles.length > 2 ? deckProfiles[2] : null;
 
+    final topInset = MediaQuery.paddingOf(context).top;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    const double headerBarHeight = 52.0;
+    final headerTotalHeight = topInset + headerBarHeight;
+
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) {
@@ -311,31 +316,23 @@ class _CampusConnectScreenState extends ConsumerState<CampusConnectScreen>
       child: Scaffold(
         backgroundColor: canvasColor,
         resizeToAvoidBottomInset: true,
-        body: SafeArea(
-          child: TrashlyAutoHideChromeHost(
-            child: Column(
-              children: <Widget>[
-                // Keep existing top header bar intact.
-                TrashlyAutoHideHeader(
-                  child: _ConnectTopBar(
-                    isDark: isDark,
-                    canvasColor: canvasColor,
-                    onBack: () => _handleBack(context),
-                  ),
-                ),
-                Expanded(
-                  child: Stack(
-                    children: <Widget>[
-                      Positioned.fill(
-                        child: _ConnectAmbientOrbs(isDark: isDark),
-                      ),
-                      SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppSpacing.md,
-                          AppSpacing.md,
-                          AppSpacing.md,
-                          AppSpacing.xxl,
-                        ),
+        body: TrashlyAutoHideChromeHost(
+          child: Stack(
+            children: <Widget>[
+              Positioned.fill(
+                child: _ConnectAmbientOrbs(isDark: isDark),
+              ),
+              Positioned.fill(
+                child: SafeArea(
+                  top: false,
+                  bottom: false,
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      headerTotalHeight + AppSpacing.md,
+                      AppSpacing.md,
+                      AppSpacing.xxl + bottomInset,
+                    ),
                         child: Center(
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 380),
@@ -667,11 +664,23 @@ class _CampusConnectScreenState extends ConsumerState<CampusConnectScreen>
                           ),
                         ),
                       ),
-                    ],
+                ),
+              ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: TrashlyXHeaderOverlay(
+                  canvasColor: canvasColor,
+                  isDark: isDark,
+                  child: _ConnectTopBar(
+                    isDark: isDark,
+                    canvasColor: canvasColor,
+                    onBack: () => _handleBack(context),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -856,32 +865,14 @@ class _ConnectTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final borderColor = isDark
-        ? AppColors.darkBorder
-        : AppColors.lightRose.withValues(alpha: 0.16);
     final inkColor =
         isDark ? AppColors.darkInkPrimary : AppColors.lightConnectInk;
 
-    return Container(
+    return SizedBox(
       height: 52,
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
-      decoration: BoxDecoration(
-        color: isDark ? canvasColor.withValues(alpha: 0.94) : null,
-        gradient: isDark
-            ? null
-            : LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: <Color>[
-                  AppColors.lightRedTint,
-                  canvasColor,
-                ],
-              ),
-        border: Border(
-          bottom: BorderSide(color: borderColor, width: 1),
-        ),
-      ),
-      child: Stack(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+        child: Stack(
         alignment: Alignment.center,
         children: <Widget>[
           Align(
@@ -952,6 +943,7 @@ class _ConnectTopBar extends StatelessWidget {
             child: StitchProfileHeaderButton(),
           ),
         ],
+      ),
       ),
     );
   }

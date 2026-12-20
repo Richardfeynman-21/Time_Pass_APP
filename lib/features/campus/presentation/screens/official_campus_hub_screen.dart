@@ -86,96 +86,89 @@ class _OfficialCampusHubScreenState extends ConsumerState<OfficialCampusHubScree
   @override
   Widget build(BuildContext context) {
     final colors = context.trashlyColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final state = ref.watch(campusProvider);
     final isOnWishlist = ref.watch(alumniWishlistProvider);
     final notifier = ref.read(campusProvider.notifier);
     final wishlistNotifier = ref.read(alumniWishlistProvider.notifier);
     final viewportWidth = MediaQuery.sizeOf(context).width;
+    final topInset = MediaQuery.paddingOf(context).top;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    const double headerExpandedContentHeight = 120.0;
+    final headerTotalHeight = topInset + headerExpandedContentHeight;
     final bottomContentPadding =
         (viewportWidth < 600.0 ? 112.0 : AppSpacing.xl) + bottomInset;
+    final maxWidth = viewportWidth >= 600 ? 680.0 : double.infinity;
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
       backgroundColor: colors.canvas,
-      body: SafeArea(
-        bottom: false,
-        child: TrashlyAutoHideChromeHost(
-          child: Consumer(
-            builder: (chromeContext, childRef, _) {
-              childRef.listen<CampusHubTab>(
-                campusProvider.select((s) => s.activeTab),
-                (previous, next) {
-                  if (previous != next) {
-                    TrashlyChromeVisibilityScope.readControllerOf(chromeContext)
-                        ?.show();
-                    _tabSlideDirection =
-                        (previous != null && next.index < previous.index)
-                            ? -1
-                            : 1;
-                    if (MediaQuery.disableAnimationsOf(chromeContext)) {
-                      _tabAnimController.value = 1.0;
-                    } else {
-                      unawaited(_tabAnimController.forward(from: 0.0));
-                    }
+      body: TrashlyAutoHideChromeHost(
+        child: Consumer(
+          builder: (chromeContext, childRef, _) {
+            childRef.listen<CampusHubTab>(
+              campusProvider.select((s) => s.activeTab),
+              (previous, next) {
+                if (previous != next) {
+                  TrashlyChromeVisibilityScope.readControllerOf(chromeContext)
+                      ?.show();
+                  _tabSlideDirection =
+                      (previous != null && next.index < previous.index)
+                          ? -1
+                          : 1;
+                  if (MediaQuery.disableAnimationsOf(chromeContext)) {
+                    _tabAnimController.value = 1.0;
+                  } else {
+                    unawaited(_tabAnimController.forward(from: 0.0));
                   }
-                },
-              );
-              return Column(
-                children: <Widget>[
-                  // Top header intentionally kept unchanged.
-                  _OfficialHubHeader(
-                    activeTab: state.activeTab,
-                    onTabSelected: notifier.selectTab,
-                    maxWidth: viewportWidth >= 600 ? 680 : double.infinity,
-                  ),
-                  Expanded(
-                    child: Stack(
-                      children: <Widget>[
-                        const Positioned.fill(
-                          child: CampusHubAmbientBackdrop(),
-                        ),
-                        Center(
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth:
-                                  viewportWidth >= 600 ? 680 : double.infinity,
-                            ),
-                            child: RepaintBoundary(
-                              child: AnimatedBuilder(
-                                animation: _tabAnimCurve,
-                                builder: (context, child) {
-                                  final t = _tabAnimCurve.value;
-                                  final opacity =
-                                      (0.35 + 0.65 * t).clamp(0.0, 1.0);
-                                  final dx =
-                                      _tabSlideDirection * 18.0 * (1.0 - t);
-                                  return Opacity(
-                                    opacity: opacity,
-                                    child: Transform.translate(
-                                      offset: Offset(dx, 0),
-                                      child: child,
+                }
+              },
+            );
+            return Stack(
+              children: <Widget>[
+                const Positioned.fill(
+                  child: CampusHubAmbientBackdrop(),
+                ),
+                Positioned.fill(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: maxWidth),
+                      child: RepaintBoundary(
+                        child: AnimatedBuilder(
+                          animation: _tabAnimCurve,
+                          builder: (context, child) {
+                            final t = _tabAnimCurve.value;
+                            final opacity =
+                                (0.35 + 0.65 * t).clamp(0.0, 1.0);
+                            final dx =
+                                _tabSlideDirection * 18.0 * (1.0 - t);
+                            return Opacity(
+                              opacity: opacity,
+                              child: Transform.translate(
+                                offset: Offset(dx, 0),
+                                child: child,
+                              ),
+                            );
+                          },
+                          child: IndexedStack(
+                            index: state.activeTab.index,
+                            children: <Widget>[
+                              TickerMode(
+                                enabled:
+                                    state.activeTab == CampusHubTab.events,
+                                child: RefreshIndicator(
+                                  edgeOffset: headerTotalHeight,
+                                  onRefresh: notifier.loadAll,
+                                  child: ListView(
+                                    controller: _eventsScrollController,
+                                    physics:
+                                        const AlwaysScrollableScrollPhysics(),
+                                    padding: EdgeInsets.fromLTRB(
+                                      AppSpacing.md,
+                                      headerTotalHeight + AppSpacing.md,
+                                      AppSpacing.md,
+                                      bottomContentPadding,
                                     ),
-                                  );
-                                },
-                                child: IndexedStack(
-                                  index: state.activeTab.index,
-                                  children: <Widget>[
-                                    TickerMode(
-                                      enabled:
-                                          state.activeTab == CampusHubTab.events,
-                                      child: RefreshIndicator(
-                                        onRefresh: notifier.loadAll,
-                                        child: ListView(
-                                          controller: _eventsScrollController,
-                                          physics:
-                                              const AlwaysScrollableScrollPhysics(),
-                                          padding: EdgeInsets.fromLTRB(
-                                            AppSpacing.md,
-                                            AppSpacing.md,
-                                            AppSpacing.md,
-                                            bottomContentPadding,
-                                          ),
                                           children: <Widget>[
                                             if (state.isLoading &&
                                                 state.events.isEmpty)
@@ -234,6 +227,8 @@ class _OfficialCampusHubScreenState extends ConsumerState<OfficialCampusHubScree
                                         scrollController:
                                             _askAlumniScrollController,
                                         isOnWishlist: isOnWishlist,
+                                        topPadding:
+                                            headerTotalHeight + AppSpacing.md,
                                         bottomPadding: bottomContentPadding,
                                         onJoinWishlist: () => unawaited(
                                           wishlistNotifier.joinWishlist(),
@@ -263,6 +258,7 @@ class _OfficialCampusHubScreenState extends ConsumerState<OfficialCampusHubScree
                                       enabled: state.activeTab ==
                                           CampusHubTab.opportunities,
                                       child: RefreshIndicator(
+                                        edgeOffset: headerTotalHeight,
                                         onRefresh: notifier.loadAll,
                                         child: ListView(
                                           controller:
@@ -271,7 +267,7 @@ class _OfficialCampusHubScreenState extends ConsumerState<OfficialCampusHubScree
                                               const AlwaysScrollableScrollPhysics(),
                                           padding: EdgeInsets.fromLTRB(
                                             AppSpacing.md,
-                                            AppSpacing.md,
+                                            headerTotalHeight + AppSpacing.md,
                                             AppSpacing.md,
                                             bottomContentPadding,
                                           ),
@@ -305,29 +301,47 @@ class _OfficialCampusHubScreenState extends ConsumerState<OfficialCampusHubScree
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                      ),
                     ),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: TrashlyXHeaderOverlay(
+                    canvasColor: colors.canvas,
+                    isDark: isDark,
+                    pinnedChild: Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: maxWidth),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            AppSpacing.md,
+                            4,
+                            AppSpacing.md,
+                            8,
+                          ),
+                          child: CampusSegmentedTabs(
+                            activeTab: state.activeTab,
+                            onTabSelected: notifier.selectTab,
+                          ),
+                        ),
+                      ),
+                    ),
+                    child: _OfficialHubTitleBar(maxWidth: maxWidth),
                   ),
-                ],
-              );
-            },
-          ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 }
 
-class _OfficialHubHeader extends StatelessWidget {
-  const _OfficialHubHeader({
-    required this.activeTab,
-    required this.onTabSelected,
-    required this.maxWidth,
-  });
+class _OfficialHubTitleBar extends StatelessWidget {
+  const _OfficialHubTitleBar({required this.maxWidth});
 
-  final CampusHubTab activeTab;
-  final ValueChanged<CampusHubTab> onTabSelected;
   final double maxWidth;
 
   @override
@@ -336,100 +350,63 @@ class _OfficialHubHeader extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textTheme = Theme.of(context).textTheme;
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: isDark ? colors.canvas.withValues(alpha: 0.95) : null,
-        gradient: isDark
-            ? null
-            : LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: <Color>[
-                  AppColors.lightBlueSoft,
-                  colors.surface,
-                ],
-              ),
-        border: Border(
-          bottom: BorderSide(
-            color: isDark
-                ? colors.border
-                : AppColors.lightBlue.withValues(alpha: 0.16),
-            width: 1,
-          ),
-        ),
-      ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: SizedBox(
+          height: 60,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
               AppSpacing.md,
-              AppSpacing.xs,
+              4,
               AppSpacing.md,
-              AppSpacing.sm,
+              4,
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: <Widget>[
-                TrashlyAutoHideHeader(
-                  child: Column(
+                Flexible(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: <Widget>[
-                          Flexible(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                const TrashlyLogoMark(size: 36),
-                                const SizedBox(width: AppSpacing.xs),
-                                Flexible(
-                                  child: Text(
-                                    'Official Hub',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: textTheme.headlineSmall?.copyWith(
-                                      color: colors.inkPrimary,
-                                      fontWeight: FontWeight.w600,
-                                      letterSpacing: -0.3,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.xs),
-                                Semantics(
-                                  label: 'Verified',
-                                  child: Container(
-                                    width: 20,
-                                    height: 20,
-                                    decoration: BoxDecoration(
-                                      color: isDark
-                                          ? AppColors.darkBlueSoft
-                                          : AppColors.lightBlueSoft,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Icon(
-                                      Icons.verified,
-                                      size: 14,
-                                      color: colors.accentBlue,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                      const TrashlyLogoMark(size: 36),
+                      const SizedBox(width: AppSpacing.xs),
+                      Flexible(
+                        child: Text(
+                          'Official Hub',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.headlineSmall?.copyWith(
+                            color: colors.inkPrimary,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.3,
                           ),
-                          const SizedBox(width: AppSpacing.xs),
-                          const StitchProfileHeaderButton(),
-                        ],
+                        ),
                       ),
-                      const SizedBox(height: AppSpacing.sm),
+                      const SizedBox(width: AppSpacing.xs),
+                      Semantics(
+                        label: 'Verified',
+                        child: Container(
+                          width: 20,
+                          height: 20,
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? AppColors.darkBlueSoft
+                                : AppColors.lightBlueSoft,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.verified,
+                            size: 14,
+                            color: colors.accentBlue,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
-                CampusSegmentedTabs(
-                  activeTab: activeTab,
-                  onTabSelected: onTabSelected,
-                ),
+                const SizedBox(width: AppSpacing.xs),
+                const StitchProfileHeaderButton(),
               ],
             ),
           ),

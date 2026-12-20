@@ -97,7 +97,10 @@ void main() {
           tester.element(find.byType(TrashlyApp)),
         );
 
-        await tester.ensureVisible(find.text('Edit my deck').first);
+        await Scrollable.ensureVisible(
+          tester.element(find.text('Edit my deck').first),
+          alignment: 0.5,
+        );
         await tester.tap(find.text('Edit my deck').first);
         await tester.pumpAndSettle();
 
@@ -258,7 +261,10 @@ void main() {
           expect(find.text('Live'), findsOneWidget);
           expect(tester.takeException(), isNull);
 
-          await tester.ensureVisible(find.text('Edit my deck').first);
+          await Scrollable.ensureVisible(
+            tester.element(find.text('Edit my deck').first),
+            alignment: 0.5,
+          );
           await tester.tap(find.text('Edit my deck').first);
           await tester.pumpAndSettle();
 
@@ -460,7 +466,10 @@ void main() {
           tester.element(find.byType(TrashlyApp)),
         );
 
-        await tester.ensureVisible(find.text('Edit my deck').first);
+        await Scrollable.ensureVisible(
+          tester.element(find.text('Edit my deck').first),
+          alignment: 0.5,
+        );
         await tester.tap(find.text('Edit my deck').first);
         await tester.pumpAndSettle();
 

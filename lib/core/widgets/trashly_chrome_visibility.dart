@@ -408,3 +408,354 @@ class _TrashlyAutoHideSlideState extends State<TrashlyAutoHideSlide>
     );
   }
 }
+
+/// Builds a smooth, banding-free X-style status-bar scrim gradient that holds
+/// crisp legibility across `0..topInset` and feathers smoothly to `0.0` across
+/// the trailing [featherHeight] pixels below the status bar (no hard block,
+/// no divider line, zero GPU blur passes).
+LinearGradient buildTrashlyXStatusBarGradient({
+  required Color baseColor,
+  required bool isDark,
+  required double topInset,
+  double featherHeight = 28.0,
+}) {
+  final totalHeight = topInset + featherHeight;
+  if (totalHeight <= 0) {
+    return LinearGradient(
+      colors: <Color>[
+        baseColor.withValues(alpha: 0.0),
+        baseColor.withValues(alpha: 0.0),
+      ],
+    );
+  }
+
+  final topAlpha = isDark ? 0.88 : 0.90;
+  final edgeAlpha = isDark ? 0.68 : 0.72;
+  final topRatio = (topInset / totalHeight).clamp(0.0, 0.95);
+
+  final stops = <double>[];
+  final colors = <Color>[];
+
+  // Subtle ease across the status-bar icon zone so system icons stay sharp.
+  if (topRatio > 0.01) {
+    const iconSteps = 4;
+    for (var i = 0; i < iconSteps; i++) {
+      final u = i / iconSteps;
+      final t = topRatio * u;
+      final alpha = topAlpha + (edgeAlpha - topAlpha) * (u * u);
+      stops.add(t);
+      colors.add(baseColor.withValues(alpha: alpha));
+    }
+  }
+
+  // Long cubic smoothstep feather below the status bar into the scrolling feed.
+  const featherSteps = 12;
+  for (var i = 0; i <= featherSteps; i++) {
+    final u = i / featherSteps;
+    final t = topRatio + (1.0 - topRatio) * u;
+    final eased = u * u * (3.0 - 2.0 * u);
+    final alpha = (edgeAlpha * (1.0 - eased)).clamp(0.0, 1.0);
+    stops.add(t);
+    colors.add(baseColor.withValues(alpha: alpha));
+  }
+
+  return LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    stops: stops,
+    colors: colors,
+  );
+}
+
+/// Builds a smooth expanded header backdrop that stays crisp behind titles,
+/// icons, and pills, then gently feathers over the bottom [featherHeight]
+/// pixels so there is no harsh divider or abrupt edge.
+LinearGradient buildTrashlyExpandedHeaderGradient({
+  required Color topColor,
+  required Color baseColor,
+  required bool isDark,
+  required double featherFraction,
+}) {
+  final solidStop = (1.0 - featherFraction).clamp(0.55, 0.96);
+  final peakAlpha = isDark ? 0.93 : 0.94;
+  final midAlpha = isDark ? 0.90 : 0.92;
+
+  final stops = <double>[0.0, solidStop * 0.55, solidStop];
+  final colors = <Color>[
+    topColor.withValues(alpha: peakAlpha),
+    Color.lerp(topColor, baseColor, 0.65)!.withValues(alpha: midAlpha),
+    baseColor.withValues(alpha: midAlpha),
+  ];
+
+  const featherSteps = 8;
+  for (var i = 1; i <= featherSteps; i++) {
+    final u = i / featherSteps;
+    final t = solidStop + (1.0 - solidStop) * u;
+    final eased = u * u * (3.0 - 2.0 * u);
+    stops.add(t);
+    colors.add(baseColor.withValues(alpha: (midAlpha * (1.0 - eased)).clamp(0.0, 1.0)));
+  }
+
+  return LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    stops: stops,
+    colors: colors,
+  );
+}
+
+/// Universal X-style collapsible top chrome overlay shared across all primary
+/// and detail screens.
+///
+/// - When **expanded**: crisp translucent header fading softly at its bottom
+///   edge (zero hard divider line, zero `BackdropFilter`).
+/// - When **hidden (full-screen)**: collapses [child] smoothly upward while
+///   leaving a smooth, feathered translucent status-bar scrim (`topInset + 28dp`)
+///   so scrolled content melts cleanly behind clock/battery icons without
+///   feeling like a solid block of color.
+/// - **Performance**: zero screen rebuilds, zero `BackdropFilter`, zero
+///   `saveLayer`, pure compositor `FadeTransition` + `SizeTransition`.
+class TrashlyXHeaderOverlay extends StatefulWidget {
+  const TrashlyXHeaderOverlay({
+    super.key,
+    required this.canvasColor,
+    required this.isDark,
+    required this.child,
+    this.topTintColor,
+    this.pinnedChild,
+    this.expandedFeatherHeight = 14.0,
+    this.collapsedFeatherHeight = 28.0,
+  });
+
+  /// Surface color matching the screen canvas (e.g. `colors.canvas`).
+  final Color canvasColor;
+
+  /// Optional subtle tint blended into the top edge when expanded.
+  final Color? topTintColor;
+
+  /// Whether dark mode is active.
+  final bool isDark;
+
+  /// Collapsible header content (logo bar, title row, optional filter strip).
+  final Widget child;
+
+  /// Optional bar kept pinned directly beneath the status bar (e.g. Campus Hub
+  /// segmented tabs).
+  final Widget? pinnedChild;
+
+  /// Soft feather height beneath the expanded header.
+  final double expandedFeatherHeight;
+
+  /// Soft feather height beneath the status bar when collapsed.
+  final double collapsedFeatherHeight;
+
+  @override
+  State<TrashlyXHeaderOverlay> createState() => _TrashlyXHeaderOverlayState();
+}
+
+class _TrashlyXHeaderOverlayState extends State<TrashlyXHeaderOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animController;
+  late final CurvedAnimation _fadeCurve;
+  late final Animation<double> _collapsedOpacity;
+  TrashlyChromeVisibilityController? _chromeController;
+  bool _reduceMotion = false;
+  double _lastTopInset = -1.0;
+  late LinearGradient _collapsedGradient;
+  late LinearGradient _expandedGradient;
+
+  @override
+  void initState() {
+    super.initState();
+    _animController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+      reverseDuration: const Duration(milliseconds: 180),
+      value: 1.0,
+    );
+    _fadeCurve = CurvedAnimation(
+      parent: _animController,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _collapsedOpacity = ReverseAnimation(_fadeCurve);
+    _expandedGradient = buildTrashlyExpandedHeaderGradient(
+      topColor: widget.topTintColor ?? widget.canvasColor,
+      baseColor: widget.canvasColor,
+      isDark: widget.isDark,
+      featherFraction: 0.14,
+    );
+    _collapsedGradient = buildTrashlyXStatusBarGradient(
+      baseColor: widget.canvasColor,
+      isDark: widget.isDark,
+      topInset: 0,
+      featherHeight: widget.collapsedFeatherHeight,
+    );
+  }
+
+  void _rebuildGradients(double topInset) {
+    final topColor = widget.topTintColor ?? widget.canvasColor;
+    final approxExpandedTotal =
+        topInset + 56.0 + (widget.pinnedChild != null ? 52.0 : 0.0) + widget.expandedFeatherHeight;
+    final featherFraction =
+        (widget.expandedFeatherHeight / approxExpandedTotal).clamp(0.08, 0.24);
+    _expandedGradient = buildTrashlyExpandedHeaderGradient(
+      topColor: topColor,
+      baseColor: widget.canvasColor,
+      isDark: widget.isDark,
+      featherFraction: featherFraction,
+    );
+    _collapsedGradient = buildTrashlyXStatusBarGradient(
+      baseColor: widget.canvasColor,
+      isDark: widget.isDark,
+      topInset: topInset,
+      featherHeight: widget.collapsedFeatherHeight,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant TrashlyXHeaderOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.canvasColor != widget.canvasColor ||
+        oldWidget.topTintColor != widget.topTintColor ||
+        oldWidget.isDark != widget.isDark ||
+        oldWidget.expandedFeatherHeight != widget.expandedFeatherHeight ||
+        oldWidget.collapsedFeatherHeight != widget.collapsedFeatherHeight ||
+        (oldWidget.pinnedChild == null) != (widget.pinnedChild == null)) {
+      _rebuildGradients(_lastTopInset < 0 ? 0.0 : _lastTopInset);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final topInset = MediaQuery.paddingOf(context).top;
+    if (topInset != _lastTopInset) {
+      _lastTopInset = topInset;
+      _rebuildGradients(topInset);
+    }
+    final nextController =
+        TrashlyChromeVisibilityScope.readControllerOf(context);
+    if (!identical(_chromeController, nextController)) {
+      _chromeController?.removeListener(_syncVisibility);
+      _chromeController = nextController;
+      _chromeController?.addListener(_syncVisibility);
+      _syncVisibility(immediate: true);
+    }
+  }
+
+  void _syncVisibility({bool immediate = false}) {
+    final visible = _chromeController?.isVisible ?? true;
+    final target = visible ? 1.0 : 0.0;
+    if (immediate || _reduceMotion) {
+      _animController.value = target;
+    } else if (_animController.value != target) {
+      if (visible) {
+        _animController.forward();
+      } else {
+        _animController.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _chromeController?.removeListener(_syncVisibility);
+    _fadeCurve.dispose();
+    _animController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final topInset = MediaQuery.paddingOf(context).top;
+    final collapsedHeight =
+        topInset > 0 ? topInset + widget.collapsedFeatherHeight : 0.0;
+    final hasPinned = widget.pinnedChild != null;
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: <Widget>[
+        // Collapsed X-style feathered status-bar scrim (when header is hidden
+        // and no pinned sub-bar is shown).
+        if (!hasPinned)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: collapsedHeight,
+            child: IgnorePointer(
+              child: FadeTransition(
+                opacity: _collapsedOpacity,
+                child: RepaintBoundary(
+                  child: DecoratedBox(
+                    key: const ValueKey<String>('trashly_x_status_scrim'),
+                    decoration: BoxDecoration(gradient: _collapsedGradient),
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+        // Expanded smooth translucent header backdrop (fades softly beneath
+        // header content with no divider line). When a pinned sub-bar exists,
+        // this backdrop stays active behind the pinned bar as well.
+        Positioned.fill(
+          child: IgnorePointer(
+            child: hasPinned
+                ? RepaintBoundary(
+                    child: DecoratedBox(
+                      key: const ValueKey<String>('trashly_x_expanded_backdrop'),
+                      decoration: BoxDecoration(gradient: _expandedGradient),
+                    ),
+                  )
+                : FadeTransition(
+                    opacity: _fadeCurve,
+                    child: RepaintBoundary(
+                      child: DecoratedBox(
+                        key: const ValueKey<String>(
+                          'trashly_x_expanded_backdrop',
+                        ),
+                        decoration: BoxDecoration(gradient: _expandedGradient),
+                      ),
+                    ),
+                  ),
+          ),
+        ),
+
+        // Foreground interactive header + optional pinned sub-bar + soft tail.
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            SafeArea(
+              bottom: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  TrashlyAutoHideHeader(child: widget.child),
+                  if (widget.pinnedChild != null)
+                    RepaintBoundary(child: widget.pinnedChild!),
+                ],
+              ),
+            ),
+            if (hasPinned)
+              IgnorePointer(
+                child: SizedBox(height: widget.expandedFeatherHeight),
+              )
+            else
+              IgnorePointer(
+                child: SizeTransition(
+                  sizeFactor: _fadeCurve,
+                  alignment: Alignment.topCenter,
+                  child: SizedBox(height: widget.expandedFeatherHeight),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
