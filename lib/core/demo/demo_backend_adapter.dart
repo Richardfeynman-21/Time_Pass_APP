@@ -156,11 +156,13 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'poll': <String, dynamic>{
           'id': 'poll_1',
           'question': 'Best showtime for Friday?',
+          'allow_multiple': false,
           'options': <Map<String, dynamic>>[
             <String, dynamic>{'id': 'o1', 'text': '6:30 PM Show', 'votes': 14},
             <String, dynamic>{'id': 'o2', 'text': '9:45 PM Show', 'votes': 26},
           ],
           'user_voted_option_id': null,
+          'user_voted_option_ids': <String>[],
         },
       },
       <String, dynamic>{
@@ -240,11 +242,13 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'poll': <String, dynamic>{
           'id': 'poll_1',
           'question': 'Best showtime for Friday?',
+          'allow_multiple': false,
           'options': <Map<String, dynamic>>[
             <String, dynamic>{'id': 'o1', 'text': '6:30 PM Show', 'votes': 14},
             <String, dynamic>{'id': 'o2', 'text': '9:45 PM Show', 'votes': 26},
           ],
           'user_voted_option_id': null,
+          'user_voted_option_ids': <String>[],
         },
         'comments': <Map<String, dynamic>>[
           <String, dynamic>{
@@ -518,29 +522,161 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'id': 'ev_1',
         'organizer': 'Center for Innovation & Incubation',
         'is_verified_organizer': true,
+        'is_official': true,
         'category_tag': 'Hackathon',
         'status_label': 'Registrations Open',
+        'event_status': 'upcoming',
+        'is_updated': true,
+        'countdown_label': 'Starts in 2d 14h',
         'date_label': 'Sat, 14 Nov',
         'title': 'Annual Campus Hackathon 2026',
         'venue_time_line': 'Innovation Garage · 9:00 AM IST',
         'subtitle': '36-hour campus build sprint with hardware & AI tracks.',
+        'pinned_notice': 'Hackathon 2026: venue room expanded to Garage Hall B.',
+        'release_note':
+            'Due to record student registrations, we are opening Garage Hall B alongside the main arena so every shortlisted team has dedicated lab benches and power strips. Check-in starts at 8:15 AM.',
+        'release_note_age': '18m ago',
+        'venue_note': 'Near Central Library, NITW Campus',
+        'walk_note': '4 min walk from 1.8K Hostel',
         'attendee_count': 312,
         'attendee_verb': 'confirmed',
         'cover_image_url': 'https://cdn.example.invalid/hackathon_2026.jpg',
+        'active_thread_count': 42,
+        'updates': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'tag': 'Updated',
+            'field_label': 'Venue expanded',
+            'old_value': 'Main Auditorium',
+            'new_value': 'Innovation Garage Hall B',
+            'message': 'Venue expanded to Innovation Garage Hall B',
+            'timestamp': 'Today · 6:42 PM',
+          },
+          <String, dynamic>{
+            'tag': 'Rescheduled',
+            'field_label': 'Opening keynote',
+            'old_value': '8:30 AM',
+            'new_value': '9:00 AM',
+            'message': 'Opening keynote shifted from 8:30 AM to 9:00 AM',
+            'timestamp': 'Yesterday · 4:15 PM',
+          },
+          <String, dynamic>{
+            'tag': 'New',
+            'message':
+                'Announcement published with 350 free student passes and hardware kits.',
+            'timestamp': '10 Nov · 11:00 AM',
+          },
+        ],
+        'schedule': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'time': '8:15 AM',
+            'title': 'Check-in & Hardware Kit Pickup',
+            'speaker': 'Innovation Garage Crew',
+          },
+          <String, dynamic>{
+            'time': '9:00 AM',
+            'title': 'Opening Keynote & Problem Tracks',
+            'speaker': 'Dr. R. Subramanian · Dean R&D',
+          },
+          <String, dynamic>{
+            'time': '11:30 AM',
+            'title': 'Mentor Office Hours & Build Sprint',
+            'speaker': 'NITW Alumni Engineering Panel',
+          },
+        ],
+        'thread_messages': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'tm_1',
+            'handle': 'CrimsonOwl',
+            'time_ago': '14m',
+            'body':
+                'Anyone looking for a frontend or hardware teammate for the AI track?',
+            'replies': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 'tm_1_r1',
+                'handle': 'VelvetPanda',
+                'time_ago': '9m',
+                'body':
+                    'DM me! We have 2 systems folks and need someone comfortable with ESP32.',
+              },
+            ],
+          },
+          <String, dynamic>{
+            'id': 'tm_2',
+            'handle': 'CobaltFox',
+            'time_ago': '4m',
+            'body': 'Anyone heading from 1.8K Hostel around 8:00 AM?',
+          },
+        ],
       },
       <String, dynamic>{
         'id': 'ev_2',
         'organizer': 'Placement Cell',
         'is_verified_organizer': true,
+        'is_official': true,
         'category_tag': 'Career AMA',
-        'status_label': 'Live Soon',
+        'status_label': 'Live Now',
+        'event_status': 'live',
         'date_label': 'Sun, 15 Nov',
         'title': 'Summer Internship AMA with 2022 Alumni',
         'venue_time_line': 'ALC Seminar Hall · 5:30 PM IST',
         'subtitle': 'Pre-placement resume walkthroughs & interview prep.',
+        'release_note':
+            'Live resume teardowns and mock bar-raiser Q&A with 2022 batch alumni across software, quant, and hardware roles. Bring a printed or tablet copy of your resume.',
+        'release_note_age': '12m ago',
+        'venue_note': 'Dr. BR Ambedkar Learning Centre, Floor 2',
+        'walk_note': '3 min walk from Main Quad',
         'attendee_count': 188,
         'attendee_verb': 'going',
         'headshot_url': 'https://cdn.example.invalid/alumni_headshot.jpg',
+        'active_thread_count': 28,
+        'updates': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'tag': 'New',
+            'message': 'Live Q&A slido link shared inside the hall.',
+            'timestamp': 'Today · 5:15 PM',
+          },
+        ],
+        'schedule': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'time': '5:30 PM',
+            'title': 'Fireside: Standing Out in OA & Interviews',
+            'speaker': 'Ananya Rao · NITW \'22',
+          },
+          <String, dynamic>{
+            'time': '6:15 PM',
+            'title': 'Live Resume Critique Round',
+            'speaker': 'Placement Cell Mentors',
+          },
+        ],
+        'thread_messages': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'tm_3',
+            'handle': 'AmberHawk',
+            'time_ago': '6m',
+            'body': 'Front rows are still open near the left aisle if you hurry.',
+          },
+        ],
+      },
+      <String, dynamic>{
+        'id': 'ev_3',
+        'organizer': 'Robotics Club NITW',
+        'is_verified_organizer': true,
+        'is_official': false,
+        'category_tag': 'Technical',
+        'status_label': 'Completed',
+        'event_status': 'completed',
+        'date_label': 'Wed, 11 Nov',
+        'title': 'Autonomous Rover Field Trials',
+        'venue_time_line': 'Robotics Arena · 10:30 AM IST',
+        'subtitle': 'Obstacle navigation benchmark and telemetry showcase.',
+        'release_note':
+            'Thank you to all 14 teams who completed the outdoor terrain benchmark. Final leaderboard and sensor logs have been archived with the club mentors.',
+        'release_note_age': '3d ago',
+        'venue_note': 'Outdoor Robotics Test Track',
+        'walk_note': '6 min walk from Mechanical Block',
+        'attendee_count': 96,
+        'attendee_verb': 'attended',
+        'active_thread_count': 11,
       },
     ];
 
@@ -551,9 +687,18 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'organization': 'Systems Lab NITW',
         'role_title': 'Summer Undergraduate Research Fellowship',
         'type_badge': 'Research',
-        'deadline': 'Closes Nov 30',
+        'deadline': 'Closes in 2 days',
+        'days_remaining': 2,
+        'closing_countdown': '2d 6h',
+        'closing_progress': 0.74,
         'stipend_or_perk': '₹25,000/mo + LOR',
+        'stipend_amount': '₹25,000',
+        'stipend_unit': '/ month',
+        'duration_location': '6 months · On-campus Lab · LOR included',
         'eligibility': 'Pre-final & final year CSE/ECE',
+        'eligibility_tags': <String>['Pre-final year', 'CSE, ECE', 'CGPA 7.5+'],
+        'description':
+            'Work directly with Systems Lab faculty on low-latency distributed storage, edge inference, and kernel profiling. Includes publication mentorship and LOR.',
         'is_verified': true,
       },
       <String, dynamic>{
@@ -561,9 +706,34 @@ class DemoBackendAdapter implements HttpClientAdapter {
         'organization': 'Alumni Ventures Fund',
         'role_title': 'Product Engineering Fellow',
         'type_badge': 'Internship',
-        'deadline': 'Closes Dec 10',
+        'deadline': 'Closes in 5 days',
+        'days_remaining': 5,
         'stipend_or_perk': '₹40,000/mo',
+        'stipend_amount': '₹40,000',
+        'stipend_unit': '/ month',
+        'duration_location': '3 months · On-site / Hybrid',
         'eligibility': 'All B.Tech / M.Tech branches',
+        'eligibility_tags': <String>['B.Tech & M.Tech', 'All branches', 'Portfolio'],
+        'description':
+            'Partner with early-stage alumni founders to ship production web and mobile features across fintech and developer-tool startups.',
+        'is_verified': true,
+      },
+      <String, dynamic>{
+        'id': 'opp_3',
+        'organization': 'Innovation Lab',
+        'role_title': 'Campus Hardware & Robotics Prototyping Grant',
+        'type_badge': 'Grant',
+        'deadline': 'Closes in 12 days',
+        'days_remaining': 12,
+        'stipend_or_perk': 'Up to ₹75,000 per team',
+        'stipend_prefix': 'Up to',
+        'stipend_amount': '₹75,000',
+        'stipend_unit': 'per team',
+        'duration_location': 'Spring Cohort · On-campus',
+        'eligibility': 'All branches · Open team (2–5)',
+        'eligibility_tags': <String>['All branches', 'Open team (2–5)'],
+        'description':
+            'Non-dilutive prototyping grant covering PCBs, sensors, actuators, and compute credits for student-led hardware teams.',
         'is_verified': true,
       },
     ];
@@ -1261,6 +1431,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
           ? <String, dynamic>{
               'id': 'poll_$newId',
               'question': rawPoll?['question'],
+              'allow_multiple': rawPoll?['allow_multiple'] == true,
               'options': <Map<String, dynamic>>[
                 for (var i = 0; i < rawPollOptions.length; i++)
                   <String, dynamic>{
@@ -1270,6 +1441,7 @@ class DemoBackendAdapter implements HttpClientAdapter {
                   },
               ],
               'user_voted_option_id': null,
+              'user_voted_option_ids': <String>[],
             }
           : null;
       final created = <String, dynamic>{
@@ -1391,20 +1563,48 @@ class DemoBackendAdapter implements HttpClientAdapter {
         RegExp(r'^/posts/([^/]+)/poll/vote$').firstMatch(path);
     if (method == 'POST' && postPollMatch != null) {
       final id = postPollMatch.group(1)!;
-      final optionId = body['option_id'] as String? ?? '';
+      final hasOptionIds = body.containsKey('option_ids');
+      final rawOptionIds = body['option_ids'] as List<dynamic>?;
+      final singleOptionId = body['option_id'] as String?;
+      final requestedIds = hasOptionIds
+          ? (rawOptionIds ?? const <dynamic>[])
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toSet()
+              .toList(growable: false)
+          : (singleOptionId != null && singleOptionId.trim().isNotEmpty
+              ? <String>[singleOptionId.trim()]
+              : <String>[]);
+
       Map<String, dynamic>? updatedPoll;
       void applyVote(Map<String, dynamic> poll) {
-        final prevOpt = poll['user_voted_option_id'] as String?;
+        final allowMultiple = poll['allow_multiple'] == true;
+        final nextIds = allowMultiple
+            ? requestedIds
+            : (requestedIds.isNotEmpty
+                ? <String>[requestedIds.first]
+                : <String>[]);
+        final prevRaw = poll['user_voted_option_ids'] as List<dynamic>?;
+        final prevSingle = poll['user_voted_option_id'] as String?;
+        final prevIds = (prevRaw != null && prevRaw.isNotEmpty)
+            ? prevRaw.map((e) => e.toString()).toSet()
+            : (prevSingle != null && prevSingle.isNotEmpty
+                ? <String>{prevSingle}
+                : <String>{});
+        final nextSet = nextIds.toSet();
         final opts = poll['options'] as List<Map<String, dynamic>>;
         for (final opt in opts) {
-          if (opt['id'] == prevOpt && (opt['votes'] as int) > 0) {
+          final optId = opt['id'] as String;
+          final wasSelected = prevIds.contains(optId);
+          final isSelected = nextSet.contains(optId);
+          if (wasSelected && !isSelected && (opt['votes'] as int) > 0) {
             opt['votes'] = (opt['votes'] as int) - 1;
-          }
-          if (opt['id'] == optionId && prevOpt != optionId) {
+          } else if (!wasSelected && isSelected) {
             opt['votes'] = (opt['votes'] as int) + 1;
           }
         }
-        poll['user_voted_option_id'] = optionId;
+        poll['user_voted_option_id'] = nextIds.isNotEmpty ? nextIds.first : null;
+        poll['user_voted_option_ids'] = nextIds;
       }
 
       for (final p in posts) {
@@ -1668,6 +1868,8 @@ class DemoBackendAdapter implements HttpClientAdapter {
       return _jsonResponse(200, <String, dynamic>{
         'items': events,
         'reminded_event_ids': remindedEventIds.toList(),
+        'priority_event_ids': <String>['ev_1'],
+        'next_cursor': null,
       });
     }
     final reminderMatch =

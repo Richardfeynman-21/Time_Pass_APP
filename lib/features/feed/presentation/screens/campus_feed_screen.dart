@@ -1,5 +1,4 @@
 import 'dart:async' show unawaited;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -328,7 +327,6 @@ class _CampusFeedScreenState extends ConsumerState<CampusFeedScreen> {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final hasFloatingNav =
         widget.embeddedInShell && MediaQuery.sizeOf(context).width < 600.0;
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final bottomListPadding =
         (hasFloatingNav ? 172.0 : 96.0) + bottomInset;
     final fabBg = isDark ? AppColors.darkPrimaryAccent : AppColors.lightBrandRed;
@@ -747,8 +745,8 @@ class _CampusFeedScreenState extends ConsumerState<CampusFeedScreen> {
       ),
     );
 
-    // Only the top chrome blur and FAB listen to TrashlyChromeVisibilityScope
-    // so toggling header visibility never rebuilds the entire post SliverList.
+    // Chrome gradient & FAB listen privately to TrashlyChromeVisibilityScope
+    // via compositor animations so toggling chrome causes zero screen rebuilds.
     final Widget stackedContent = TrashlyAutoHideChromeHost(
       child: Stack(
         children: <Widget>[
@@ -757,37 +755,22 @@ class _CampusFeedScreenState extends ConsumerState<CampusFeedScreen> {
             top: 0,
             left: 0,
             right: 0,
-            child: Builder(
-              builder: (chromeContext) {
-                final isChromeVisible =
-                    TrashlyChromeVisibilityScope.isVisibleOf(chromeContext);
-                return _LiquidGradientTopChrome(
-                  canvasColor: colors.canvas,
-                  isDark: isDark,
-                  isHeaderVisible: isChromeVisible,
-                  child: topHeaderChild,
-                );
-              },
+            child: _LiquidGradientTopChrome(
+              canvasColor: colors.canvas,
+              isDark: isDark,
+              child: topHeaderChild,
             ),
           ),
           if (!isGenderMissing)
-            Builder(
-              builder: (chromeContext) {
-                final isChromeVisible =
-                    TrashlyChromeVisibilityScope.isVisibleOf(chromeContext);
-                final fabBottom =
-                    (hasFloatingNav && isChromeVisible ? 94.0 : AppSpacing.lg) +
-                        bottomInset;
-                return AnimatedPositioned(
-                  duration: reduceMotion
-                      ? Duration.zero
-                      : const Duration(milliseconds: 220),
-                  curve: Curves.easeOutCubic,
-                  right: AppSpacing.md,
-                  bottom: fabBottom,
-                  child: composeFab,
-                );
-              },
+            Positioned(
+              right: AppSpacing.md,
+              bottom: (hasFloatingNav ? 94.0 : AppSpacing.lg) + bottomInset,
+              child: hasFloatingNav
+                  ? TrashlyAutoHideSlide(
+                      hiddenOffset: const Offset(0, 1.3),
+                      child: composeFab,
+                    )
+                  : composeFab,
             ),
         ],
       ),
@@ -898,100 +881,183 @@ class _ComposeEntryRow extends StatelessWidget {
   }
 }
 
-/// Top chrome glass backdrop using a single GPU BackdropFilter + gradient
-/// (1 blur pass instead of chaining 4-10 stacked passes during scroll).
-class _LiquidGradientTopChrome extends StatelessWidget {
+/// Builds a smoothstep-eased multi-stop vertical fade gradient so transitions
+/// into transparent canvas show zero banding and require zero GPU blur passes.
+LinearGradient _buildSmoothTopGradient({
+  required Color topColor,
+  required Color midColor,
+  required Color endColor,
+  required double startAlpha,
+  int steps = 16,
+}) {
+  final stops = <double>[];
+  final colors = <Color>[];
+  for (var i = 0; i <= steps; i++) {
+    final t = i / steps;
+    // Cubic smoothstep curve eliminates visible banding bands on OLED/LCD.
+    final eased = t * t * (3.0 - 2.0 * t);
+    final alpha = (startAlpha * (1.0 - eased)).clamp(0.0, 1.0);
+    final base = t < 0.45
+        ? Color.lerp(topColor, midColor, t / 0.45)!
+        : Color.lerp(midColor, endColor, (t - 0.45) / 0.55)!;
+    stops.add(t);
+    colors.add(base.withValues(alpha: alpha));
+  }
+  return LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    stops: stops,
+    colors: colors,
+  );
+}
+
+/// Top chrome feathered gradient backdrop with ZERO [BackdropFilter] blur passes
+/// and ZERO [saveLayer] allocations. Crossfades two cached [RepaintBoundary]
+/// gradient layers on the compositor when header visibility toggles.
+class _LiquidGradientTopChrome extends StatefulWidget {
   const _LiquidGradientTopChrome({
     required this.canvasColor,
     required this.isDark,
-    required this.isHeaderVisible,
     required this.child,
   });
 
-  static const double _expandedBlurSigma = 10.0;
-  static const double _collapsedBlurSigma = 2.5;
-
   final Color canvasColor;
   final bool isDark;
-  final bool isHeaderVisible;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final blurSigma =
-        isHeaderVisible ? _expandedBlurSigma : _collapsedBlurSigma;
-    final topTintColor = isDark
-        ? canvasColor
-        : Color.lerp(canvasColor, AppColors.lightRedTint, 0.72)!;
-    final midTintColor = isDark
-        ? canvasColor
-        : Color.lerp(canvasColor, AppColors.lightOrangeTint, 0.35)!;
-    final gradient = isHeaderVisible
-        ? LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            stops: const <double>[0.0, 0.34, 0.64, 0.86, 1.0],
-            colors: <Color>[
-              topTintColor.withValues(alpha: isDark ? 0.90 : 0.96),
-              midTintColor.withValues(alpha: isDark ? 0.72 : 0.84),
-              canvasColor.withValues(alpha: isDark ? 0.40 : 0.52),
-              canvasColor.withValues(alpha: isDark ? 0.12 : 0.18),
-              canvasColor.withValues(alpha: 0.0),
-            ],
-          )
-        : LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            stops: const <double>[
-              0.00,
-              0.11,
-              0.22,
-              0.33,
-              0.44,
-              0.55,
-              0.66,
-              0.77,
-              0.88,
-              1.00,
-            ],
-            colors: <Color>[
-              canvasColor.withValues(alpha: isDark ? 0.12 : 0.14),
-              canvasColor.withValues(alpha: isDark ? 0.105 : 0.12),
-              canvasColor.withValues(alpha: isDark ? 0.088 : 0.10),
-              canvasColor.withValues(alpha: isDark ? 0.072 : 0.08),
-              canvasColor.withValues(alpha: isDark ? 0.056 : 0.062),
-              canvasColor.withValues(alpha: isDark ? 0.042 : 0.046),
-              canvasColor.withValues(alpha: isDark ? 0.028 : 0.031),
-              canvasColor.withValues(alpha: isDark ? 0.016 : 0.018),
-              canvasColor.withValues(alpha: isDark ? 0.006 : 0.007),
-              canvasColor.withValues(alpha: 0.0),
-            ],
-          );
+  State<_LiquidGradientTopChrome> createState() =>
+      _LiquidGradientTopChromeState();
+}
 
+class _LiquidGradientTopChromeState extends State<_LiquidGradientTopChrome>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animController;
+  late final CurvedAnimation _fadeCurve;
+  late final Animation<double> _collapsedOpacity;
+  TrashlyChromeVisibilityController? _chromeController;
+  bool _reduceMotion = false;
+  late LinearGradient _expandedGradient;
+  late LinearGradient _collapsedGradient;
+
+  @override
+  void initState() {
+    super.initState();
+    _animController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+      reverseDuration: const Duration(milliseconds: 180),
+      value: 1.0,
+    );
+    _fadeCurve = CurvedAnimation(
+      parent: _animController,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _collapsedOpacity = ReverseAnimation(_fadeCurve);
+    _rebuildGradients();
+  }
+
+  void _rebuildGradients() {
+    final canvas = widget.canvasColor;
+    final isDark = widget.isDark;
+    final topTint = isDark
+        ? canvas
+        : Color.lerp(canvas, AppColors.lightRedTint, 0.72)!;
+    final midTint = isDark
+        ? canvas
+        : Color.lerp(canvas, AppColors.lightOrangeTint, 0.32)!;
+    _expandedGradient = _buildSmoothTopGradient(
+      topColor: topTint,
+      midColor: midTint,
+      endColor: canvas,
+      startAlpha: isDark ? 0.97 : 0.98,
+    );
+    _collapsedGradient = _buildSmoothTopGradient(
+      topColor: canvas,
+      midColor: canvas,
+      endColor: canvas,
+      startAlpha: isDark ? 0.86 : 0.88,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _LiquidGradientTopChrome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.canvasColor != widget.canvasColor ||
+        oldWidget.isDark != widget.isDark) {
+      _rebuildGradients();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final nextController =
+        TrashlyChromeVisibilityScope.readControllerOf(context);
+    if (!identical(_chromeController, nextController)) {
+      _chromeController?.removeListener(_syncVisibility);
+      _chromeController = nextController;
+      _chromeController?.addListener(_syncVisibility);
+      _syncVisibility(immediate: true);
+    }
+  }
+
+  void _syncVisibility({bool immediate = false}) {
+    final visible = _chromeController?.isVisible ?? true;
+    final target = visible ? 1.0 : 0.0;
+    if (immediate || _reduceMotion) {
+      _animController.value = target;
+    } else if (_animController.value != target) {
+      if (visible) {
+        _animController.forward();
+      } else {
+        _animController.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _chromeController?.removeListener(_syncVisibility);
+    _fadeCurve.dispose();
+    _animController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Stack(
       children: <Widget>[
         Positioned.fill(
-          child: RepaintBoundary(
-            child: IgnorePointer(
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  ClipRect(
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(
-                        sigmaX: blurSigma,
-                        sigmaY: blurSigma,
-                      ),
-                      child: const SizedBox.expand(),
+          child: IgnorePointer(
+            child: Stack(
+              fit: StackFit.expand,
+              children: <Widget>[
+                FadeTransition(
+                  opacity: _fadeCurve,
+                  child: RepaintBoundary(
+                    child: DecoratedBox(
+                      key: const ValueKey<String>('feed_top_gradient_expanded'),
+                      decoration: BoxDecoration(gradient: _expandedGradient),
                     ),
                   ),
-                  DecoratedBox(decoration: BoxDecoration(gradient: gradient)),
-                ],
-              ),
+                ),
+                FadeTransition(
+                  opacity: _collapsedOpacity,
+                  child: RepaintBoundary(
+                    child: DecoratedBox(
+                      key: const ValueKey<String>('feed_top_gradient_collapsed'),
+                      decoration: BoxDecoration(gradient: _collapsedGradient),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
-        child,
+        widget.child,
       ],
     );
   }

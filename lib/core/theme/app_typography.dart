@@ -85,6 +85,34 @@ abstract final class AppTypography {
     return GoogleFonts.playfairDisplay(textStyle: base);
   }
 
+  /// Bold `Playfair Display` editorial heading/metric typography used across
+  /// Official Campus Hub screens.
+  static TextStyle playfairEditorial({
+    required double fontSize,
+    Color? color,
+    FontWeight fontWeight = FontWeight.w700,
+    double height = 1.2,
+    double letterSpacing = -0.2,
+    bool tabular = false,
+  }) {
+    final base = TextStyle(
+      fontFamily: 'Playfair Display',
+      fontFamilyFallback: const <String>['Georgia', 'serif'],
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      height: height,
+      letterSpacing: letterSpacing,
+      color: color,
+      fontFeatures: tabular
+          ? const <FontFeature>[FontFeature.tabularFigures()]
+          : null,
+    );
+    if (!useGoogleFonts || !GoogleFonts.config.allowRuntimeFetching) {
+      return base;
+    }
+    return GoogleFonts.playfairDisplay(textStyle: base);
+  }
+
   /// `Plus Jakarta Sans` UI typography used on Campus Dating Match screens.
   static TextStyle plusJakarta({
     required double fontSize,

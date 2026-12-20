@@ -3,11 +3,12 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trashly/core/theme/app_theme.dart';
-import 'package:trashly/core/widgets/trashly_button.dart';
 import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
 import 'package:trashly/features/campus/domain/models/campus_models.dart';
 import 'package:trashly/features/campus/presentation/providers/campus_provider.dart';
+import 'package:trashly/features/campus/presentation/screens/event_detail_screen.dart';
 import 'package:trashly/features/campus/presentation/screens/official_campus_hub_screen.dart';
+import 'package:trashly/features/campus/presentation/widgets/campus_event_card.dart';
 import 'package:trashly/features/campus/presentation/widgets/campus_segmented_tabs.dart';
 
 import '../../helpers/fake_api_client.dart';
@@ -116,12 +117,61 @@ void main() {
             await tester.pump();
             expect(
               find.text('Summer Undergraduate Research Fellowship'),
-              findsOneWidget,
+              findsWidgets,
             );
             expect(tester.takeException(), isNull);
           }
         }
       }
+    });
+
+    testWidgets(
+        'renders only All, Live, Upcoming, Completed event filters without category filters or day headers',
+        (tester) async {
+      await _pumpCampusHub(tester, viewport: const Size(412, 915));
+
+      // Required status filters exist.
+      expect(find.text('All'), findsWidgets);
+      expect(find.text('Live'), findsOneWidget);
+      expect(find.text('Upcoming'), findsOneWidget);
+      expect(find.text('Completed'), findsWidgets);
+
+      // Removed category filters and sticky date group headers do not exist.
+      expect(find.text('Fests'), findsNothing);
+      expect(find.text('Cultural'), findsNothing);
+      expect(find.text('Sports'), findsNothing);
+      expect(find.text('Workshops'), findsNothing);
+      expect(find.text('TODAY'), findsNothing);
+      expect(find.text('TOMORROW'), findsNothing);
+
+      // Priority event (ev_1) is featured at the top with PRIORITY badge.
+      expect(find.text('PRIORITY'), findsOneWidget);
+      expect(find.text('Priority event'), findsOneWidget);
+      expect(find.text('Annual Campus Hackathon 2026'), findsWidgets);
+
+      // Tap Live filter -> only live event shown (ev_1 is upcoming, so hidden).
+      await tester.tap(find.text('Live'));
+      await tester.pump();
+      expect(
+        find.text('Summer Internship AMA with 2022 Alumni'),
+        findsOneWidget,
+      );
+      expect(find.text('Annual Campus Hackathon 2026'), findsNothing);
+      expect(find.text('PRIORITY'), findsNothing);
+
+      // Tap Upcoming filter -> only upcoming priority event shown.
+      await tester.tap(find.text('Upcoming'));
+      await tester.pump();
+      expect(find.text('Annual Campus Hackathon 2026'), findsWidgets);
+      expect(find.text('PRIORITY'), findsOneWidget);
+      expect(find.text('Summer Internship AMA with 2022 Alumni'), findsNothing);
+
+      // Tap Completed filter -> completed event shown.
+      await tester.tap(find.text('Completed').first);
+      await tester.pump();
+      expect(find.text('Autonomous Rover Field Trials'), findsOneWidget);
+      expect(find.text('Annual Campus Hackathon 2026'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets(
@@ -139,12 +189,12 @@ void main() {
         expect(size.height, greaterThanOrEqualTo(48));
       }
 
-      final reminderButtons = find.byType(TrashlyButton);
-      expect(reminderButtons, findsWidgets);
-      for (var i = 0; i < reminderButtons.evaluate().length; i++) {
-        final size = tester.getSize(reminderButtons.at(i));
-        expect(size.width, greaterThanOrEqualTo(48));
-        expect(size.height, greaterThanOrEqualTo(48));
+      for (final filterLabel in <String>['All', 'Live', 'Upcoming', 'Completed']) {
+        final chipFinder = find.bySemanticsLabel('$filterLabel filter');
+        if (chipFinder.evaluate().isNotEmpty) {
+          final size = tester.getSize(chipFinder.first);
+          expect(size.height, greaterThanOrEqualTo(48));
+        }
       }
 
       expect(find.byType(CampusSegmentedTabs), findsOneWidget);
@@ -158,24 +208,39 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(find.byType(Image), findsWidgets);
-      expect(find.byIcon(Icons.event_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.person_outline), findsOneWidget);
+      expect(find.byIcon(Icons.event_outlined), findsWidgets);
+      expect(find.byIcon(Icons.person_outline), findsWidgets);
       expect(tester.takeException(), isNull);
     });
 
     testWidgets(
-        'persists Add Reminder -> Reminded toggle across tab switches',
+        'persists Register -> Registered toggle across tab switches',
         (tester) async {
       await _pumpCampusHub(tester, viewport: const Size(412, 915));
 
-      expect(find.text('Add Reminder'), findsNWidgets(2));
-      expect(find.text('312 confirmed'), findsOneWidget);
+      expect(find.text('Register'), findsNWidgets(2));
+      expect(
+        find.descendant(
+          of: find.byType(CampusEventCard),
+          matching: find.text('312 confirmed'),
+        ),
+        findsOneWidget,
+      );
 
-      await tester.tap(find.text('Add Reminder').first);
+      final firstRegister = find.text('Register').first;
+      await tester.ensureVisible(firstRegister);
+      await tester.pump();
+      await tester.tap(firstRegister);
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(find.text('Reminded'), findsOneWidget);
-      expect(find.text('313 confirmed'), findsOneWidget);
+      expect(find.text('Registered'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(CampusEventCard),
+          matching: find.text('313 confirmed'),
+        ),
+        findsOneWidget,
+      );
 
       await tester.tap(find.text('Ask Alumni'));
       await tester.pump();
@@ -183,13 +248,19 @@ void main() {
 
       await tester.tap(find.text('Opportunities'));
       await tester.pump();
-      expect(find.text('Save'), findsWidgets);
+      expect(find.bySemanticsLabel('Save opportunity'), findsWidgets);
 
       await tester.tap(find.text('Events'));
       await tester.pump();
 
-      expect(find.text('Reminded'), findsOneWidget);
-      expect(find.text('313 confirmed'), findsOneWidget);
+      expect(find.text('Registered'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(CampusEventCard),
+          matching: find.text('313 confirmed'),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
 
@@ -245,20 +316,25 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Opportunities tab renders cards and toggles Save / Saved',
+    testWidgets(
+        'Opportunities tab renders closing soon strip, cards, filter chips, and toggles bookmark',
         (tester) async {
       await _pumpCampusHub(tester, viewport: const Size(360, 640));
 
       await tester.tap(find.text('Opportunities'));
       await tester.pump();
 
-      expect(find.text('Summer Undergraduate Research Fellowship'), findsOneWidget);
-      expect(find.text('Save'), findsWidgets);
+      expect(find.text('CLOSING SOON'), findsOneWidget);
+      expect(
+        find.text('Summer Undergraduate Research Fellowship'),
+        findsWidgets,
+      );
+      expect(find.bySemanticsLabel('Save opportunity'), findsWidgets);
 
-      await tester.tap(find.text('Save').first);
+      await tester.tap(find.bySemanticsLabel('Save opportunity').first);
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(find.text('Saved'), findsOneWidget);
+      expect(find.bySemanticsLabel('Saved opportunity'), findsOneWidget);
       expect(find.text('Saved to your list'), findsOneWidget);
 
       await tester.tap(find.text('Events'));
@@ -266,26 +342,44 @@ void main() {
       await tester.tap(find.text('Opportunities'));
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(find.text('Saved'), findsOneWidget);
+      expect(find.bySemanticsLabel('Saved opportunity'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
     testWidgets(
-        'toggles event reminders independently and verifies official footer copy',
+        'toggles event registrations independently and verifies official footer copy',
         (tester) async {
       await _pumpCampusHub(tester, viewport: const Size(412, 915));
 
-      expect(find.text('Annual Campus Hackathon 2026'), findsOneWidget);
-      expect(find.text('Summer Internship AMA with 2022 Alumni'), findsOneWidget);
-      expect(find.text('312 confirmed'), findsOneWidget);
+      expect(find.text('Annual Campus Hackathon 2026'), findsWidgets);
+      expect(
+        find.text('Summer Internship AMA with 2022 Alumni'),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(CampusEventCard),
+          matching: find.text('312 confirmed'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('188 going'), findsOneWidget);
 
-      await tester.tap(find.text('Add Reminder').at(1));
+      final secondRegister = find.text('Register').at(1);
+      await tester.ensureVisible(secondRegister);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(secondRegister);
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(find.text('312 confirmed'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(CampusEventCard),
+          matching: find.text('312 confirmed'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('189 going'), findsOneWidget);
-      expect(find.text('Reminded'), findsOneWidget);
+      expect(find.text('Registered'), findsOneWidget);
 
       final footerFinder = find.text(
         'Official announcements verified by campus administration',
@@ -297,6 +391,49 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 50));
       expect(footerFinder, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'EventDetailScreen renders release note, schedule, venue map, and posts thread reply',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final backend = TestBackendBundle();
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: backend.overrides,
+          child: MaterialApp(
+            theme: TrashlyTheme.light,
+            darkTheme: TrashlyTheme.dark,
+            themeMode: ThemeMode.dark,
+            home: const EventDetailScreen(eventId: 'ev_1'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Annual Campus Hackathon 2026'), findsOneWidget);
+      expect(find.text('Official release note'), findsOneWidget);
+      expect(find.text('UPDATES'), findsOneWidget);
+      expect(find.text('Schedule'), findsOneWidget);
+      expect(find.text('Thread chat'), findsOneWidget);
+      expect(find.text('Register'), findsOneWidget);
+
+      final input = find.byType(TextField);
+      await tester.ensureVisible(input);
+      await tester.pump();
+      await tester.enterText(input, 'See everyone at Garage Hall B!');
+      await tester.tap(find.bySemanticsLabel('Send reply'));
+      await tester.pump();
+
+      expect(find.text('See everyone at Garage Hall B!'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -357,18 +494,18 @@ void main() {
 
         expect(capturedErrors, isEmpty);
         expect(tester.takeException(), isNull);
-        expect(find.text('Annual Campus Hackathon 2026'), findsOneWidget);
+        expect(find.text('Annual Campus Hackathon 2026'), findsWidgets);
 
         // Switch back to Opportunities and verify interactive state still works cleanly.
         await tester.tap(find.text('Opportunities'));
         await tester.pump(const Duration(milliseconds: 50));
         expect(
           find.text('Summer Undergraduate Research Fellowship'),
-          findsOneWidget,
+          findsWidgets,
         );
-        await tester.tap(find.text('Save').first);
+        await tester.tap(find.bySemanticsLabel('Save opportunity').first);
         await tester.pump(const Duration(milliseconds: 50));
-        expect(find.text('Saved'), findsOneWidget);
+        expect(find.bySemanticsLabel('Saved opportunity'), findsOneWidget);
         expect(capturedErrors, isEmpty);
         expect(tester.takeException(), isNull);
       } finally {

@@ -526,7 +526,6 @@ class _TrashlyShellScaffoldState extends State<TrashlyShellScaffold>
     final colors = context.trashlyColors;
     final width = MediaQuery.sizeOf(context).width;
     final isCompact = width < 600.0;
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     final Widget animatedBody = TrashlyChromeVisibilityScope(
       controller: _chromeVisibilityController,
@@ -569,29 +568,10 @@ class _TrashlyShellScaffoldState extends State<TrashlyShellScaffold>
                 left: 0,
                 right: 0,
                 bottom: 0,
-                child: AnimatedBuilder(
-                  animation: _chromeVisibilityController,
-                  builder: (context, child) {
-                    final visible = _chromeVisibilityController.isVisible;
-                    return IgnorePointer(
-                      ignoring: !visible,
-                      child: AnimatedSlide(
-                        offset: visible ? Offset.zero : const Offset(0, 1.35),
-                        duration: reduceMotion
-                            ? Duration.zero
-                            : const Duration(milliseconds: 220),
-                        curve: Curves.easeOutCubic,
-                        child: AnimatedOpacity(
-                          opacity: visible ? 1.0 : 0.0,
-                          duration: reduceMotion
-                              ? Duration.zero
-                              : const Duration(milliseconds: 160),
-                          curve: Curves.easeOut,
-                          child: child,
-                        ),
-                      ),
-                    );
-                  },
+                child: TrashlyAutoHideSlide(
+                  controller: _chromeVisibilityController,
+                  hiddenOffset: const Offset(0, 1.35),
+                  offstageWhenHidden: true,
                   child: StitchFloatingNavBar(
                     selectedIndex: widget.selectedIndex,
                     onDestinationSelected: widget.onDestinationSelected,
@@ -753,6 +733,7 @@ class _TrashlyShellPageViewState extends State<TrashlyShellPageView> {
     if (_isProgrammaticTransition) return;
     if (index == _lastReportedPageIndex) return;
     _lastReportedPageIndex = index;
+    TrashlyChromeVisibilityScope.readControllerOf(context)?.show();
     unawaited(HapticFeedback.selectionClick());
     widget.onPageChanged(index);
   }
@@ -768,9 +749,20 @@ class _TrashlyShellPageViewState extends State<TrashlyShellPageView> {
         onPageChanged: _handlePageChanged,
         itemBuilder: (context, index) {
           final isTickerEnabled = index == widget.currentIndex || _isScrolling;
-          return _KeepAliveShellBranch(
-            enabled: isTickerEnabled,
-            child: widget.children[index],
+          return NotificationListener<ScrollNotification>(
+            // Forward inner tab scroll notifications (depth == 0) before they
+            // cross PageView's RenderViewport (which increments depth to 1),
+            // without subscribing TrashlyShellPageView to rebuilds.
+            onNotification: (notification) {
+              if (index != widget.currentIndex) return false;
+              return TrashlyChromeVisibilityScope.readControllerOf(context)
+                      ?.handleScrollNotification(notification) ??
+                  false;
+            },
+            child: _KeepAliveShellBranch(
+              enabled: isTickerEnabled,
+              child: widget.children[index],
+            ),
           );
         },
       ),

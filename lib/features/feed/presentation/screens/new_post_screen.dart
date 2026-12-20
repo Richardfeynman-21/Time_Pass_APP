@@ -56,6 +56,7 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
 
   final List<PreparedMediaFile> _attachedPhotos = <PreparedMediaFile>[];
   bool _pollActive = false;
+  bool _pollAllowMultiple = false;
   bool _audioActive = false;
   bool _isAnon = false;
   bool _isSubmitting = false;
@@ -118,6 +119,9 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
     unawaited(HapticFeedback.selectionClick());
     setState(() {
       _pollActive = !_pollActive;
+      if (!_pollActive) {
+        _pollAllowMultiple = false;
+      }
     });
   }
 
@@ -337,6 +341,7 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
             fallbackAudioUrl: uploadedAudioUrl,
             fallbackDurationLabel: uploadedAudioDuration,
             pollOptions: pollOptions,
+            pollAllowMultiple: _pollAllowMultiple,
             tags: <String>[
               if (hasReadyAudio)
                 '#${audioState.selectedMask.label.replaceAll(' ', '')}',
@@ -764,6 +769,13 @@ class _NewPostScreenState extends ConsumerState<NewPostScreen> {
                               child: _PollComposerCard(
                                 controllers: _pollControllers,
                                 accentColor: accentPink,
+                                allowMultiple: _pollAllowMultiple,
+                                onToggleAllowMultiple: (value) {
+                                  unawaited(HapticFeedback.selectionClick());
+                                  setState(() {
+                                    _pollAllowMultiple = value;
+                                  });
+                                },
                                 onRemovePoll: _togglePoll,
                                 onAddOption: _addPollOption,
                               ),
@@ -921,12 +933,16 @@ class _PollComposerCard extends StatelessWidget {
   const _PollComposerCard({
     required this.controllers,
     required this.accentColor,
+    required this.allowMultiple,
+    required this.onToggleAllowMultiple,
     required this.onRemovePoll,
     required this.onAddOption,
   });
 
   final List<TextEditingController> controllers;
   final Color accentColor;
+  final bool allowMultiple;
+  final ValueChanged<bool> onToggleAllowMultiple;
   final VoidCallback onRemovePoll;
   final VoidCallback onAddOption;
 
@@ -1002,6 +1018,49 @@ class _PollComposerCard extends StatelessWidget {
             if (i < controllers.length - 1) const SizedBox(height: AppSpacing.xs),
           ],
           const SizedBox(height: AppSpacing.xs),
+          Semantics(
+            toggled: allowMultiple,
+            label: 'Allow multiple choices',
+            child: InkWell(
+              borderRadius: AppRadius.mdAll,
+              onTap: () => onToggleAllowMultiple(!allowMultiple),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minHeight: AppSpacing.minTouchTarget,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Row(
+                    children: <Widget>[
+                      Icon(
+                        allowMultiple
+                            ? Icons.check_box_rounded
+                            : Icons.check_box_outline_blank_rounded,
+                        size: 20,
+                        color: allowMultiple ? accentColor : colors.inkMuted,
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Expanded(
+                        child: Text(
+                          'Allow multiple choices',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: colors.inkPrimary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      Switch.adaptive(
+                        value: allowMultiple,
+                        activeTrackColor: accentColor,
+                        onChanged: onToggleAllowMultiple,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xxs),
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,

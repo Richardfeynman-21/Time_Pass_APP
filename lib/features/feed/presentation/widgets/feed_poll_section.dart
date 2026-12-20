@@ -26,8 +26,8 @@ class FeedPollSection extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final accent = isDark ? AppColors.darkRose : AppColors.lightBlueAccent;
     final total = poll.totalVotes;
-    final hasVoted =
-        poll.userVotedOptionId != null && poll.userVotedOptionId!.isNotEmpty;
+    final hasVoted = poll.hasVoted;
+    final selectedCount = poll.selectedOptionIds.length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -47,8 +47,9 @@ class FeedPollSection extends StatelessWidget {
           _PollOptionRow(
             option: poll.options[i],
             totalVotes: total,
-            isSelected: poll.userVotedOptionId == poll.options[i].id,
+            isSelected: poll.isOptionSelected(poll.options[i].id),
             showResults: hasVoted,
+            allowMultiple: poll.allowMultiple,
             accent: accent,
             onTap: onVoteOption == null
                 ? null
@@ -60,21 +61,30 @@ class FeedPollSection extends StatelessWidget {
           if (i < poll.options.length - 1) const SizedBox(height: 4),
         ],
         const SizedBox(height: 4),
-        Row(
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: <Widget>[
-            Flexible(
-              child: Text(
-                '$total ${total == 1 ? 'vote' : 'votes'}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.tabular(
-                  textTheme.labelSmall ?? const TextStyle(fontSize: 12),
-                ).copyWith(color: colors.inkMuted),
-              ),
+            Text(
+              '$total ${total == 1 ? 'vote' : 'votes'}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.tabular(
+                textTheme.labelSmall ?? const TextStyle(fontSize: 12),
+              ).copyWith(color: colors.inkMuted),
             ),
+            if (poll.allowMultiple) ...<Widget>[
+              Text(
+                ' · Multiple choice',
+                style: textTheme.labelSmall?.copyWith(
+                  color: colors.inkMuted,
+                ),
+              ),
+            ],
             if (hasVoted) ...<Widget>[
               Text(
-                ' · Voted',
+                poll.allowMultiple
+                    ? ' · $selectedCount selected'
+                    : ' · Voted',
                 style: textTheme.labelSmall?.copyWith(
                   color: accent,
                   fontWeight: FontWeight.w600,
@@ -94,6 +104,7 @@ class _PollOptionRow extends StatelessWidget {
     required this.totalVotes,
     required this.isSelected,
     required this.showResults,
+    required this.allowMultiple,
     required this.accent,
     this.onTap,
   });
@@ -102,6 +113,7 @@ class _PollOptionRow extends StatelessWidget {
   final int totalVotes;
   final bool isSelected;
   final bool showResults;
+  final bool allowMultiple;
   final Color accent;
   final VoidCallback? onTap;
 
@@ -167,6 +179,16 @@ class _PollOptionRow extends StatelessWidget {
                   ),
                   child: Row(
                     children: <Widget>[
+                      if (allowMultiple) ...<Widget>[
+                        Icon(
+                          isSelected
+                              ? Icons.check_box_rounded
+                              : Icons.check_box_outline_blank_rounded,
+                          size: 18,
+                          color: isSelected ? accent : colors.inkMuted,
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       Expanded(
                         child: Row(
                           children: <Widget>[
@@ -182,7 +204,7 @@ class _PollOptionRow extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            if (isSelected) ...<Widget>[
+                            if (isSelected && !allowMultiple) ...<Widget>[
                               const SizedBox(width: 6),
                               Icon(
                                 Icons.check_circle,

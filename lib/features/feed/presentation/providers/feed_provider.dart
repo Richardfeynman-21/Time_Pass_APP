@@ -381,29 +381,22 @@ class FeedNotifier extends Notifier<FeedState> {
   }
 
   /// Optimistic structured poll vote via `POST /posts/{postId}/poll/vote`.
+  /// Supports single-select, multi-select (`allow_multiple`), and vote clearing.
   Future<String?> votePoll(String postId, String optionId) async {
     if (!_pollingPostIds.add(postId)) return null;
     final previousPosts = state.posts;
     FeedPost? updatedPost;
+    Map<String, dynamic>? requestPayload;
     final nextPosts = previousPosts.map((post) {
       if (post.id != postId || post.poll == null) return post;
       final poll = post.poll!;
-      if (poll.userVotedOptionId == optionId) return post;
-      final prevOptionId = poll.userVotedOptionId;
-      final nextOptions = poll.options.map((opt) {
-        if (opt.id == optionId) return opt.copyWith(votes: opt.votes + 1);
-        if (opt.id == prevOptionId && opt.votes > 0) {
-          return opt.copyWith(votes: opt.votes - 1);
-        }
-        return opt;
-      }).toList(growable: false);
-      updatedPost = post.copyWith(
-        poll: poll.copyWith(options: nextOptions, userVotedOptionId: optionId),
-      );
+      final result = poll.toggleOption(optionId);
+      requestPayload = poll.votePayloadFor(result.nextOptionIds);
+      updatedPost = post.copyWith(poll: result.nextPoll);
       return updatedPost!;
     }).toList(growable: false);
 
-    if (updatedPost == null) {
+    if (updatedPost == null || requestPayload == null) {
       _pollingPostIds.remove(postId);
       return null;
     }
@@ -413,7 +406,7 @@ class FeedNotifier extends Notifier<FeedState> {
     try {
       final response = await ref.read(apiClientProvider).postJson(
         '/posts/$postId/poll/vote',
-        data: <String, dynamic>{'option_id': optionId},
+        data: requestPayload,
       );
       if (!ref.mounted) return null;
       final pollJson = response['poll'] as Map<String, dynamic>?;
@@ -846,6 +839,7 @@ class FeedNotifier extends Notifier<FeedState> {
     String? fallbackAudioUrl,
     String? fallbackDurationLabel,
     List<String> pollOptions = const <String>[],
+    bool pollAllowMultiple = false,
   }) async {
     if (ref.read(sessionProvider).isGenderMissing) {
       return 'Posting is disabled because your account gender is not specified.';
@@ -870,6 +864,7 @@ class FeedNotifier extends Notifier<FeedState> {
           if (pollOptions.length >= 2)
             'poll': <String, dynamic>{
               'options': pollOptions,
+              'allow_multiple': pollAllowMultiple,
             },
         },
       );

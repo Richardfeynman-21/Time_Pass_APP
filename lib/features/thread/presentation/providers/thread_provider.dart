@@ -207,6 +207,7 @@ class ThreadDirectoryNotifier extends Notifier<ThreadDirectoryState> {
   }
 
   /// Optimistic structured poll vote via `POST /posts/{threadId}/poll/vote`.
+  /// Supports single-select, multi-select (`allow_multiple`), and vote clearing.
   Future<String?> votePoll(String threadId, String optionId) async {
     if (!_pollingThreadIds.add(threadId)) return null;
     final current = state.threadForId(threadId);
@@ -215,21 +216,9 @@ class ThreadDirectoryNotifier extends Notifier<ThreadDirectoryState> {
       return null;
     }
     final poll = current.poll!;
-    if (poll.userVotedOptionId == optionId) {
-      _pollingThreadIds.remove(threadId);
-      return null;
-    }
-
-    final prevOptionId = poll.userVotedOptionId;
-    final nextOptions = poll.options.map((opt) {
-      if (opt.id == optionId) return opt.copyWith(votes: opt.votes + 1);
-      if (opt.id == prevOptionId && opt.votes > 0) {
-        return opt.copyWith(votes: opt.votes - 1);
-      }
-      return opt;
-    }).toList(growable: false);
-    final updatedPoll =
-        poll.copyWith(options: nextOptions, userVotedOptionId: optionId);
+    final result = poll.toggleOption(optionId);
+    final updatedPoll = result.nextPoll;
+    final requestPayload = poll.votePayloadFor(result.nextOptionIds);
     final updated = current.copyWith(poll: updatedPoll);
     _putThread(updated);
     ref.read(feedProvider.notifier).syncFromThread(
@@ -240,7 +229,7 @@ class ThreadDirectoryNotifier extends Notifier<ThreadDirectoryState> {
     try {
       final response = await ref.read(apiClientProvider).postJson(
         '/posts/$threadId/poll/vote',
-        data: <String, dynamic>{'option_id': optionId},
+        data: requestPayload,
       );
       if (!ref.mounted) return null;
       final pollJson = response['poll'] as Map<String, dynamic>?;

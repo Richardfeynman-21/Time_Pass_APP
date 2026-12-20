@@ -94,18 +94,121 @@ class PollSummary {
     required this.id,
     this.question,
     required this.options,
+    this.allowMultiple = false,
     this.userVotedOptionId,
+    this.userVotedOptionIds = const <String>[],
   });
 
   final String id;
   final String? question;
   final List<PollOption> options;
+  final bool allowMultiple;
   final String? userVotedOptionId;
+  final List<String> userVotedOptionIds;
+
+  static const Object _unset = Object();
 
   int get totalVotes => options.fold<int>(0, (sum, o) => sum + o.votes);
 
+  /// Normalized list of selected option IDs across single- and multi-select API fields.
+  List<String> get selectedOptionIds {
+    if (userVotedOptionIds.isNotEmpty) return userVotedOptionIds;
+    if (userVotedOptionId != null && userVotedOptionId!.isNotEmpty) {
+      return <String>[userVotedOptionId!];
+    }
+    return const <String>[];
+  }
+
+  bool get hasVoted => selectedOptionIds.isNotEmpty;
+
+  bool isOptionSelected(String optionId) =>
+      selectedOptionIds.contains(optionId);
+
+  /// Computes the optimistic next [PollSummary] and resulting `option_ids`
+  /// when the user taps [optionId].
+  ///
+  /// - When [allowMultiple] is `true`, toggles [optionId] in/out of the selection.
+  /// - When [allowMultiple] is `false`, selects [optionId] or clears the vote
+  ///   when tapping the already-selected option.
+  ({PollSummary nextPoll, List<String> nextOptionIds}) toggleOption(
+    String optionId,
+  ) {
+    final prevIds = selectedOptionIds.toSet();
+    final nextIds = Set<String>.from(prevIds);
+
+    if (allowMultiple) {
+      if (!nextIds.add(optionId)) {
+        nextIds.remove(optionId);
+      }
+    } else {
+      if (prevIds.contains(optionId)) {
+        nextIds.clear();
+      } else {
+        nextIds
+          ..clear()
+          ..add(optionId);
+      }
+    }
+
+    final nextList = options
+        .map((o) => o.id)
+        .where(nextIds.contains)
+        .toList(growable: false);
+    final nextOptions = options.map((opt) {
+      final wasSelected = prevIds.contains(opt.id);
+      final isSelected = nextIds.contains(opt.id);
+      if (isSelected && !wasSelected) {
+        return opt.copyWith(votes: opt.votes + 1);
+      }
+      if (!isSelected && wasSelected && opt.votes > 0) {
+        return opt.copyWith(votes: opt.votes - 1);
+      }
+      return opt;
+    }).toList(growable: false);
+
+    return (
+      nextPoll: copyWith(
+        options: nextOptions,
+        userVotedOptionId: nextList.isNotEmpty ? nextList.first : null,
+        userVotedOptionIds: nextList,
+      ),
+      nextOptionIds: nextList,
+    );
+  }
+
+  /// Request payload for `POST /posts/{postId}/poll/vote`.
+  Map<String, dynamic> votePayloadFor(List<String> nextOptionIds) {
+    if (allowMultiple || nextOptionIds.isEmpty) {
+      return <String, dynamic>{'option_ids': nextOptionIds};
+    }
+    return <String, dynamic>{'option_id': nextOptionIds.first};
+  }
+
   factory PollSummary.fromJson(Map<String, dynamic> json) {
     final rawOptions = json['options'] as List<dynamic>? ?? const <dynamic>[];
+    final singleVoted = json['user_voted_option_id'] as String? ??
+        json['userVotedOptionId'] as String?;
+    final rawMulti =
+        json['user_voted_option_ids'] ?? json['userVotedOptionIds'];
+    final parsedMulti = <String>[];
+    final seen = <String>{};
+    if (rawMulti is List<dynamic>) {
+      for (final entry in rawMulti) {
+        final id = entry?.toString().trim() ?? '';
+        if (id.isNotEmpty && seen.add(id)) {
+          parsedMulti.add(id);
+        }
+      }
+    }
+    final normalizedIds = parsedMulti.isNotEmpty
+        ? parsedMulti
+        : (singleVoted != null && singleVoted.isNotEmpty
+            ? <String>[singleVoted]
+            : const <String>[]);
+    final normalizedSingle = (singleVoted != null && singleVoted.isNotEmpty)
+        ? singleVoted
+        : (normalizedIds.isNotEmpty ? normalizedIds.first : null);
+
     return PollSummary(
       id: json['id'] as String? ?? '',
       question: json['question'] as String?,
@@ -113,8 +216,11 @@ class PollSummary {
           .whereType<Map<String, dynamic>>()
           .map(PollOption.fromJson)
           .toList(growable: false),
-      userVotedOptionId: json['user_voted_option_id'] as String? ??
-          json['userVotedOptionId'] as String?,
+      allowMultiple: json['allow_multiple'] as bool? ??
+          json['allowMultiple'] as bool? ??
+          false,
+      userVotedOptionId: normalizedSingle,
+      userVotedOptionIds: normalizedIds,
     );
   }
 
@@ -122,13 +228,20 @@ class PollSummary {
     String? id,
     String? question,
     List<PollOption>? options,
-    String? userVotedOptionId,
+    bool? allowMultiple,
+    Object? userVotedOptionId = _unset,
+    List<String>? userVotedOptionIds,
   }) {
+    final resolvedSingle = identical(userVotedOptionId, _unset)
+        ? this.userVotedOptionId
+        : userVotedOptionId as String?;
     return PollSummary(
       id: id ?? this.id,
       question: question ?? this.question,
       options: options ?? this.options,
-      userVotedOptionId: userVotedOptionId ?? this.userVotedOptionId,
+      allowMultiple: allowMultiple ?? this.allowMultiple,
+      userVotedOptionId: resolvedSingle,
+      userVotedOptionIds: userVotedOptionIds ?? this.userVotedOptionIds,
     );
   }
 }

@@ -23,7 +23,7 @@ void showStitchToast(
       context.findAncestorWidgetOfExactType<TrashlyShellScaffold>() != null &&
           MediaQuery.sizeOf(context).width < 600.0;
   final hasFloatingNavAbove =
-      inCompactShell && TrashlyChromeVisibilityScope.isVisibleOf(context);
+      inCompactShell && TrashlyChromeVisibilityScope.readIsVisibleOf(context);
   final bottomMargin = hasFloatingNavAbove ? 92.0 : AppSpacing.lg;
 
   messenger.hideCurrentSnackBar();

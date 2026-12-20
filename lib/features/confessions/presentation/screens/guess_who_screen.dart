@@ -234,7 +234,6 @@ class _GuessWhoScreenState extends ConsumerState<GuessWhoScreen> {
         MediaQuery.sizeOf(context).width < 600.0 &&
             context.findAncestorWidgetOfExactType<TrashlyShellScaffold>() !=
                 null;
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final bottomListPadding =
         (hasFloatingNav ? 172.0 : 96.0) + bottomInset;
     final fabBg =
@@ -505,25 +504,15 @@ class _GuessWhoScreenState extends ConsumerState<GuessWhoScreen> {
               ),
             ),
             if (!isGenderMissing)
-              Builder(
-                builder: (chromeContext) {
-                  final isChromeVisible =
-                      TrashlyChromeVisibilityScope.isVisibleOf(chromeContext);
-                  final fabBottom =
-                      (hasFloatingNav && isChromeVisible
-                              ? 94.0
-                              : AppSpacing.lg) +
-                          bottomInset;
-                  return AnimatedPositioned(
-                    duration: reduceMotion
-                        ? Duration.zero
-                        : const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    right: AppSpacing.md,
-                    bottom: fabBottom,
-                    child: postFab,
-                  );
-                },
+              Positioned(
+                right: AppSpacing.md,
+                bottom: (hasFloatingNav ? 94.0 : AppSpacing.lg) + bottomInset,
+                child: hasFloatingNav
+                    ? TrashlyAutoHideSlide(
+                        hiddenOffset: const Offset(0, 1.3),
+                        child: postFab,
+                      )
+                    : postFab,
               ),
           ],
         ),

@@ -95,20 +95,6 @@ void main() {
             find.textContaining('Annual Campus Hackathon 2026'),
             findsWidgets,
           );
-          await _scrollIntoView(
-            tester,
-            find.textContaining('Placement Cell'),
-          );
-          expect(
-            find.textContaining('Summer Internship AMA'),
-            findsWidgets,
-          );
-
-          await _scrollIntoView(
-            tester,
-            find.textContaining('Ask NITW Alumni'),
-          );
-
           final navBar = find.byType(StitchFloatingNavBar);
           expect(navBar, findsOneWidget);
           expect(tester.widget<StitchFloatingNavBar>(navBar).selectedIndex, 2);
@@ -124,6 +110,20 @@ void main() {
             find.descendant(of: navBar, matching: find.text('Purge')),
             findsNothing,
           );
+
+          await _scrollIntoView(
+            tester,
+            find.textContaining('Placement Cell'),
+          );
+          expect(
+            find.textContaining('Summer Internship AMA'),
+            findsWidgets,
+          );
+
+          await _scrollIntoView(
+            tester,
+            find.textContaining('Ask NITW Alumni'),
+          );
           expectNoDeadInteractiveButtons(tester);
         });
       },
@@ -138,30 +138,30 @@ void main() {
             initialLocation: AppRoutes.campus,
           );
 
-          final addReminderButtons = find.textContaining('Add Reminder');
-          await _scrollIntoView(tester, addReminderButtons);
-          final initialCount = addReminderButtons.evaluate().length;
+          final registerButtons = find.text('Register');
+          await _scrollIntoView(tester, registerButtons);
+          final initialCount = registerButtons.evaluate().length;
           expect(initialCount, greaterThanOrEqualTo(1));
 
-          await tester.tap(addReminderButtons.first);
+          await tester.tap(registerButtons.first);
           await pumpAndSettleBounded(tester);
 
-          expect(find.textContaining('Reminded'), findsOneWidget);
+          expect(find.text('Registered'), findsOneWidget);
           await _scrollIntoView(
             tester,
             find.textContaining('Placement Cell'),
           );
           expect(
-            find.textContaining('Add Reminder'),
+            find.text('Register'),
             findsWidgets,
-            reason: 'Toggling event 1 reminder must not affect event 2.',
+            reason: 'Toggling event 1 registration must not affect event 2.',
           );
 
-          await _scrollIntoView(tester, find.textContaining('Reminded'));
-          await tester.tap(find.textContaining('Reminded').first);
+          await _scrollIntoView(tester, find.text('Registered'));
+          await tester.tap(find.text('Registered').first);
           await pumpAndSettleBounded(tester);
 
-          expect(find.textContaining('Reminded'), findsNothing);
+          expect(find.text('Registered'), findsNothing);
         });
       },
     );
@@ -282,21 +282,20 @@ void main() {
             initialLocation: AppRoutes.campus,
           );
 
-          final addReminder = find.textContaining('Add Reminder');
-          await _scrollIntoView(tester, addReminder);
-          await tester.tap(addReminder.first);
+          final registerButton = find.text('Register');
+          await _scrollIntoView(tester, registerButton);
+          await tester.tap(registerButton.first);
           await pumpAndSettleBounded(tester);
-          expect(find.textContaining('Reminded'), findsOneWidget);
+          expect(find.text('Registered'), findsOneWidget);
 
-          await _scrollIntoView(tester, find.textContaining('Opportunities'));
           await tester.tap(find.textContaining('Opportunities').first);
           await pumpAndSettleBounded(tester);
 
           await tester.tap(find.textContaining('Events').first);
           await pumpAndSettleBounded(tester);
 
-          await _scrollIntoView(tester, find.textContaining('Reminded'));
-          expect(find.textContaining('Reminded'), findsOneWidget);
+          await _scrollIntoView(tester, find.text('Registered'));
+          expect(find.text('Registered'), findsOneWidget);
         });
       },
     );
@@ -343,7 +342,7 @@ void main() {
           await _scrollIntoView(tester, hackathonFinder);
           expect(hackathonFinder, findsWidgets);
           final eventCardAncestor = find.ancestor(
-            of: hackathonFinder.first,
+            of: hackathonFinder,
             matching: find.byWidgetPredicate(
               (w) => w.runtimeType.toString() == 'CampusEventCard',
             ),

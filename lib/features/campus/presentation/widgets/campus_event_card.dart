@@ -1,148 +1,198 @@
 import 'dart:async' show unawaited;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/stitch_toast.dart';
-import '../../../../core/widgets/trashly_button.dart';
 import '../../../../core/widgets/trashly_cached_image.dart';
-import '../../../../core/widgets/trashly_media_viewer.dart';
 import '../../domain/models/campus_models.dart';
+import 'campus_hub_glass_style.dart';
 
-/// Stitch-styled official campus event card (`rounded-2xl`, `bg-light-surface`/
-/// `#111214`, `1px` border, verified badge, and persistent reminder toggle).
+/// Redesigned liquid-glass official campus event card matching the Official Hub
+/// Events HTML design (76x96 poster thumb, Playfair editorial title, verified
+/// badge, status tag, bookmark toggle, avatar stack, and Register/Registered pill).
 class CampusEventCard extends StatelessWidget {
   const CampusEventCard({
     super.key,
     required this.event,
     required this.isReminded,
     required this.onToggleReminder,
+    this.isPriority = false,
+    this.onOpenDetail,
   });
 
   final CampusEvent event;
   final bool isReminded;
+  final bool isPriority;
   final VoidCallback onToggleReminder;
+  final VoidCallback? onOpenDetail;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.trashlyColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textTheme = Theme.of(context).textTheme;
-    final displayCount = event.attendeeCount;
+    final isCompleted = event.lifecycle == CampusEventLifecycle.completed;
+    final isLive = event.lifecycle == CampusEventLifecycle.live;
 
-    final footerBg =
-        isDark ? colors.surfaceRecessed : AppColors.lightSurfaceSubtle;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.cardSurface,
-        borderRadius: AppRadius.inputAll,
-        border: Border.all(color: colors.border, width: 1),
-        boxShadow: isDark
-            ? null
-            : <BoxShadow>[
-                BoxShadow(
-                  color: AppColors.lightInkPrimary.withValues(alpha: 0.04),
-                  blurRadius: 4,
-                  offset: const Offset(0, 1),
-                ),
-              ],
-      ),
-      padding: const EdgeInsets.all(AppSpacing.md),
+    return CampusGlassSurface(
+      radius: 26,
+      blurSigma: 0,
+      padding: const EdgeInsets.all(16),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          if (event.coverImageUrl != null)
-            _CoverEventHeader(event: event)
-          else
-            _SpeakerEventHeader(event: event),
-          const SizedBox(height: AppSpacing.sm),
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-            decoration: BoxDecoration(
-              color: isReminded && isDark ? AppColors.darkRedTint : footerBg,
-              borderRadius: AppRadius.mdAll,
-              border: Border.all(
-                color: isReminded
-                    ? (isDark
-                        ? AppColors.darkPrimaryAccent
-                        : AppColors.lightInkPrimary)
-                    : colors.border,
-                width: isReminded && !isDark ? 1.5 : 1,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              // 76 x 96 Poster thumbnail
+              GestureDetector(
+                onTap: onOpenDetail,
+                child: _EventPosterThumbnail(event: event),
               ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm,
-                vertical: AppSpacing.xs,
-              ),
-              child: SizedBox(
-                width: double.infinity,
-                child: Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.xs,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+              const SizedBox(width: 14),
+              // Details column
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    TrashlyButton(
-                      label: isReminded ? 'Reminded' : 'Add Reminder',
-                      leadingIcon: isReminded
-                          ? Icons.check_circle
-                          : Icons.event_available_outlined,
-                      variant: isReminded
-                          ? TrashlyButtonVariant.primary
-                          : TrashlyButtonVariant.subtle,
-                      size: TrashlyButtonSize.compact,
-                      onPressed: () {
-                        final willRemind = !isReminded;
-                        onToggleReminder();
-                        if (willRemind) {
-                          showStitchToast(
-                            context,
-                            'Reminder set for ${event.title}',
-                            icon: Icons.notifications_active,
-                            iconColor: isDark
-                                ? AppColors.darkRedText
-                                : AppColors.lightSurface,
-                          );
-                        }
-                      },
-                    ),
                     Row(
-                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Icon(
-                          event.coverImageUrl != null
-                              ? Icons.group_outlined
-                              : Icons.how_to_reg_outlined,
-                          size: 16,
-                          color: colors.inkMuted,
+                        Expanded(
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: <Widget>[
+                              CampusVerifiedBadge(
+                                label: event.organizer,
+                                isOfficial: event.isOfficial,
+                                isVerified: event.isVerifiedOrganizer,
+                                compact: true,
+                              ),
+                              if (isPriority)
+                                const _StatusPill(
+                                  label: 'Priority',
+                                  tone: _StatusPillTone.amber,
+                                ),
+                              if (isLive)
+                                const CampusLiveBadge(compact: true)
+                              else if (isCompleted)
+                                const _StatusPill(
+                                  label: 'Completed',
+                                  tone: _StatusPillTone.neutral,
+                                )
+                              else if (event.isUpdated)
+                                const _StatusPill(
+                                  label: 'Updated',
+                                  tone: _StatusPillTone.amber,
+                                )
+                              else if (event.countdownLabel != null)
+                                _StatusPill(
+                                  label: event.countdownLabel!,
+                                  tone: _StatusPillTone.crimson,
+                                ),
+                            ],
+                          ),
                         ),
-                        const SizedBox(width: AppSpacing.xxs),
-                        Flexible(
-                          child: Text(
-                            '$displayCount ${event.attendeeVerb}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.tabular(
-                              textTheme.bodySmall ??
-                                  const TextStyle(fontSize: 13),
-                            ).copyWith(
-                              color: colors.inkPrimary,
-                              fontWeight: FontWeight.w600,
-                            ),
+                        Transform.translate(
+                          offset: const Offset(6, -10),
+                          child: CampusBookmarkButton(
+                            isSaved: isReminded,
+                            semanticLabel: isReminded
+                                ? 'Saved event'
+                                : 'Bookmark event',
+                            onTap: () {
+                              final willSave = !isReminded;
+                              onToggleReminder();
+                              if (willSave) {
+                                showStitchToast(
+                                  context,
+                                  'Saved ${event.title}',
+                                  icon: Icons.bookmark,
+                                  iconColor: CampusHubGlassStyle.crimson,
+                                );
+                              }
+                            },
                           ),
                         ),
                       ],
                     ),
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: onOpenDetail,
+                        borderRadius: AppRadius.mdAll,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            event.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: CampusHubGlassStyle.editorial(
+                              fontSize: 19,
+                              height: 1.18,
+                              color: CampusHubGlassStyle.inkPrimary(isDark),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Text(
+                      event.dateLabel.isNotEmpty
+                          ? '${event.dateLabel} · ${event.venueTimeLine}'
+                          : event.venueTimeLine,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: CampusHubGlassStyle.inkMuted(isDark),
+                      ),
+                    ),
                   ],
                 ),
               ),
-            ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          // Footer: avatar stack + count + action pill
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: <Widget>[
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  CampusAvatarStack(seed: event.id),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      '${event.attendeeCount} ${event.attendeeVerb}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.tabular(
+                        TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: CampusHubGlassStyle.inkBody(isDark),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              _EventActionPill(
+                event: event,
+                isReminded: isReminded,
+                onToggleReminder: onToggleReminder,
+                onOpenDetail: onOpenDetail,
+              ),
+            ],
           ),
         ],
       ),
@@ -150,341 +200,688 @@ class CampusEventCard extends StatelessWidget {
   }
 }
 
-class _VerifiedOrganizerPill extends StatelessWidget {
-  const _VerifiedOrganizerPill({
-    required this.label,
-    this.icon = Icons.verified,
+class _EventPosterThumbnail extends StatelessWidget {
+  const _EventPosterThumbnail({required this.event});
+
+  final CampusEvent event;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hasCover = event.coverImageUrl != null;
+    final url = event.displayImageUrl;
+
+    return Container(
+      width: 76,
+      height: 96,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.10)
+              : const Color(0xFF0F172A).withValues(alpha: 0.08),
+          width: 1,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(15),
+        child: url != null
+            ? TrashlyCachedImage(
+                url: url,
+                fit: BoxFit.cover,
+                cacheWidth: 240,
+                errorBuilder: (_, _, _) => _PosterFallback(
+                  icon: hasCover ? Icons.event_outlined : Icons.person_outline,
+                  seed: event.id,
+                ),
+              )
+            : _PosterFallback(
+                icon: Icons.event_outlined,
+                seed: event.id,
+              ),
+      ),
+    );
+  }
+}
+
+class _PosterFallback extends StatelessWidget {
+  const _PosterFallback({
+    required this.icon,
+    required this.seed,
   });
 
-  final String label;
   final IconData icon;
+  final String seed;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.trashlyColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textTheme = Theme.of(context).textTheme;
+    final hash = seed.hashCode.abs();
+    final gradients = isDark
+        ? const <List<Color>>[
+            <Color>[Color(0xFF1E1B4B), Color(0xFF4C0519)],
+            <Color>[Color(0xFF0F172A), Color(0xFF134E4A)],
+            <Color>[Color(0xFF1E293B), Color(0xFF312E81)],
+          ]
+        : const <List<Color>>[
+            <Color>[Color(0xFFE0E7FF), Color(0xFFFFE4E6)],
+            <Color>[Color(0xFFCCFBF1), Color(0xFFE0F2FE)],
+            <Color>[Color(0xFFFEF3C7), Color(0xFFE0E7FF)],
+          ];
+    final colors = gradients[hash % gradients.length];
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: isDark ? AppColors.darkBlueSoft : AppColors.lightBlueSoft,
-        borderRadius: AppRadius.fullAll,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 10,
-          vertical: AppSpacing.xxs,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: colors,
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(icon, size: 13, color: colors.accentBlue),
-            const SizedBox(width: AppSpacing.xxs),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: (textTheme.labelSmall ??
-                        const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ))
-                    .copyWith(
-                  color: colors.accentBlue,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CoverEventHeader extends StatelessWidget {
-  const _CoverEventHeader({required this.event});
-
-  final CampusEvent event;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.trashlyColors;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => unawaited(
-            showTrashlyMediaViewer(
-              context,
-              items: <MediaViewerItem>[
-                MediaViewerItem.network(
-                  event.coverImageUrl!,
-                  caption: event.title,
-                ),
-              ],
-            ),
-          ),
-          child: ClipRRect(
-            borderRadius: AppRadius.mdAll,
-            child: SizedBox(
-              height: 144,
-              width: double.infinity,
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  TrashlyCachedImage(
-                    url: event.coverImageUrl!,
-                    fit: BoxFit.cover,
-                    cacheWidth: 800,
-                    errorBuilder: (context, error, stackTrace) {
-                      return const _EventMediaFallback(
-                        icon: Icons.event_outlined,
-                      );
-                    },
-                  ),
-                  Positioned(
-                    top: AppSpacing.sm,
-                    left: AppSpacing.sm,
-                    child: _VerifiedOrganizerPill(
-                      label: event.organizer,
-                      icon: Icons.verified,
-                    ),
-                  ),
-                  if (event.statusLabel != null)
-                    Positioned(
-                      bottom: AppSpacing.sm,
-                      right: AppSpacing.sm,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: (isDark
-                                  ? AppColors.darkCardSurface
-                                  : AppColors.lightSurface)
-                              .withValues(alpha: 0.92),
-                          borderRadius: AppRadius.fullAll,
-                          border: Border.all(color: colors.border, width: 1),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: AppSpacing.xxs,
-                          ),
-                          child: Text(
-                            event.statusLabel!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: (textTheme.labelSmall ??
-                                    const TextStyle(fontSize: 11))
-                                .copyWith(
-                              color: colors.inkPrimary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Text(
-                event.categoryTag.toUpperCase(),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: (textTheme.labelSmall ?? const TextStyle(fontSize: 11))
-                    .copyWith(
-                  color: colors.accentBlue,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.xs),
-            Text(
-              event.dateLabel,
-              style: textTheme.bodySmall?.copyWith(
-                color: colors.inkMuted,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.xxs),
-        Text(
-          event.title,
-          style: textTheme.titleMedium?.copyWith(
-            color: colors.inkPrimary,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.17,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.xxs),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Icon(
-                Icons.location_on_outlined,
-                size: 16,
-                color: colors.inkMuted,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.xxs),
-            Expanded(
-              child: Text(
-                event.venueTimeLine,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: textTheme.bodySmall?.copyWith(color: colors.inkMuted),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _SpeakerEventHeader extends StatelessWidget {
-  const _SpeakerEventHeader({required this.event});
-
-  final CampusEvent event;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.trashlyColors;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: <Widget>[
-            Flexible(
-              child: _VerifiedOrganizerPill(
-                label: event.organizer,
-                icon: Icons.verified,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.xs),
-            Text(
-              event.dateLabel,
-              style: textTheme.bodySmall?.copyWith(
-                color: colors.inkMuted,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    event.title,
-                    style: textTheme.titleMedium?.copyWith(
-                      color: colors.inkPrimary,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: -0.17,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.xxs),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Icon(
-                          Icons.apartment_outlined,
-                          size: 16,
-                          color: colors.inkMuted,
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.xxs),
-                      Expanded(
-                        child: Text(
-                          event.venueTimeLine,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.bodySmall
-                              ?.copyWith(color: colors.inkMuted),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (event.subtitle != null) ...<Widget>[
-                    const SizedBox(height: AppSpacing.xxs),
-                    Text(
-                      event.subtitle!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style:
-                          textTheme.bodySmall?.copyWith(color: colors.inkMuted),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            if (event.headshotUrl != null) ...<Widget>[
-              const SizedBox(width: AppSpacing.sm),
-              ClipRRect(
-                borderRadius: AppRadius.mdAll,
-                child: SizedBox.square(
-                  dimension: 56,
-                  child: TrashlyCachedImage(
-                    url: event.headshotUrl!,
-                    fit: BoxFit.cover,
-                    cacheWidth: 168,
-                    errorBuilder: (context, error, stackTrace) {
-                      return const _EventMediaFallback(
-                        icon: Icons.person_outline,
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _EventMediaFallback extends StatelessWidget {
-  const _EventMediaFallback({required this.icon});
-
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.trashlyColors;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.surfaceRecessed,
-        border: Border.all(color: colors.borderSubtle, width: 1),
-        borderRadius: AppRadius.mdAll,
       ),
       child: Center(
         child: Icon(
           icon,
-          size: 28,
-          color: colors.inkMuted,
+          size: 26,
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.72)
+              : const Color(0xFF334155),
+        ),
+      ),
+    );
+  }
+}
+
+enum _StatusPillTone { amber, crimson, neutral }
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({
+    required this.label,
+    required this.tone,
+  });
+
+  final String label;
+  final _StatusPillTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final (Color bg, Color border, Color fg) = switch (tone) {
+      _StatusPillTone.amber => (
+          isDark
+              ? const Color(0xFFF59E0B).withValues(alpha: 0.15)
+              : const Color(0xFFFEF3C7),
+          isDark
+              ? const Color(0xFFF59E0B).withValues(alpha: 0.35)
+              : const Color(0xFFF59E0B).withValues(alpha: 0.35),
+          CampusHubGlassStyle.amberText(isDark),
+        ),
+      _StatusPillTone.crimson => (
+          isDark
+              ? CampusHubGlassStyle.crimson.withValues(alpha: 0.18)
+              : const Color(0xFFFEE2E2),
+          isDark
+              ? CampusHubGlassStyle.crimson.withValues(alpha: 0.40)
+              : CampusHubGlassStyle.crimson.withValues(alpha: 0.30),
+          CampusHubGlassStyle.crimsonText(isDark),
+        ),
+      _StatusPillTone.neutral => (
+          isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : const Color(0xFF0F172A).withValues(alpha: 0.06),
+          isDark
+              ? Colors.white.withValues(alpha: 0.14)
+              : const Color(0xFF0F172A).withValues(alpha: 0.10),
+          CampusHubGlassStyle.inkMuted(isDark),
+        ),
+    };
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: AppRadius.fullAll,
+        border: Border.all(color: border, width: 1),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.tabular(
+            TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: fg,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EventActionPill extends StatelessWidget {
+  const _EventActionPill({
+    required this.event,
+    required this.isReminded,
+    required this.onToggleReminder,
+    this.onOpenDetail,
+  });
+
+  final CampusEvent event;
+  final bool isReminded;
+  final VoidCallback onToggleReminder;
+  final VoidCallback? onOpenDetail;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isCompleted = event.lifecycle == CampusEventLifecycle.completed;
+
+    if (isCompleted) {
+      return Semantics(
+        button: true,
+        label: 'View recap for ${event.title}',
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: AppRadius.fullAll,
+            onTap: onOpenDetail,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: AppSpacing.minTouchTarget,
+                minHeight: AppSpacing.minTouchTarget,
+              ),
+              child: Center(
+                widthFactor: 1.0,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.07)
+                        : const Color(0xFF0F172A).withValues(alpha: 0.06),
+                    borderRadius: AppRadius.fullAll,
+                    border: Border.all(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.12)
+                          : const Color(0xFF0F172A).withValues(alpha: 0.10),
+                      width: 1,
+                    ),
+                  ),
+                  child: Text(
+                    'View recap',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: CampusHubGlassStyle.inkMuted(isDark),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (isReminded) {
+      return Semantics(
+        button: true,
+        toggled: true,
+        label: 'Registered for ${event.title}',
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: AppRadius.fullAll,
+            onTap: () {
+              unawaited(HapticFeedback.selectionClick());
+              onToggleReminder();
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: AppSpacing.minTouchTarget,
+                minHeight: AppSpacing.minTouchTarget,
+              ),
+              child: Center(
+                widthFactor: 1.0,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF14B8A6).withValues(alpha: 0.15)
+                        : const Color(0xFFCCFBF1),
+                    borderRadius: AppRadius.fullAll,
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFF2DD4BF).withValues(alpha: 0.35)
+                          : const Color(0xFF14B8A6).withValues(alpha: 0.35),
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(
+                        Icons.check_circle,
+                        size: 15,
+                        color: CampusHubGlassStyle.tealText(isDark),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        'Registered',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: CampusHubGlassStyle.tealText(isDark),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (event.isWaitlist) {
+      return Semantics(
+        button: true,
+        label: 'Join waitlist for ${event.title}',
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: AppRadius.fullAll,
+            onTap: () {
+              unawaited(HapticFeedback.selectionClick());
+              onToggleReminder();
+              showStitchToast(
+                context,
+                'Added to waitlist for ${event.title}',
+                icon: Icons.schedule,
+                iconColor: CampusHubGlassStyle.amberRing(isDark),
+              );
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: AppSpacing.minTouchTarget,
+                minHeight: AppSpacing.minTouchTarget,
+              ),
+              child: Center(
+                widthFactor: 1.0,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFFF59E0B).withValues(alpha: 0.14)
+                        : const Color(0xFFFEF3C7),
+                    borderRadius: AppRadius.fullAll,
+                    border: Border.all(
+                      color: const Color(0xFFF59E0B).withValues(alpha: 0.38),
+                      width: 1,
+                    ),
+                  ),
+                  child: Text(
+                    'Waitlist',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: CampusHubGlassStyle.amberText(isDark),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Semantics(
+      button: true,
+      label: 'Register for ${event.title}',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: AppRadius.fullAll,
+          onTap: () {
+            unawaited(HapticFeedback.selectionClick());
+            onToggleReminder();
+            showStitchToast(
+              context,
+              'Registered for ${event.title}',
+              icon: Icons.check_circle,
+              iconColor: CampusHubGlassStyle.tealIcon(isDark),
+            );
+          },
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: AppSpacing.minTouchTarget,
+              minHeight: AppSpacing.minTouchTarget,
+            ),
+            child: Center(
+              widthFactor: 1.0,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                decoration: BoxDecoration(
+                  color: CampusHubGlassStyle.crimson,
+                  borderRadius: AppRadius.fullAll,
+                  boxShadow: CampusHubGlassStyle.activeCrimsonShadow(isDark),
+                ),
+                child: const Text(
+                  'Register',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Full-bleed featured poster card shown in the top priority events carousel.
+class CampusLivePosterCard extends StatelessWidget {
+  const CampusLivePosterCard({
+    super.key,
+    required this.event,
+    required this.width,
+    required this.onTap,
+    this.isPriority = false,
+  });
+
+  final CampusEvent event;
+  final double width;
+  final VoidCallback onTap;
+  final bool isPriority;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isLive = event.lifecycle == CampusEventLifecycle.live;
+    final isCompleted = event.lifecycle == CampusEventLifecycle.completed;
+    final url = event.displayImageUrl;
+    final hasCover = event.coverImageUrl != null;
+
+    return SizedBox(
+      width: width,
+      height: 316,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(28),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(28),
+          child: Stack(
+            fit: StackFit.expand,
+            children: <Widget>[
+              if (url != null)
+                TrashlyCachedImage(
+                  url: url,
+                  fit: BoxFit.cover,
+                  cacheWidth: 900,
+                  errorBuilder: (_, _, _) => _PosterFallback(
+                    icon:
+                        hasCover ? Icons.event_outlined : Icons.person_outline,
+                    seed: event.id,
+                  ),
+                )
+              else
+                _PosterFallback(
+                  icon: Icons.event_outlined,
+                  seed: event.id,
+                ),
+              // Scrim gradient fading bottom to dark navy
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: const <double>[0.0, 0.45, 1.0],
+                    colors: <Color>[
+                      const Color(0xFF07080D).withValues(alpha: 0.28),
+                      const Color(0xFF07080D).withValues(alpha: 0.42),
+                      const Color(0xFF07080D).withValues(alpha: 0.94),
+                    ],
+                  ),
+                ),
+              ),
+              // Border highlight
+              IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(28),
+                    border: Border.all(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.16)
+                          : Colors.white.withValues(alpha: 0.55),
+                      width: 1,
+                    ),
+                  ),
+                ),
+              ),
+              // Top badges
+              Positioned(
+                top: 16,
+                left: 16,
+                right: 16,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: <Widget>[
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        if (isPriority) const _PriorityOverlayBadge(),
+                        if (isLive)
+                          const CampusLiveBadge()
+                        else if (isCompleted)
+                          const _OverlayStatusPill(label: 'Completed')
+                        else if (event.countdownLabel != null)
+                          _OverlayStatusPill(label: event.countdownLabel!),
+                      ],
+                    ),
+                    CampusVerifiedBadge(
+                      label: event.organizerBadgeLabel,
+                      isOfficial: event.isOfficial,
+                      isVerified: event.isVerifiedOrganizer,
+                    ),
+                  ],
+                ),
+              ),
+              // Bottom title & CTA
+              Positioned(
+                bottom: 20,
+                left: 20,
+                right: 20,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      event.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: CampusHubGlassStyle.editorial(
+                        fontSize: 26,
+                        height: 1.12,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      event.venueTimeLine,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: <Widget>[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.50),
+                            borderRadius: AppRadius.fullAll,
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.16),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: const BoxDecoration(
+                                  color: CampusHubGlassStyle.tealIconDark,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  isLive
+                                      ? '${event.attendeeCount} here now'
+                                      : '${event.attendeeCount} ${event.attendeeVerb}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.tabular(
+                                    const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Text(
+                              'Open',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                            SizedBox(width: 4),
+                            Icon(
+                              Icons.arrow_forward,
+                              size: 16,
+                              color: Colors.white,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PriorityOverlayBadge extends StatelessWidget {
+  const _PriorityOverlayBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: CampusHubGlassStyle.amberRingDark.withValues(alpha: 0.92),
+        borderRadius: AppRadius.fullAll,
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.35),
+          width: 1,
+        ),
+      ),
+      child: const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(Icons.star_rounded, size: 13, color: Color(0xFF0F172A)),
+            SizedBox(width: 4),
+            Text(
+              'PRIORITY',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.5,
+                color: Color(0xFF0F172A),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OverlayStatusPill extends StatelessWidget {
+  const _OverlayStatusPill({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.52),
+        borderRadius: AppRadius.fullAll,
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.22),
+          width: 1,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.tabular(
+            const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
+          ),
         ),
       ),
     );

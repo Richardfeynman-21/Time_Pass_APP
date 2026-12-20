@@ -452,8 +452,15 @@ void main() {
 
       expect(tester.getSize(headerFinder).height, lessThanOrEqualTo(0.5));
 
-      // Top liquid gradient uses a single lightweight BackdropFilter above scroll content.
-      expect(find.byType(BackdropFilter), findsAtLeastNWidgets(1));
+      // Top smooth gradient uses zero BackdropFilter blur passes above scroll content.
+      expect(
+        find.byKey(const ValueKey<String>('feed_top_gradient_expanded')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('feed_top_gradient_collapsed')),
+        findsOneWidget,
+      );
 
       // Scrolling back up reveals both again.
       await tester.drag(find.byType(CustomScrollView), const Offset(0, 120));
@@ -463,7 +470,7 @@ void main() {
     });
 
     testWidgets(
-        'collapsed top gradient blur matches exact status-bar/notch height',
+        'collapsed top gradient matches exact status-bar/notch height with zero top BackdropFilter',
         (tester) async {
       tester.view.padding = const FakeViewPadding(top: 44);
       addTearDown(tester.view.resetPadding);
@@ -479,17 +486,20 @@ void main() {
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -140));
       await tester.pumpAndSettle(const Duration(milliseconds: 350));
 
-      // Top-bar BackdropFilter (ignoring the bottom floating nav bar's BackdropFilter)
-      // uses a single blur pass constrained strictly inside the 44dp notch height.
-      final topBlurHeights = find
+      // Top smooth gradient uses zero BackdropFilter blur passes.
+      final topBlurs = find
           .byType(BackdropFilter)
           .evaluate()
           .map((e) => tester.getRect(find.byWidget(e.widget)))
           .where((rect) => rect.top < 100)
-          .map((rect) => rect.height)
           .toList();
-      expect(topBlurHeights.length, 1);
-      expect(topBlurHeights.single, closeTo(44.0, 0.5));
+      expect(topBlurs, isEmpty);
+
+      // Collapsed gradient matches exact 44dp status-bar/notch height.
+      final collapsedGradientRect = tester.getRect(
+        find.byKey(const ValueKey<String>('feed_top_gradient_collapsed')),
+      );
+      expect(collapsedGradientRect.height, closeTo(44.0, 0.5));
     });
 
     testWidgets(

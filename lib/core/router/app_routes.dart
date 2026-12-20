@@ -12,6 +12,8 @@ abstract final class AppRoutes {
   static const String confessionGuesses = '/confessions/:id/guesses';
   static String confessionGuessesPath(String id) => '/confessions/$id/guesses';
   static const String campus = '/campus';
+  static const String campusEventDetail = '/campus/events/:id';
+  static String campusEventDetailPath(String id) => '/campus/events/$id';
   static const String connect = '/connect';
   static const String connectRequests = '/connect/requests';
   static const String messages = '/messages';

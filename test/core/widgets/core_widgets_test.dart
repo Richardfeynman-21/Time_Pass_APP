@@ -877,13 +877,32 @@ void main() {
         ).height,
         0,
       );
-      final slideWidget = tester.widget<AnimatedSlide>(
-        find.ancestor(
-          of: find.byType(StitchFloatingNavBar),
-          matching: find.byType(AnimatedSlide),
-        ).first,
+      final navFinderHidden = find.byType(
+        StitchFloatingNavBar,
+        skipOffstage: false,
       );
-      expect(slideWidget.offset.dy, greaterThan(0));
+      final slideWidget = tester.widget<SlideTransition>(
+        find
+            .ancestor(
+              of: navFinderHidden,
+              matching: find.byType(SlideTransition, skipOffstage: false),
+            )
+            .first,
+      );
+      expect(slideWidget.position.value.dy, greaterThan(0));
+      expect(
+        tester
+            .widget<Offstage>(
+              find
+                  .ancestor(
+                    of: navFinderHidden,
+                    matching: find.byType(Offstage, skipOffstage: false),
+                  )
+                  .first,
+            )
+            .offstage,
+        isTrue,
+      );
 
       // Scroll up -> both top header bar & nav bar immediately reappear.
       await tester.drag(scrollView, const Offset(0, 180));
@@ -898,13 +917,129 @@ void main() {
         ).height,
         56,
       );
-      final restoredSlide = tester.widget<AnimatedSlide>(
-        find.ancestor(
-          of: find.byType(StitchFloatingNavBar),
-          matching: find.byType(AnimatedSlide),
-        ).first,
+      final restoredSlide = tester.widget<SlideTransition>(
+        find
+            .ancestor(
+              of: find.byType(StitchFloatingNavBar),
+              matching: find.byType(SlideTransition),
+            )
+            .first,
       );
-      expect(restoredSlide.offset, Offset.zero);
+      expect(restoredSlide.position.value, Offset.zero);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'auto-hides top header and bottom nav bar inside TrashlyShellPageView without depth drop',
+        (tester) async {
+      tester.view.physicalSize = const Size(412, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      var selectedIndex = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: TrashlyTheme.light,
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                return TrashlyShellScaffold(
+                  selectedIndex: selectedIndex,
+                  animateBodyTransitions: false,
+                  onDestinationSelected: (idx) =>
+                      setState(() => selectedIndex = idx),
+                  body: TrashlyShellPageView(
+                    currentIndex: selectedIndex,
+                    onPageChanged: (idx) =>
+                        setState(() => selectedIndex = idx),
+                    children: <Widget>[
+                      Column(
+                        children: <Widget>[
+                          const TrashlyAutoHideHeader(
+                            child: SizedBox(
+                              height: 56,
+                              child: Center(child: Text('Feed Page Header')),
+                            ),
+                          ),
+                          Expanded(
+                            child: ListView.builder(
+                              itemCount: 40,
+                              itemBuilder: (_, index) => SizedBox(
+                                height: 80,
+                                child: Text('Feed Row $index'),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Center(child: Text('Second Tab')),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final headerClip = find
+          .ancestor(
+            of: find.text('Feed Page Header'),
+            matching: find.byType(ClipRect),
+          )
+          .first;
+      expect(tester.getSize(headerClip).height, 56);
+
+      // Scroll down inside the PageView tab -> both header and nav bar hide.
+      await tester.drag(find.byType(ListView), const Offset(0, -320));
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(headerClip).height, 0);
+      final navFinderHidden = find.byType(
+        StitchFloatingNavBar,
+        skipOffstage: false,
+      );
+      final hiddenSlide = tester.widget<SlideTransition>(
+        find
+            .ancestor(
+              of: navFinderHidden,
+              matching: find.byType(SlideTransition, skipOffstage: false),
+            )
+            .first,
+      );
+      expect(hiddenSlide.position.value.dy, greaterThan(0));
+      expect(
+        tester
+            .widget<Offstage>(
+              find
+                  .ancestor(
+                    of: navFinderHidden,
+                    matching: find.byType(Offstage, skipOffstage: false),
+                  )
+                  .first,
+            )
+            .offstage,
+        isTrue,
+      );
+
+      // Scroll up -> both header and nav bar reappear.
+      await tester.drag(find.byType(ListView), const Offset(0, 140));
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(headerClip).height, 56);
+      final shownSlide = tester.widget<SlideTransition>(
+        find
+            .ancestor(
+              of: find.byType(StitchFloatingNavBar),
+              matching: find.byType(SlideTransition),
+            )
+            .first,
+      );
+      expect(shownSlide.position.value, Offset.zero);
       expect(tester.takeException(), isNull);
     });
   });

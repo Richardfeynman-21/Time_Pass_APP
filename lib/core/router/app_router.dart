@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/auth/presentation/screens/identity_setup_screen.dart';
 import '../../features/auth/presentation/screens/sign_in_screen.dart';
+import '../../features/campus/presentation/screens/event_detail_screen.dart';
 import '../../features/campus/presentation/screens/official_campus_hub_screen.dart';
 import '../../features/confessions/presentation/screens/guess_who_screen.dart';
 import '../../features/confessions/presentation/screens/guesses_screen.dart';
@@ -246,6 +247,16 @@ GoRouter createAppRouter({
         path: '/posts/:id',
         redirect: (_, state) =>
             AppRoutes.threadDetailPath(state.pathParameters['id'] ?? '1'),
+      ),
+      GoRoute(
+        path: AppRoutes.campusEventDetail,
+        pageBuilder: (context, state) {
+          final id = state.pathParameters['id'] ?? 'ev_1';
+          return _buildTransitionPage(
+            state: state,
+            child: EventDetailScreen(eventId: id),
+          );
+        },
       ),
       GoRoute(
         path: AppRoutes.confessionNew,

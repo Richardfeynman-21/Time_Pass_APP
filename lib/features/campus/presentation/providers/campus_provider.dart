@@ -199,6 +199,13 @@ class CampusNotifier extends Notifier<CampusState> {
       ...perItemRemindedIds,
     };
 
+    final priorityIds = _extractPriorityEventIds(eventsJson);
+    final rawNextCursor = eventsJson?['next_cursor'] ??
+        (eventsJson?['data'] is Map<String, dynamic>
+            ? (eventsJson!['data'] as Map<String, dynamic>)['next_cursor']
+            : null);
+    final eventsNextCursor = rawNextCursor?.toString();
+
     final opportunities = oppJson != null
         ? _extractListItems(
             oppJson,
@@ -227,6 +234,9 @@ class CampusNotifier extends Notifier<CampusState> {
     state = state.copyWith(
       events: eventsJson != null ? events : state.events,
       remindedEventIds: eventsJson != null ? remindedIds : state.remindedEventIds,
+      priorityEventIds: eventsJson != null ? priorityIds : state.priorityEventIds,
+      eventsNextCursor:
+          eventsJson != null ? eventsNextCursor : state.eventsNextCursor,
       opportunities: opportunities,
       savedOpportunityIds: savedIds,
       questions: questions,
@@ -237,9 +247,131 @@ class CampusNotifier extends Notifier<CampusState> {
     );
   }
 
+  List<String> _extractPriorityEventIds(Map<String, dynamic>? eventsJson) {
+    if (eventsJson == null) return const <String>[];
+    final raw = eventsJson['priority_event_ids'] ??
+        (eventsJson['data'] is Map<String, dynamic>
+            ? (eventsJson['data'] as Map<String, dynamic>)['priority_event_ids']
+            : null);
+    final seen = <String>{};
+    final ids = <String>[];
+    for (final entry in (raw as List<dynamic>? ?? const <dynamic>[])) {
+      final id = entry?.toString().trim() ?? '';
+      if (id.isNotEmpty && seen.add(id)) {
+        ids.add(id);
+      }
+    }
+    return ids;
+  }
+
+  /// Loads the next cursor page of campus events from `GET /campus/events`.
+  Future<void> loadMoreEvents() async {
+    final cursor = state.eventsNextCursor;
+    if (state.isLoading ||
+        state.isLoadingMoreEvents ||
+        cursor == null ||
+        cursor.isEmpty) {
+      return;
+    }
+    state = state.copyWith(isLoadingMoreEvents: true);
+    try {
+      final response = await ref.read(apiClientProvider).getJson(
+        '/campus/events',
+        queryParameters: <String, dynamic>{
+          'cursor': cursor,
+          'limit': 20,
+        },
+      );
+      if (!ref.mounted) return;
+      final existingIds = state.events.map((e) => e.id).toSet();
+      final moreRaw = _extractListItems(
+        response,
+        const <String>['items', 'events', 'results'],
+      );
+      final mergedEvents = <CampusEvent>[...state.events];
+      final mergedReminders = Set<String>.from(state.remindedEventIds);
+      for (final raw in moreRaw) {
+        try {
+          final parsed = CampusEvent.fromJson(raw);
+          if ((parsed.id.isNotEmpty || parsed.title.isNotEmpty) &&
+              existingIds.add(parsed.id)) {
+            mergedEvents.add(parsed);
+            if (raw['is_reminded'] == true || raw['reminded'] == true) {
+              mergedReminders.add(parsed.id);
+            }
+          }
+        } catch (_) {}
+      }
+      final moreReminders =
+          (response['reminded_event_ids'] as List<dynamic>? ?? const <dynamic>[])
+              .map((e) => e.toString());
+      mergedReminders.addAll(moreReminders);
+
+      final morePriority = _extractPriorityEventIds(response);
+      final mergedPriority = <String>[...state.priorityEventIds];
+      final prioritySet = mergedPriority.toSet();
+      for (final id in morePriority) {
+        if (prioritySet.add(id)) {
+          mergedPriority.add(id);
+        }
+      }
+
+      state = state.copyWith(
+        events: mergedEvents,
+        remindedEventIds: mergedReminders,
+        priorityEventIds: mergedPriority,
+        eventsNextCursor: response['next_cursor']?.toString(),
+        isLoadingMoreEvents: false,
+      );
+    } catch (_) {
+      if (!ref.mounted) return;
+      state = state.copyWith(isLoadingMoreEvents: false);
+    }
+  }
+
   void selectTab(CampusHubTab tab) {
     if (state.activeTab == tab) return;
     state = state.copyWith(activeTab: tab);
+  }
+
+  void selectEventStatusFilter(CampusEventStatusFilter filter) {
+    if (state.eventStatusFilter == filter) return;
+    state = state.copyWith(eventStatusFilter: filter);
+  }
+
+  void selectOpportunityFilter(CampusOpportunityFilter filter) {
+    if (state.opportunityFilter == filter) return;
+    state = state.copyWith(opportunityFilter: filter);
+  }
+
+  void dismissPinnedNotice() {
+    if (state.isNoticeDismissed) return;
+    state = state.copyWith(isNoticeDismissed: true);
+  }
+
+  void addEventThreadReply({
+    required String eventId,
+    required String body,
+  }) {
+    final trimmed = body.trim();
+    if (trimmed.isEmpty) return;
+    final reply = CampusEventThreadMessage(
+      id: 'local_${DateTime.now().microsecondsSinceEpoch}',
+      handle: 'You',
+      timeAgo: 'just now',
+      body: trimmed,
+    );
+    final updatedEvents = state.events.map((event) {
+      if (event.id != eventId) return event;
+      return event.copyWith(
+        threadMessages: <CampusEventThreadMessage>[
+          ...event.threadMessages,
+          reply,
+        ],
+        activeThreadCount: event.activeThreadCount + 1,
+      );
+    }).toList(growable: false);
+    state = state.copyWith(events: updatedEvents);
   }
 
   /// Optimistic reminder toggle via `POST`/`DELETE /campus/events/{eventId}/reminder`.

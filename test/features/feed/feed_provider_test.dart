@@ -403,4 +403,71 @@ void main() {
       expect(feedPost.commentCount, expectedCount);
     });
   });
+
+  group('Multi-select polls', () {
+    test('createPost with allowMultiple supports toggling multiple options and clearing',
+        () async {
+      final backend = TestBackendBundle();
+      final container = ProviderContainer(overrides: backend.overrides);
+      addTearDown(container.dispose);
+
+      final feed = container.read(feedProvider.notifier);
+      await feed.loadFeed();
+
+      final createErr = await feed.createPost(
+        title: 'Best weekend plan?',
+        body: 'Pick all that work for you',
+        kind: FeedPostKind.standard,
+        pollOptions: const <String>['Coding', 'Movie', 'Trek'],
+        pollAllowMultiple: true,
+      );
+      expect(createErr, isNull);
+
+      final created = container.read(feedProvider).posts.first;
+      expect(created.poll, isNotNull);
+      expect(created.poll!.allowMultiple, isTrue);
+      expect(created.poll!.selectedOptionIds, isEmpty);
+
+      final opt0 = created.poll!.options[0].id;
+      final opt1 = created.poll!.options[1].id;
+
+      expect(await feed.votePoll(created.id, opt0), isNull);
+      var after = container
+          .read(feedProvider)
+          .posts
+          .firstWhere((p) => p.id == created.id)
+          .poll!;
+      expect(after.selectedOptionIds, <String>[opt0]);
+      expect(after.totalVotes, 1);
+
+      expect(await feed.votePoll(created.id, opt1), isNull);
+      after = container
+          .read(feedProvider)
+          .posts
+          .firstWhere((p) => p.id == created.id)
+          .poll!;
+      expect(after.selectedOptionIds, containsAll(<String>[opt0, opt1]));
+      expect(after.totalVotes, 2);
+
+      // Deselect first option
+      expect(await feed.votePoll(created.id, opt0), isNull);
+      after = container
+          .read(feedProvider)
+          .posts
+          .firstWhere((p) => p.id == created.id)
+          .poll!;
+      expect(after.selectedOptionIds, <String>[opt1]);
+      expect(after.totalVotes, 1);
+
+      // Deselect last option -> clears vote
+      expect(await feed.votePoll(created.id, opt1), isNull);
+      after = container
+          .read(feedProvider)
+          .posts
+          .firstWhere((p) => p.id == created.id)
+          .poll!;
+      expect(after.selectedOptionIds, isEmpty);
+      expect(after.totalVotes, 0);
+    });
+  });
 }
