@@ -1104,14 +1104,15 @@ void main() {
       expect(tester.getSize(find.byType(TrashlyAutoHideHeader)).height, 56);
       expect(find.byType(BackdropFilter), findsNothing);
 
-      // Scroll down -> header hides, feathered status scrim covers 44 + 28 = 72dp.
+      // Scroll down -> header hides, compact feathered status scrim covers
+      // (44 + 28) * 0.45 = 32.4dp (less than half of the previous 72dp height).
       await tester.drag(find.byType(ListView), const Offset(0, -320));
       await tester.pumpAndSettle();
 
       expect(tester.getSize(find.byType(TrashlyAutoHideHeader)).height, 0);
       expect(
         tester.getRect(find.byKey(const ValueKey<String>('trashly_x_status_scrim'))).height,
-        closeTo(72.0, 0.5),
+        closeTo(32.4, 0.5),
       );
       expect(childBuilds, initialBuilds);
 

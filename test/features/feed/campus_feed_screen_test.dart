@@ -495,11 +495,11 @@ void main() {
           .toList();
       expect(topBlurs, isEmpty);
 
-      // Collapsed X-style scrim covers status bar (44dp) + 28dp feather tail (72dp).
+      // Collapsed X-style scrim covers (44 + 28) * 0.45 = 32.4dp (less than half of 72dp).
       final collapsedGradientRect = tester.getRect(
         find.byKey(const ValueKey<String>('trashly_x_status_scrim')),
       );
-      expect(collapsedGradientRect.height, closeTo(72.0, 0.5));
+      expect(collapsedGradientRect.height, closeTo(32.4, 0.5));
     });
 
     testWidgets(

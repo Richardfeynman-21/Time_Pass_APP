@@ -510,9 +510,9 @@ LinearGradient buildTrashlyExpandedHeaderGradient({
 /// - When **expanded**: crisp translucent header fading softly at its bottom
 ///   edge (zero hard divider line, zero `BackdropFilter`).
 /// - When **hidden (full-screen)**: collapses [child] smoothly upward while
-///   leaving a smooth, feathered translucent status-bar scrim (`topInset + 28dp`)
-///   so scrolled content melts cleanly behind clock/battery icons without
-///   feeling like a solid block of color.
+///   leaving a compact, feathered translucent status-bar scrim (45% of the
+///   previous `topInset + 28dp` height, e.g. ~32dp at a 44dp top inset) so
+///   scrolled content fades cleanly beneath the top edge without a thick band.
 /// - **Performance**: zero screen rebuilds, zero `BackdropFilter`, zero
 ///   `saveLayer`, pure compositor `FadeTransition` + `SizeTransition`.
 class TrashlyXHeaderOverlay extends StatefulWidget {
@@ -525,6 +525,7 @@ class TrashlyXHeaderOverlay extends StatefulWidget {
     this.pinnedChild,
     this.expandedFeatherHeight = 14.0,
     this.collapsedFeatherHeight = 28.0,
+    this.collapsedHeightFactor = 0.45,
   });
 
   /// Surface color matching the screen canvas (e.g. `colors.canvas`).
@@ -546,8 +547,13 @@ class TrashlyXHeaderOverlay extends StatefulWidget {
   /// Soft feather height beneath the expanded header.
   final double expandedFeatherHeight;
 
-  /// Soft feather height beneath the status bar when collapsed.
+  /// Baseline feather tail added to `topInset` before [collapsedHeightFactor].
   final double collapsedFeatherHeight;
+
+  /// Scale factor applied to the collapsed status-bar scrim height
+  /// (`(topInset + collapsedFeatherHeight) * collapsedHeightFactor`).
+  /// Defaults to `0.45` (less than half of the previous `topInset + 28dp` height).
+  final double collapsedHeightFactor;
 
   @override
   State<TrashlyXHeaderOverlay> createState() => _TrashlyXHeaderOverlayState();
@@ -593,6 +599,12 @@ class _TrashlyXHeaderOverlayState extends State<TrashlyXHeaderOverlay>
     );
   }
 
+  double _computeCollapsedHeight(double topInset) {
+    if (topInset <= 0) return 0.0;
+    return (topInset + widget.collapsedFeatherHeight) *
+        widget.collapsedHeightFactor.clamp(0.0, 1.0);
+  }
+
   void _rebuildGradients(double topInset) {
     final topColor = widget.topTintColor ?? widget.canvasColor;
     final approxExpandedTotal =
@@ -605,11 +617,13 @@ class _TrashlyXHeaderOverlayState extends State<TrashlyXHeaderOverlay>
       isDark: widget.isDark,
       featherFraction: featherFraction,
     );
+    final collapsedHeight = _computeCollapsedHeight(topInset);
+    final holdHeight = collapsedHeight * 0.25;
     _collapsedGradient = buildTrashlyXStatusBarGradient(
       baseColor: widget.canvasColor,
       isDark: widget.isDark,
-      topInset: topInset,
-      featherHeight: widget.collapsedFeatherHeight,
+      topInset: holdHeight,
+      featherHeight: collapsedHeight - holdHeight,
     );
   }
 
@@ -621,6 +635,7 @@ class _TrashlyXHeaderOverlayState extends State<TrashlyXHeaderOverlay>
         oldWidget.isDark != widget.isDark ||
         oldWidget.expandedFeatherHeight != widget.expandedFeatherHeight ||
         oldWidget.collapsedFeatherHeight != widget.collapsedFeatherHeight ||
+        oldWidget.collapsedHeightFactor != widget.collapsedHeightFactor ||
         (oldWidget.pinnedChild == null) != (widget.pinnedChild == null)) {
       _rebuildGradients(_lastTopInset < 0 ? 0.0 : _lastTopInset);
     }
@@ -670,8 +685,7 @@ class _TrashlyXHeaderOverlayState extends State<TrashlyXHeaderOverlay>
   @override
   Widget build(BuildContext context) {
     final topInset = MediaQuery.paddingOf(context).top;
-    final collapsedHeight =
-        topInset > 0 ? topInset + widget.collapsedFeatherHeight : 0.0;
+    final collapsedHeight = _computeCollapsedHeight(topInset);
     final hasPinned = widget.pinnedChild != null;
 
     return Stack(
