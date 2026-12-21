@@ -11,7 +11,10 @@ import '../../domain/models/campus_models.dart';
 /// State controller for Official Campus Hub tabs, event reminders,
 /// Ask Alumni Q&As, and saved campus opportunities.
 class CampusNotifier extends Notifier<CampusState> {
+  static const String _savedEventsCacheKey = 'saved_campus_events_v1';
+
   bool _hasAttemptedLoad = false;
+  bool _hasHydratedSavedEvents = false;
   final Set<String> _togglingEventIds = <String>{};
   final Set<String> _togglingOpportunityIds = <String>{};
   bool _isSubmittingQuestion = false;
@@ -28,11 +31,63 @@ class CampusNotifier extends Notifier<CampusState> {
         }
       },
     );
-    return const CampusState(
-      events: <CampusEvent>[],
-      questions: <AlumniQuestion>[],
-      opportunities: <CampusOpportunity>[],
+    final savedEvents = _readSavedEventsFromLocal();
+    _hasHydratedSavedEvents = true;
+    return CampusState(
+      events: const <CampusEvent>[],
+      savedEvents: savedEvents,
+      questions: const <AlumniQuestion>[],
+      opportunities: const <CampusOpportunity>[],
     );
+  }
+
+  Map<String, CampusEvent> _readSavedEventsFromLocal() {
+    final cache = ref.read(localCacheStoreProvider);
+    final entry = cache.readJson<List<CampusEvent>>(
+      _savedEventsCacheKey,
+      parser: (data) {
+        if (data is! List<dynamic>) return const <CampusEvent>[];
+        final items = <CampusEvent>[];
+        for (final raw in data) {
+          if (raw is Map) {
+            try {
+              final parsed =
+                  CampusEvent.fromJson(Map<String, dynamic>.from(raw));
+              if (parsed.id.isNotEmpty) {
+                items.add(parsed);
+              }
+            } catch (_) {}
+          }
+        }
+        return items;
+      },
+    );
+    if (entry == null) return const <String, CampusEvent>{};
+    return <String, CampusEvent>{
+      for (final event in entry.value) event.id: event,
+    };
+  }
+
+  Future<void> _persistSavedEvents(Map<String, CampusEvent> savedEvents) async {
+    final cache = ref.read(localCacheStoreProvider);
+    await cache.writeJson(
+      _savedEventsCacheKey,
+      savedEvents.values.map((e) => e.toJson()).toList(growable: false),
+    );
+  }
+
+  /// Toggles saving the **complete** [CampusEvent] (id + all fields) locally
+  /// on the user's device via [LocalCacheStore] with no backend call.
+  Future<void> toggleSavedEvent(CampusEvent event) async {
+    if (event.id.isEmpty) return;
+    final nextSaved = Map<String, CampusEvent>.from(state.savedEvents);
+    if (nextSaved.containsKey(event.id)) {
+      nextSaved.remove(event.id);
+    } else {
+      nextSaved[event.id] = event;
+    }
+    state = state.copyWith(savedEvents: nextSaved);
+    await _persistSavedEvents(nextSaved);
   }
 
   Future<void> ensureLoaded() async {
@@ -43,6 +98,10 @@ class CampusNotifier extends Notifier<CampusState> {
   }
 
   void _hydrateFromCache() {
+    if (!_hasHydratedSavedEvents) {
+      _hasHydratedSavedEvents = true;
+      state = state.copyWith(savedEvents: _readSavedEventsFromLocal());
+    }
     final cache = ref.read(localCacheStoreProvider);
     final eventsEntry = cache.readJson<Map<String, dynamic>>(
       'campus_events_v1',
@@ -231,9 +290,28 @@ class CampusNotifier extends Notifier<CampusState> {
       _hasAttemptedLoad = false;
     }
 
+    // Refresh locally saved event snapshots with latest server copies while
+    // keeping saved events that are no longer in the backend response.
+    var nextSavedEvents = state.savedEvents;
+    if (eventsJson != null && state.savedEvents.isNotEmpty) {
+      var changed = false;
+      final updated = Map<String, CampusEvent>.from(state.savedEvents);
+      for (final event in events) {
+        if (updated.containsKey(event.id)) {
+          updated[event.id] = event;
+          changed = true;
+        }
+      }
+      if (changed) {
+        nextSavedEvents = updated;
+        unawaited(_persistSavedEvents(updated));
+      }
+    }
+
     state = state.copyWith(
       events: eventsJson != null ? events : state.events,
       remindedEventIds: eventsJson != null ? remindedIds : state.remindedEventIds,
+      savedEvents: nextSavedEvents,
       priorityEventIds: eventsJson != null ? priorityIds : state.priorityEventIds,
       eventsNextCursor:
           eventsJson != null ? eventsNextCursor : state.eventsNextCursor,

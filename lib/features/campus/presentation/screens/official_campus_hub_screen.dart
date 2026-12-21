@@ -190,16 +190,16 @@ class _OfficialCampusHubScreenState extends ConsumerState<OfficialCampusHubScree
                                                     state.hasMoreEvents,
                                                 isLoadingMoreEvents:
                                                     state.isLoadingMoreEvents,
-                                                isEventReminded:
-                                                    state.isEventReminded,
+                                                isEventSaved:
+                                                    state.isEventSaved,
                                                 onFilterChanged: notifier
                                                     .selectEventStatusFilter,
                                                 onDismissNotice:
                                                     notifier.dismissPinnedNotice,
-                                                onToggleReminder: (id) =>
+                                                onToggleSaveEvent: (event) =>
                                                     unawaited(
                                                   notifier
-                                                      .toggleEventReminder(id),
+                                                      .toggleSavedEvent(event),
                                                 ),
                                                 onOpenEventDetail:
                                                     _openEventDetail,
@@ -426,10 +426,10 @@ class _EventsTabBody extends StatelessWidget {
     this.errorMessage,
     this.hasMoreEvents = false,
     this.isLoadingMoreEvents = false,
-    required this.isEventReminded,
+    required this.isEventSaved,
     required this.onFilterChanged,
     required this.onDismissNotice,
-    required this.onToggleReminder,
+    required this.onToggleSaveEvent,
     required this.onOpenEventDetail,
     required this.onLoadMoreEvents,
     required this.onRetry,
@@ -444,10 +444,10 @@ class _EventsTabBody extends StatelessWidget {
   final String? errorMessage;
   final bool hasMoreEvents;
   final bool isLoadingMoreEvents;
-  final bool Function(String eventId) isEventReminded;
+  final bool Function(String eventId) isEventSaved;
   final ValueChanged<CampusEventStatusFilter> onFilterChanged;
   final VoidCallback onDismissNotice;
-  final ValueChanged<String> onToggleReminder;
+  final ValueChanged<CampusEvent> onToggleSaveEvent;
   final ValueChanged<CampusEvent> onOpenEventDetail;
   final VoidCallback onLoadMoreEvents;
   final VoidCallback onRetry;
@@ -824,9 +824,9 @@ class _EventsTabBody extends StatelessWidget {
           for (var i = 0; i < filteredEvents.length; i++) ...<Widget>[
             CampusEventCard(
               event: filteredEvents[i],
-              isReminded: isEventReminded(filteredEvents[i].id),
+              isSaved: isEventSaved(filteredEvents[i].id),
               isPriority: priorityEventIds.contains(filteredEvents[i].id),
-              onToggleReminder: () => onToggleReminder(filteredEvents[i].id),
+              onToggleSave: () => onToggleSaveEvent(filteredEvents[i]),
               onOpenDetail: () => onOpenEventDetail(filteredEvents[i]),
             ),
             const SizedBox(height: 16),

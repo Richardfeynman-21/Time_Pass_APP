@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:trashly/core/cache/local_cache_store.dart';
 import 'package:trashly/core/network/api_client.dart';
 import 'package:trashly/features/campus/domain/models/campus_models.dart';
 import 'package:trashly/features/campus/presentation/providers/campus_provider.dart';
@@ -301,6 +302,73 @@ void main() {
 
       expect(state.events, isEmpty);
       expect(state.errorMessage, 'Events service unavailable');
+    });
+
+    test('extractCampusEventLinks handles 0, 1, and multiple links with deduplication and labels',
+        () {
+      expect(
+        extractCampusEventLinks(const <String?>[
+          'Walk in directly at the main auditorium at 5 PM.',
+        ]),
+        isEmpty,
+      );
+
+      final single = extractCampusEventLinks(const <String?>[
+        'Register here: https://forms.gle/abc123.',
+      ]);
+      expect(single.length, 1);
+      expect(single.first.url, 'https://forms.gle/abc123');
+      expect(single.first.label, 'Register here');
+
+      final multiple = extractCampusEventLinks(const <String?>[
+        'Apply at (https://unstop.com/hack-2026). Rules: https://drive.google.com/file/d/xyz/view!\nJoin www.devfolio.co/my-hack and mirror https://unstop.com/hack-2026/',
+      ]);
+      expect(multiple.length, 3);
+      expect(multiple[0].url, 'https://unstop.com/hack-2026');
+      expect(multiple[0].label, 'Apply');
+      expect(multiple[1].url, 'https://drive.google.com/file/d/xyz/view');
+      expect(multiple[1].label, 'Rules');
+      expect(multiple[2].url, 'https://www.devfolio.co/my-hack');
+      expect(multiple[2].label, 'Devfolio');
+    });
+
+    test('toggleSavedEvent persists full CampusEvent JSON locally without backend calls',
+        () async {
+      final memoryCache = PrefsLocalCacheStore(MemoryKeyValueBackend());
+      final backend = TestBackendBundle();
+      final container1 = ProviderContainer(
+        overrides: [
+          ...backend.overrides,
+          localCacheStoreProvider.overrideWithValue(memoryCache),
+        ],
+      );
+      await container1.read(campusProvider.notifier).loadAll();
+      final event = container1.read(campusProvider).events.first;
+
+      await container1.read(campusProvider.notifier).toggleSavedEvent(event);
+      expect(container1.read(campusProvider).isEventSaved(event.id), isTrue);
+      container1.dispose();
+
+      // Re-create container reading only from local storage (no loadAll call).
+      final container2 = ProviderContainer(
+        overrides: [
+          ...backend.overrides,
+          localCacheStoreProvider.overrideWithValue(memoryCache),
+        ],
+      );
+      addTearDown(container2.dispose);
+      final restored = container2.read(campusProvider).savedEvents[event.id];
+      expect(restored, isNotNull);
+      expect(restored!.id, event.id);
+      expect(restored.title, event.title);
+      expect(restored.venueTimeLine, event.venueTimeLine);
+      expect(restored.updates.length, event.updates.length);
+      expect(restored.schedule.length, event.schedule.length);
+      expect(restored.threadMessages.length, event.threadMessages.length);
+
+      // Toggling again removes it from local storage.
+      await container2.read(campusProvider.notifier).toggleSavedEvent(restored);
+      expect(container2.read(campusProvider).isEventSaved(event.id), isFalse);
     });
   });
 }

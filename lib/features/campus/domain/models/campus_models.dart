@@ -92,6 +92,15 @@ class CampusEventUpdate {
       newValue: json['new_value']?.toString().trim(),
     );
   }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'tag': tag,
+        'message': message,
+        'timestamp': timestamp,
+        if (fieldLabel != null) 'field_label': fieldLabel,
+        if (oldValue != null) 'old_value': oldValue,
+        if (newValue != null) 'new_value': newValue,
+      };
 }
 
 /// A schedule slot displayed on the Event Detail timeline.
@@ -114,6 +123,12 @@ class CampusEventScheduleItem {
       speaker: json['speaker']?.toString().trim() ?? '',
     );
   }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'time': time,
+        'title': title,
+        'speaker': speaker,
+      };
 }
 
 /// An anonymous thread chat message attached to an event.
@@ -146,6 +161,184 @@ class CampusEventThreadMessage {
           .toList(growable: false),
     );
   }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'handle': handle,
+        'time_ago': timeAgo,
+        'body': body,
+        'replies': replies.map((r) => r.toJson()).toList(growable: false),
+      };
+}
+
+/// Extracted external URL found inside a [CampusEvent]'s description text.
+@immutable
+class CampusEventLink {
+  const CampusEventLink({
+    required this.label,
+    required this.url,
+  });
+
+  final String label;
+  final String url;
+
+  /// Clean display string with scheme and trailing slash removed.
+  String get displayUrl {
+    var cleaned = url.replaceFirst(RegExp(r'^https?://', caseSensitive: false), '');
+    cleaned = cleaned.replaceFirst(RegExp(r'^www\.', caseSensitive: false), '');
+    if (cleaned.endsWith('/')) {
+      cleaned = cleaned.substring(0, cleaned.length - 1);
+    }
+    return cleaned;
+  }
+}
+
+final RegExp _eventUrlRegex = RegExp(
+  r'(?:https?://|www\.)[^\s<>"]+',
+  caseSensitive: false,
+);
+
+String _trimTrailingUrlPunctuation(String raw) {
+  var value = raw;
+  while (value.isNotEmpty) {
+    final last = value[value.length - 1];
+    if ('.,;:!?\'">'.contains(last)) {
+      value = value.substring(0, value.length - 1);
+      continue;
+    }
+    if (last == ')' &&
+        '('.allMatches(value).length < ')'.allMatches(value).length) {
+      value = value.substring(0, value.length - 1);
+      continue;
+    }
+    if (last == ']' &&
+        '['.allMatches(value).length < ']'.allMatches(value).length) {
+      value = value.substring(0, value.length - 1);
+      continue;
+    }
+    if (last == '}' &&
+        '{'.allMatches(value).length < '}'.allMatches(value).length) {
+      value = value.substring(0, value.length - 1);
+      continue;
+    }
+    break;
+  }
+  return value;
+}
+
+String _normalizeEventUrl(String raw) {
+  final trimmed = _trimTrailingUrlPunctuation(raw.trim());
+  if (trimmed.isEmpty) return '';
+  if (trimmed.toLowerCase().startsWith('www.')) {
+    return 'https://$trimmed';
+  }
+  return trimmed;
+}
+
+String _dedupeKeyForUrl(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null) return url.toLowerCase();
+  var path = uri.path;
+  if (path.endsWith('/')) path = path.substring(0, path.length - 1);
+  final query = uri.hasQuery ? '?${uri.query}' : '';
+  return '${uri.scheme.toLowerCase()}://${uri.host.toLowerCase()}$path$query';
+}
+
+String _fallbackLabelForUri(Uri uri) {
+  final host = uri.host.toLowerCase().replaceFirst(RegExp(r'^www\.'), '');
+  final path = uri.path.toLowerCase();
+  if (host == 'forms.gle' ||
+      (host == 'docs.google.com' && path.contains('/forms'))) {
+    return 'Registration Form';
+  }
+  if (host.contains('unstop.com')) return 'Unstop';
+  if (host.contains('devfolio.co')) return 'Devfolio';
+  if (host.contains('discord.gg') || host.contains('discord.com')) {
+    return 'Discord';
+  }
+  if (host.contains('chat.whatsapp.com') || host.contains('wa.me')) {
+    return 'WhatsApp';
+  }
+  if (host.contains('drive.google.com')) return 'Google Drive';
+  if (host.contains('docs.google.com')) return 'Google Docs';
+  if (host.contains('meet.google.com')) return 'Google Meet';
+  if (host.contains('zoom.us')) return 'Zoom Meeting';
+  if (host.contains('youtube.com') || host.contains('youtu.be')) {
+    return 'YouTube';
+  }
+  if (host.contains('instagram.com')) return 'Instagram';
+  if (host.contains('github.com')) return 'GitHub';
+  if (host.contains('linkedin.com')) return 'LinkedIn';
+  if (host.contains('lu.ma')) return 'Luma';
+  return host.isEmpty ? 'Event Link' : host;
+}
+
+String _labelForEventLink(String sourceText, int matchStart, Uri uri) {
+  final lineStart = sourceText.lastIndexOf('\n', matchStart);
+  final prefix = sourceText.substring(lineStart + 1, matchStart);
+  // Take only the trailing clause after sentence boundaries.
+  final clauseParts = prefix.split(RegExp(r'[.!?;]\s+'));
+  var candidate = clauseParts.isNotEmpty ? clauseParts.last : prefix;
+  // Strip trailing punctuation/connectors right before the URL.
+  candidate = candidate
+      .trim()
+      .replaceAll(RegExp(r'[\s:\-–—|•(\[]+$'), '')
+      .replaceAll(RegExp(r'\s+(?:at|via|on)$', caseSensitive: false), '')
+      .replaceAll(RegExp(r'^[•\-\*>\s]+'), '')
+      .trim();
+  const genericPrefixes = <String>{
+    'join',
+    'visit',
+    'check',
+    'see',
+    'open',
+    'click',
+    'click here',
+    'here',
+    'link',
+    'go to',
+    'use',
+  };
+  if (candidate.length >= 2 &&
+      candidate.length <= 42 &&
+      !genericPrefixes.contains(candidate.toLowerCase()) &&
+      RegExp(r'[A-Za-z]').hasMatch(candidate)) {
+    return candidate;
+  }
+  return _fallbackLabelForUri(uri);
+}
+
+/// Extracts and deduplicates all valid `http`/`https` links from a sequence of
+/// event description snippets.
+List<CampusEventLink> extractCampusEventLinks(Iterable<String?> texts) {
+  final seen = <String>{};
+  final results = <CampusEventLink>[];
+
+  for (final rawText in texts) {
+    final text = rawText?.trim();
+    if (text == null || text.isEmpty) continue;
+    for (final match in _eventUrlRegex.allMatches(text)) {
+      final raw = match.group(0);
+      if (raw == null) continue;
+      final normalized = _normalizeEventUrl(raw);
+      final uri = Uri.tryParse(normalized);
+      if (uri == null ||
+          (uri.scheme != 'http' && uri.scheme != 'https') ||
+          uri.host.isEmpty) {
+        continue;
+      }
+      final key = _dedupeKeyForUrl(normalized);
+      if (!seen.add(key)) continue;
+      results.add(
+        CampusEventLink(
+          label: _labelForEventLink(text, match.start, uri),
+          url: normalized,
+        ),
+      );
+    }
+  }
+
+  return results;
 }
 
 /// Official campus event or announcement card item.
@@ -225,6 +418,12 @@ class CampusEvent {
 
   /// Best available poster/thumbnail URL.
   String? get displayImageUrl => coverImageUrl ?? headshotUrl;
+
+  /// All valid `http`/`https` links extracted from the event description fields
+  /// (`releaseNote`, `subtitle`, `pinnedNotice`), deduplicated in order.
+  List<CampusEventLink> get descriptionLinks => extractCampusEventLinks(
+        <String?>[releaseNote, subtitle, pinnedNotice],
+      );
 
   /// Organizer badge label matching the HTML design language.
   String get organizerBadgeLabel {
@@ -490,6 +689,38 @@ class CampusEvent {
       activeThreadCount: activeThreadCount ?? this.activeThreadCount,
     );
   }
+
+  /// Serializes the full event payload for persistent on-device storage.
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'organizer': organizer,
+        'is_verified_organizer': isVerifiedOrganizer,
+        'is_official': isOfficial,
+        'category_tag': categoryTag,
+        if (statusLabel != null) 'status_label': statusLabel,
+        'event_status': lifecycle.name,
+        'is_updated': isUpdated,
+        'is_waitlist': isWaitlist,
+        if (countdownLabel != null) 'countdown_label': countdownLabel,
+        'date_label': dateLabel,
+        'title': title,
+        'venue_time_line': venueTimeLine,
+        if (subtitle != null) 'subtitle': subtitle,
+        if (releaseNote != null) 'release_note': releaseNote,
+        if (releaseNoteAge != null) 'release_note_age': releaseNoteAge,
+        if (pinnedNotice != null) 'pinned_notice': pinnedNotice,
+        if (venueNote != null) 'venue_note': venueNote,
+        if (walkNote != null) 'walk_note': walkNote,
+        'attendee_count': attendeeCount,
+        'attendee_verb': attendeeVerb,
+        if (coverImageUrl != null) 'cover_image_url': coverImageUrl,
+        if (headshotUrl != null) 'headshot_url': headshotUrl,
+        'updates': updates.map((u) => u.toJson()).toList(growable: false),
+        'schedule': schedule.map((s) => s.toJson()).toList(growable: false),
+        'thread_messages':
+            threadMessages.map((m) => m.toJson()).toList(growable: false),
+        'active_thread_count': activeThreadCount,
+      };
 }
 
 /// Student-submitted question directed to verified NITW alumni mentors.
@@ -760,6 +991,7 @@ class CampusState {
     this.opportunityFilter = CampusOpportunityFilter.all,
     required this.events,
     this.remindedEventIds = const <String>{},
+    this.savedEvents = const <String, CampusEvent>{},
     this.priorityEventIds = const <String>[],
     this.eventsNextCursor,
     this.isLoadingMoreEvents = false,
@@ -777,6 +1009,10 @@ class CampusState {
   final CampusOpportunityFilter opportunityFilter;
   final List<CampusEvent> events;
   final Set<String> remindedEventIds;
+
+  /// Complete saved event snapshots persisted locally on the device
+  /// (`eventId -> CampusEvent`) without requiring a separate backend table.
+  final Map<String, CampusEvent> savedEvents;
   final List<String> priorityEventIds;
   final String? eventsNextCursor;
   final bool isLoadingMoreEvents;
@@ -794,6 +1030,11 @@ class CampusState {
       eventsNextCursor != null && eventsNextCursor!.isNotEmpty;
 
   bool isEventReminded(String eventId) => remindedEventIds.contains(eventId);
+
+  bool isEventSaved(String eventId) => savedEvents.containsKey(eventId);
+
+  List<CampusEvent> get savedEventsList =>
+      savedEvents.values.toList(growable: false);
 
   bool isEventPriority(String eventId) => priorityEventIds.contains(eventId);
 
@@ -838,6 +1079,7 @@ class CampusState {
     CampusOpportunityFilter? opportunityFilter,
     List<CampusEvent>? events,
     Set<String>? remindedEventIds,
+    Map<String, CampusEvent>? savedEvents,
     List<String>? priorityEventIds,
     Object? eventsNextCursor = _unset,
     bool? isLoadingMoreEvents,
@@ -856,6 +1098,7 @@ class CampusState {
       opportunityFilter: opportunityFilter ?? this.opportunityFilter,
       events: events ?? this.events,
       remindedEventIds: remindedEventIds ?? this.remindedEventIds,
+      savedEvents: savedEvents ?? this.savedEvents,
       priorityEventIds: priorityEventIds ?? this.priorityEventIds,
       eventsNextCursor: identical(eventsNextCursor, _unset)
           ? this.eventsNextCursor

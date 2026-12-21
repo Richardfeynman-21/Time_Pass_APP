@@ -14,6 +14,7 @@ import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_cached_image.dart';
 import '../../domain/models/campus_models.dart';
 import '../providers/campus_provider.dart';
+import '../widgets/campus_event_links.dart';
 import '../widgets/campus_hub_glass_style.dart';
 
 /// Redesigned Official Hub Event Detail screen (`/campus/events/:id`).
@@ -92,7 +93,7 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
 
     final event = state.events.cast<CampusEvent?>().firstWhere(
           (e) => e != null && e.id == widget.eventId,
-          orElse: () => null,
+          orElse: () => state.savedEvents[widget.eventId],
         );
 
     if (event == null) {
@@ -157,9 +158,10 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
       );
     }
 
-    final isReminded = state.isEventReminded(event.id);
+    final isSaved = state.isEventSaved(event.id);
     final isLive = event.lifecycle == CampusEventLifecycle.live;
     final isCompleted = event.lifecycle == CampusEventLifecycle.completed;
+    final hasLinks = event.descriptionLinks.isNotEmpty;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final canvasColor = CampusHubGlassStyle.canvasColor(isDark);
 
@@ -179,7 +181,7 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
                   children: <Widget>[
                     _EventHeroHeader(
                       event: event,
-                      isReminded: isReminded,
+                      isSaved: isSaved,
                       onBack: _handleBack,
                       onShare: () {
                         unawaited(HapticFeedback.selectionClick());
@@ -191,16 +193,19 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
                         );
                       },
                       onToggleBookmark: () {
-                        final willSave = !isReminded;
-                        unawaited(notifier.toggleEventReminder(event.id));
-                        if (willSave) {
-                          showStitchToast(
-                            context,
-                            'Saved ${event.title}',
-                            icon: Icons.bookmark,
-                            iconColor: CampusHubGlassStyle.crimson,
-                          );
-                        }
+                        final willSave = !isSaved;
+                        unawaited(notifier.toggleSavedEvent(event));
+                        showStitchToast(
+                          context,
+                          willSave
+                              ? 'Saved ${event.title}'
+                              : 'Removed from saved',
+                          icon: willSave
+                              ? Icons.bookmark
+                              : Icons.bookmark_border,
+                          iconColor:
+                              willSave ? CampusHubGlassStyle.crimson : null,
+                        );
                       },
                     ),
                     Padding(
@@ -345,8 +350,8 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
                     children: <Widget>[
                       Semantics(
                         button: true,
-                        toggled: isReminded,
-                        label: isReminded ? 'Saved event' : 'Save event',
+                        toggled: isSaved,
+                        label: isSaved ? 'Saved event' : 'Save event',
                         child: Material(
                           color: isDark
                               ? Colors.white.withValues(alpha: 0.08)
@@ -356,28 +361,30 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
                             customBorder: const CircleBorder(),
                             onTap: () {
                               unawaited(HapticFeedback.selectionClick());
-                              final willSave = !isReminded;
-                              unawaited(
-                                notifier.toggleEventReminder(event.id),
+                              final willSave = !isSaved;
+                              unawaited(notifier.toggleSavedEvent(event));
+                              showStitchToast(
+                                context,
+                                willSave
+                                    ? 'Saved ${event.title}'
+                                    : 'Removed from saved',
+                                icon: willSave
+                                    ? Icons.bookmark
+                                    : Icons.bookmark_border,
+                                iconColor: willSave
+                                    ? CampusHubGlassStyle.crimson
+                                    : null,
                               );
-                              if (willSave) {
-                                showStitchToast(
-                                  context,
-                                  'Saved ${event.title}',
-                                  icon: Icons.bookmark,
-                                  iconColor: CampusHubGlassStyle.crimson,
-                                );
-                              }
                             },
                             child: SizedBox(
                               width: 48,
                               height: 48,
                               child: Icon(
-                                isReminded
+                                isSaved
                                     ? Icons.bookmark
                                     : Icons.bookmark_border,
                                 size: 21,
-                                color: isReminded
+                                color: isSaved
                                     ? CampusHubGlassStyle.crimson
                                     : CampusHubGlassStyle.inkPrimary(isDark),
                               ),
@@ -389,26 +396,17 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
                       Expanded(
                         child: _StickyPrimaryCta(
                           event: event,
-                          isReminded: isReminded,
+                          hasLinks: hasLinks,
                           onTap: isCompleted
                               ? null
                               : () {
                                   unawaited(HapticFeedback.selectionClick());
-                                  final willRegister = !isReminded;
                                   unawaited(
-                                    notifier.toggleEventReminder(event.id),
-                                  );
-                                  if (willRegister) {
-                                    showStitchToast(
+                                    handleCampusEventRegisterTap(
                                       context,
-                                      event.isWaitlist
-                                          ? 'Added to waitlist for ${event.title}'
-                                          : 'Registered for ${event.title}',
-                                      icon: Icons.check_circle,
-                                      iconColor:
-                                          CampusHubGlassStyle.tealIcon(isDark),
-                                    );
-                                  }
+                                      event,
+                                    ),
+                                  );
                                 },
                         ),
                       ),
@@ -427,14 +425,14 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
 class _EventHeroHeader extends StatelessWidget {
   const _EventHeroHeader({
     required this.event,
-    required this.isReminded,
+    required this.isSaved,
     required this.onBack,
     required this.onShare,
     required this.onToggleBookmark,
   });
 
   final CampusEvent event;
-  final bool isReminded;
+  final bool isSaved;
   final VoidCallback onBack;
   final VoidCallback onShare;
   final VoidCallback onToggleBookmark;
@@ -507,10 +505,10 @@ class _EventHeroHeader extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     CampusBookmarkButton(
-                      isSaved: isReminded,
+                      isSaved: isSaved,
                       frostedBackground: true,
                       semanticLabel:
-                          isReminded ? 'Remove saved event' : 'Save event',
+                          isSaved ? 'Remove saved event' : 'Save event',
                       onTap: onToggleBookmark,
                     ),
                   ],
@@ -1628,12 +1626,12 @@ class _InlineReplyComposer extends StatelessWidget {
 class _StickyPrimaryCta extends StatelessWidget {
   const _StickyPrimaryCta({
     required this.event,
-    required this.isReminded,
+    required this.hasLinks,
     required this.onTap,
   });
 
   final CampusEvent event;
-  final bool isReminded;
+  final bool hasLinks;
   final VoidCallback? onTap;
 
   @override
@@ -1644,7 +1642,7 @@ class _StickyPrimaryCta extends StatelessWidget {
     final Color bg;
     final Color fg;
     final String label;
-    final IconData? icon;
+    final IconData icon;
 
     if (isCompleted) {
       bg = isDark
@@ -1653,23 +1651,23 @@ class _StickyPrimaryCta extends StatelessWidget {
       fg = CampusHubGlassStyle.inkMuted(isDark);
       label = 'Event ended';
       icon = Icons.check_circle_outline;
-    } else if (isReminded) {
+    } else if (!hasLinks) {
       bg = isDark
-          ? const Color(0xFF14B8A6).withValues(alpha: 0.22)
-          : const Color(0xFFCCFBF1);
-      fg = CampusHubGlassStyle.tealText(isDark);
-      label = 'Registered';
-      icon = Icons.check_circle;
+          ? Colors.white.withValues(alpha: 0.10)
+          : const Color(0xFF0F172A).withValues(alpha: 0.08);
+      fg = CampusHubGlassStyle.inkMuted(isDark);
+      label = 'No link available';
+      icon = Icons.link_off;
     } else if (event.isWaitlist) {
       bg = const Color(0xFFF59E0B);
       fg = const Color(0xFF0F172A);
       label = 'Join waitlist';
-      icon = Icons.schedule;
+      icon = Icons.open_in_new;
     } else {
       bg = CampusHubGlassStyle.crimson;
       fg = Colors.white;
       label = 'Register';
-      icon = null;
+      icon = Icons.open_in_new;
     }
 
     return Material(
@@ -1680,9 +1678,10 @@ class _StickyPrimaryCta extends StatelessWidget {
         onTap: onTap,
         child: Container(
           height: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
             borderRadius: AppRadius.fullAll,
-            boxShadow: (!isCompleted && !isReminded && !event.isWaitlist)
+            boxShadow: (!isCompleted && hasLinks && !event.isWaitlist)
                 ? CampusHubGlassStyle.activeCrimsonShadow(isDark)
                 : null,
           ),
@@ -1690,18 +1689,20 @@ class _StickyPrimaryCta extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: <Widget>[
-              if (icon != null) ...<Widget>[
-                Icon(icon, size: 18, color: fg),
-                const SizedBox(width: 6),
-              ],
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: fg,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: fg,
+                  ),
                 ),
               ),
+              const SizedBox(width: 6),
+              Icon(icon, size: 17, color: fg),
             ],
           ),
         ),

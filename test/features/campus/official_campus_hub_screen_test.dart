@@ -1,14 +1,15 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:trashly/core/cache/local_cache_store.dart';
 import 'package:trashly/core/theme/app_theme.dart';
 import 'package:trashly/core/widgets/trashly_shell_scaffold.dart';
 import 'package:trashly/features/campus/domain/models/campus_models.dart';
 import 'package:trashly/features/campus/presentation/providers/campus_provider.dart';
 import 'package:trashly/features/campus/presentation/screens/event_detail_screen.dart';
 import 'package:trashly/features/campus/presentation/screens/official_campus_hub_screen.dart';
-import 'package:trashly/features/campus/presentation/widgets/campus_event_card.dart';
 import 'package:trashly/features/campus/presentation/widgets/campus_segmented_tabs.dart';
 
 import '../../helpers/fake_api_client.dart';
@@ -20,6 +21,28 @@ class _EmptyCampusNotifier extends CampusNotifier {
       events: <CampusEvent>[],
       questions: <AlumniQuestion>[],
       opportunities: <CampusOpportunity>[],
+    );
+  }
+
+  @override
+  Future<void> ensureLoaded() async {}
+
+  @override
+  Future<void> loadAll() async {}
+}
+
+class _FixedEventsCampusNotifier extends CampusNotifier {
+  _FixedEventsCampusNotifier(this._events);
+
+  final List<CampusEvent> _events;
+
+  @override
+  CampusState build() {
+    return CampusState(
+      events: _events,
+      questions: const <AlumniQuestion>[],
+      opportunities: const <CampusOpportunity>[],
+      hasInitialized: true,
     );
   }
 
@@ -214,36 +237,30 @@ void main() {
     });
 
     testWidgets(
-        'persists Register -> Registered toggle across tab switches',
+        'persists local Bookmark/Save toggle across tab switches',
         (tester) async {
-      await _pumpCampusHub(tester, viewport: const Size(412, 915));
-
-      expect(find.text('Register'), findsNWidgets(2));
-      expect(
-        find.descendant(
-          of: find.byType(CampusEventCard),
-          matching: find.text('312 confirmed'),
-        ),
-        findsOneWidget,
+      final memoryCache = PrefsLocalCacheStore(MemoryKeyValueBackend());
+      await _pumpCampusHub(
+        tester,
+        viewport: const Size(412, 915),
+        overrides: <Override>[
+          localCacheStoreProvider.overrideWithValue(memoryCache),
+        ],
       );
 
-      final firstRegister = find.text('Register').first;
+      expect(find.bySemanticsLabel('Bookmark event'), findsNWidgets(3));
+      expect(find.text('Details'), findsNWidgets(2));
+
+      final firstBookmark = find.bySemanticsLabel('Bookmark event').first;
       await Scrollable.ensureVisible(
-        tester.element(firstRegister),
+        tester.element(firstBookmark),
         alignment: 0.5,
       );
       await tester.pump();
-      await tester.tap(firstRegister);
+      await tester.tap(firstBookmark);
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(find.text('Registered'), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byType(CampusEventCard),
-          matching: find.text('313 confirmed'),
-        ),
-        findsOneWidget,
-      );
+      expect(find.bySemanticsLabel('Saved event'), findsOneWidget);
 
       await tester.tap(find.text('Ask Alumni'));
       await tester.pump();
@@ -256,14 +273,7 @@ void main() {
       await tester.tap(find.text('Events'));
       await tester.pump();
 
-      expect(find.text('Registered'), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byType(CampusEventCard),
-          matching: find.text('313 confirmed'),
-        ),
-        findsOneWidget,
-      );
+      expect(find.bySemanticsLabel('Saved event'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -350,39 +360,83 @@ void main() {
     });
 
     testWidgets(
-        'toggles event registrations independently and verifies official footer copy',
+        'Register button opens single link, chooser sheet for multiple links, and verifies official footer copy',
         (tester) async {
-      await _pumpCampusHub(tester, viewport: const Size(412, 915));
+      final launchedUrls = <String>[];
+      const channel = MethodChannel('com.trashly.app/oauth');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'openBrowser') {
+          final args = Map<String, dynamic>.from(call.arguments as Map);
+          launchedUrls.add(args['url'] as String);
+          return true;
+        }
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
 
-      expect(find.text('Annual Campus Hackathon 2026'), findsWidgets);
-      expect(
-        find.text('Summer Internship AMA with 2022 Alumni'),
-        findsOneWidget,
+      const singleLinkEvent = CampusEvent(
+        id: 'ev_link_1',
+        organizer: 'Coding Club',
+        categoryTag: 'Workshop',
+        dateLabel: 'Mon, 16 Nov',
+        title: 'Single Link Workshop',
+        venueTimeLine: 'CS Hall · 4:00 PM',
+        attendeeCount: 50,
+        attendeeVerb: 'going',
+        subtitle: 'Register here: https://forms.gle/single1',
       );
-      expect(
-        find.descendant(
-          of: find.byType(CampusEventCard),
-          matching: find.text('312 confirmed'),
-        ),
-        findsOneWidget,
+      const multiLinkEvent = CampusEvent(
+        id: 'ev_link_2',
+        organizer: 'Design Club',
+        categoryTag: 'Event',
+        dateLabel: 'Tue, 17 Nov',
+        title: 'Multi Link Showcase',
+        venueTimeLine: 'Studio · 5:00 PM',
+        attendeeCount: 80,
+        attendeeVerb: 'going',
+        subtitle:
+            'Apply: https://unstop.com/design-2026\nRulebook: https://drive.google.com/file/d/abc/view',
       );
-      expect(find.text('188 going'), findsOneWidget);
 
-      final secondRegister = find.text('Register').at(1);
-      await tester.ensureVisible(secondRegister);
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.tap(secondRegister);
-      await tester.pump(const Duration(milliseconds: 50));
-
-      expect(
-        find.descendant(
-          of: find.byType(CampusEventCard),
-          matching: find.text('312 confirmed'),
-        ),
-        findsOneWidget,
+      await _pumpCampusHub(
+        tester,
+        viewport: const Size(412, 915),
+        overrides: <Override>[
+          campusProvider.overrideWith(
+            () => _FixedEventsCampusNotifier(
+              <CampusEvent>[singleLinkEvent, multiLinkEvent],
+            ),
+          ),
+        ],
       );
-      expect(find.text('189 going'), findsOneWidget);
-      expect(find.text('Registered'), findsOneWidget);
+
+      expect(find.text('Register'), findsNWidgets(2));
+
+      // Single link opens browser directly.
+      await tester.tap(find.text('Register').first);
+      await tester.pumpAndSettle();
+      expect(launchedUrls, <String>['https://forms.gle/single1']);
+
+      // Multiple links open chooser sheet.
+      await tester.tap(find.text('Register').at(1));
+      await tester.pumpAndSettle();
+      expect(find.text('Choose a link'), findsOneWidget);
+      expect(find.text('Apply'), findsOneWidget);
+      expect(find.text('Rulebook'), findsOneWidget);
+
+      await tester.tap(find.text('Rulebook'));
+      await tester.pumpAndSettle();
+      expect(
+        launchedUrls,
+        <String>[
+          'https://forms.gle/single1',
+          'https://drive.google.com/file/d/abc/view',
+        ],
+      );
 
       final footerFinder = find.text(
         'Official announcements verified by campus administration',
@@ -427,7 +481,7 @@ void main() {
       expect(find.text('UPDATES'), findsOneWidget);
       expect(find.text('Schedule'), findsOneWidget);
       expect(find.text('Thread chat'), findsOneWidget);
-      expect(find.text('Register'), findsOneWidget);
+      expect(find.text('No link available'), findsOneWidget);
 
       final input = find.byType(TextField);
       await tester.ensureVisible(input);

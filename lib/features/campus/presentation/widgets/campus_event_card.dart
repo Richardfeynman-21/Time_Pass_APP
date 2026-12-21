@@ -9,25 +9,27 @@ import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_cached_image.dart';
 import '../../domain/models/campus_models.dart';
+import 'campus_event_links.dart';
 import 'campus_hub_glass_style.dart';
 
 /// Redesigned liquid-glass official campus event card matching the Official Hub
 /// Events HTML design (76x96 poster thumb, Playfair editorial title, verified
-/// badge, status tag, bookmark toggle, avatar stack, and Register/Registered pill).
+/// badge, status tag, local bookmark toggle, avatar stack, and link-backed
+/// Register / Details pill).
 class CampusEventCard extends StatelessWidget {
   const CampusEventCard({
     super.key,
     required this.event,
-    required this.isReminded,
-    required this.onToggleReminder,
+    required this.isSaved,
+    required this.onToggleSave,
     this.isPriority = false,
     this.onOpenDetail,
   });
 
   final CampusEvent event;
-  final bool isReminded;
+  final bool isSaved;
   final bool isPriority;
-  final VoidCallback onToggleReminder;
+  final VoidCallback onToggleSave;
   final VoidCallback? onOpenDetail;
 
   @override
@@ -100,21 +102,25 @@ class CampusEventCard extends StatelessWidget {
                         Transform.translate(
                           offset: const Offset(6, -10),
                           child: CampusBookmarkButton(
-                            isSaved: isReminded,
-                            semanticLabel: isReminded
+                            isSaved: isSaved,
+                            semanticLabel: isSaved
                                 ? 'Saved event'
                                 : 'Bookmark event',
                             onTap: () {
-                              final willSave = !isReminded;
-                              onToggleReminder();
-                              if (willSave) {
-                                showStitchToast(
-                                  context,
-                                  'Saved ${event.title}',
-                                  icon: Icons.bookmark,
-                                  iconColor: CampusHubGlassStyle.crimson,
-                                );
-                              }
+                              final willSave = !isSaved;
+                              onToggleSave();
+                              showStitchToast(
+                                context,
+                                willSave
+                                    ? 'Saved ${event.title}'
+                                    : 'Removed from saved',
+                                icon: willSave
+                                    ? Icons.bookmark
+                                    : Icons.bookmark_border,
+                                iconColor: willSave
+                                    ? CampusHubGlassStyle.crimson
+                                    : null,
+                              );
                             },
                           ),
                         ),
@@ -188,8 +194,6 @@ class CampusEventCard extends StatelessWidget {
               ),
               _EventActionPill(
                 event: event,
-                isReminded: isReminded,
-                onToggleReminder: onToggleReminder,
                 onOpenDetail: onOpenDetail,
               ),
             ],
@@ -363,20 +367,17 @@ class _StatusPill extends StatelessWidget {
 class _EventActionPill extends StatelessWidget {
   const _EventActionPill({
     required this.event,
-    required this.isReminded,
-    required this.onToggleReminder,
     this.onOpenDetail,
   });
 
   final CampusEvent event;
-  final bool isReminded;
-  final VoidCallback onToggleReminder;
   final VoidCallback? onOpenDetail;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isCompleted = event.lifecycle == CampusEventLifecycle.completed;
+    final links = event.descriptionLinks;
 
     if (isCompleted) {
       return Semantics(
@@ -425,19 +426,15 @@ class _EventActionPill extends StatelessWidget {
       );
     }
 
-    if (isReminded) {
+    if (links.isEmpty) {
       return Semantics(
         button: true,
-        toggled: true,
-        label: 'Registered for ${event.title}',
+        label: 'View details for ${event.title}',
         child: Material(
           color: Colors.transparent,
           child: InkWell(
             borderRadius: AppRadius.fullAll,
-            onTap: () {
-              unawaited(HapticFeedback.selectionClick());
-              onToggleReminder();
-            },
+            onTap: onOpenDetail,
             child: ConstrainedBox(
               constraints: const BoxConstraints(
                 minWidth: AppSpacing.minTouchTarget,
@@ -447,37 +444,26 @@ class _EventActionPill extends StatelessWidget {
                 widthFactor: 1.0,
                 child: Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                   decoration: BoxDecoration(
                     color: isDark
-                        ? const Color(0xFF14B8A6).withValues(alpha: 0.15)
-                        : const Color(0xFFCCFBF1),
+                        ? Colors.white.withValues(alpha: 0.07)
+                        : const Color(0xFF0F172A).withValues(alpha: 0.06),
                     borderRadius: AppRadius.fullAll,
                     border: Border.all(
                       color: isDark
-                          ? const Color(0xFF2DD4BF).withValues(alpha: 0.35)
-                          : const Color(0xFF14B8A6).withValues(alpha: 0.35),
+                          ? Colors.white.withValues(alpha: 0.12)
+                          : const Color(0xFF0F172A).withValues(alpha: 0.10),
                       width: 1,
                     ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(
-                        Icons.check_circle,
-                        size: 15,
-                        color: CampusHubGlassStyle.tealText(isDark),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        'Registered',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: CampusHubGlassStyle.tealText(isDark),
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    'Details',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: CampusHubGlassStyle.inkPrimary(isDark),
+                    ),
                   ),
                 ),
               ),
@@ -490,20 +476,16 @@ class _EventActionPill extends StatelessWidget {
     if (event.isWaitlist) {
       return Semantics(
         button: true,
-        label: 'Join waitlist for ${event.title}',
+        label: links.length > 1
+            ? 'Choose link for waitlist for ${event.title}'
+            : 'Join waitlist for ${event.title}',
         child: Material(
           color: Colors.transparent,
           child: InkWell(
             borderRadius: AppRadius.fullAll,
             onTap: () {
               unawaited(HapticFeedback.selectionClick());
-              onToggleReminder();
-              showStitchToast(
-                context,
-                'Added to waitlist for ${event.title}',
-                icon: Icons.schedule,
-                iconColor: CampusHubGlassStyle.amberRing(isDark),
-              );
+              unawaited(handleCampusEventRegisterTap(context, event));
             },
             child: ConstrainedBox(
               constraints: const BoxConstraints(
@@ -514,7 +496,7 @@ class _EventActionPill extends StatelessWidget {
                 widthFactor: 1.0,
                 child: Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                   decoration: BoxDecoration(
                     color: isDark
                         ? const Color(0xFFF59E0B).withValues(alpha: 0.14)
@@ -525,13 +507,24 @@ class _EventActionPill extends StatelessWidget {
                       width: 1,
                     ),
                   ),
-                  child: Text(
-                    'Waitlist',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: CampusHubGlassStyle.amberText(isDark),
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        'Waitlist',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: CampusHubGlassStyle.amberText(isDark),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.open_in_new,
+                        size: 13,
+                        color: CampusHubGlassStyle.amberText(isDark),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -543,20 +536,16 @@ class _EventActionPill extends StatelessWidget {
 
     return Semantics(
       button: true,
-      label: 'Register for ${event.title}',
+      label: links.length > 1
+          ? 'Choose registration link for ${event.title}'
+          : 'Register for ${event.title}',
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           borderRadius: AppRadius.fullAll,
           onTap: () {
             unawaited(HapticFeedback.selectionClick());
-            onToggleReminder();
-            showStitchToast(
-              context,
-              'Registered for ${event.title}',
-              icon: Icons.check_circle,
-              iconColor: CampusHubGlassStyle.tealIcon(isDark),
-            );
+            unawaited(handleCampusEventRegisterTap(context, event));
           },
           child: ConstrainedBox(
             constraints: const BoxConstraints(
@@ -567,19 +556,30 @@ class _EventActionPill extends StatelessWidget {
               widthFactor: 1.0,
               child: Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                 decoration: BoxDecoration(
                   color: CampusHubGlassStyle.crimson,
                   borderRadius: AppRadius.fullAll,
                   boxShadow: CampusHubGlassStyle.activeCrimsonShadow(isDark),
                 ),
-                child: const Text(
-                  'Register',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      'Register',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                    SizedBox(width: 4),
+                    Icon(
+                      Icons.open_in_new,
+                      size: 13,
+                      color: Colors.white,
+                    ),
+                  ],
                 ),
               ),
             ),

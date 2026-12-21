@@ -141,30 +141,30 @@ void main() {
             initialLocation: AppRoutes.campus,
           );
 
-          final registerButtons = find.text('Register');
-          await _scrollIntoView(tester, registerButtons);
-          final initialCount = registerButtons.evaluate().length;
+          final bookmarkButtons = find.bySemanticsLabel('Bookmark event');
+          await _scrollIntoView(tester, bookmarkButtons);
+          final initialCount = bookmarkButtons.evaluate().length;
           expect(initialCount, greaterThanOrEqualTo(1));
 
-          await tester.tap(registerButtons.first);
+          await tester.tap(bookmarkButtons.first);
           await pumpAndSettleBounded(tester);
 
-          expect(find.text('Registered'), findsOneWidget);
+          expect(find.bySemanticsLabel('Saved event'), findsOneWidget);
           await _scrollIntoView(
             tester,
             find.textContaining('Placement Cell'),
           );
           expect(
-            find.text('Register'),
+            find.bySemanticsLabel('Bookmark event'),
             findsWidgets,
-            reason: 'Toggling event 1 registration must not affect event 2.',
+            reason: 'Saving event 1 must not affect event 2.',
           );
 
-          await _scrollIntoView(tester, find.text('Registered'));
-          await tester.tap(find.text('Registered').first);
+          await _scrollIntoView(tester, find.bySemanticsLabel('Saved event'));
+          await tester.tap(find.bySemanticsLabel('Saved event').first);
           await pumpAndSettleBounded(tester);
 
-          expect(find.text('Registered'), findsNothing);
+          expect(find.bySemanticsLabel('Saved event'), findsNothing);
         });
       },
     );
@@ -285,11 +285,11 @@ void main() {
             initialLocation: AppRoutes.campus,
           );
 
-          final registerButton = find.text('Register');
-          await _scrollIntoView(tester, registerButton);
-          await tester.tap(registerButton.first);
+          final bookmarkButton = find.bySemanticsLabel('Bookmark event');
+          await _scrollIntoView(tester, bookmarkButton);
+          await tester.tap(bookmarkButton.first);
           await pumpAndSettleBounded(tester);
-          expect(find.text('Registered'), findsOneWidget);
+          expect(find.bySemanticsLabel('Saved event'), findsOneWidget);
 
           await tester.tap(find.textContaining('Opportunities').first);
           await pumpAndSettleBounded(tester);
@@ -297,8 +297,8 @@ void main() {
           await tester.tap(find.textContaining('Events').first);
           await pumpAndSettleBounded(tester);
 
-          await _scrollIntoView(tester, find.text('Registered'));
-          expect(find.text('Registered'), findsOneWidget);
+          await _scrollIntoView(tester, find.bySemanticsLabel('Saved event'));
+          expect(find.bySemanticsLabel('Saved event'), findsOneWidget);
         });
       },
     );
