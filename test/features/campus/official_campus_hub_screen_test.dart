@@ -960,8 +960,8 @@ void main() {
           find.text('Summer SWE and Product Engineering Internship'),
           findsOneWidget,
         );
-        expect(find.text('₹45,000'), findsOneWidget);
-        expect(find.text('/ month'), findsOneWidget);
+        expect(find.textContaining('₹45,000'), findsOneWidget);
+        expect(find.textContaining('/ month'), findsOneWidget);
         expect(find.text('About this opportunity'), findsOneWidget);
         expect(find.text('Selection process'), findsOneWidget);
         expect(find.text('Important dates'), findsOneWidget);

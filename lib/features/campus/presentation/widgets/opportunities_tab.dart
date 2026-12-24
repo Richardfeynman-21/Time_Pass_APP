@@ -468,7 +468,7 @@ class _OpportunityCard extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: CampusHubGlassStyle.editorial(
-                    fontSize: 22,
+                    fontSize: 23,
                     height: 1.2,
                     color: CampusHubGlassStyle.inkPrimary(isDark),
                   ),
@@ -481,73 +481,42 @@ class _OpportunityCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               opportunity.description!.trim(),
-              maxLines: 2,
+              maxLines: 3,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 13,
-                height: 1.4,
+                fontSize: 13.5,
+                height: 1.45,
                 color: CampusHubGlassStyle.inkBody(isDark),
               ),
             ),
           ],
-          const SizedBox(height: 14),
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.end,
-            spacing: 6,
-            runSpacing: 2,
-            children: <Widget>[
-              if (prefix != null && prefix.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text(
-                    prefix,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: CampusHubGlassStyle.inkMuted(isDark),
-                    ),
-                  ),
-                ),
-              Text(
-                amount,
-                style: CampusHubGlassStyle.editorial(
-                  fontSize: 34,
-                  height: 1.0,
-                  tabular: true,
-                  color: CampusHubGlassStyle.inkPrimary(isDark),
-                ),
-              ),
-              if (unit != null && unit.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text(
-                    unit,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: CampusHubGlassStyle.inkMuted(isDark),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          if (extraNote != null && extraNote.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 6),
-            Text(
-              extraNote,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: CampusHubGlassStyle.inkMuted(isDark),
-              ),
-            ),
-          ],
-          if (tags.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 14),
+          if (_hasDisplayablePerk(amount) ||
+              (extraNote != null && extraNote.isNotEmpty) ||
+              tags.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 12),
             Wrap(
               spacing: 6,
               runSpacing: 6,
               children: <Widget>[
+                if (_hasDisplayablePerk(amount))
+                  _CompactMetaPill(
+                    icon: _isMonetaryAmount(amount)
+                        ? Icons.payments_outlined
+                        : Icons.auto_awesome_outlined,
+                    label: <String>[
+                      if (prefix != null && prefix.isNotEmpty) prefix,
+                      amount,
+                      if (unit != null && unit.isNotEmpty) unit,
+                    ].join(' '),
+                    highlighted: _isMonetaryAmount(amount),
+                    isDark: isDark,
+                  ),
+                if (extraNote != null && extraNote.isNotEmpty)
+                  _CompactMetaPill(
+                    icon: Icons.schedule_outlined,
+                    label: extraNote,
+                    isDark: isDark,
+                  ),
                 for (final tag in tags)
                   DecoratedBox(
                     decoration: BoxDecoration(
@@ -557,21 +526,21 @@ class _OpportunityCard extends StatelessWidget {
                       borderRadius: AppRadius.fullAll,
                       border: Border.all(
                         color: isDark
-                            ? Colors.white.withValues(alpha: 0.10)
-                            : const Color(0xFF0F172A).withValues(alpha: 0.08),
+                            ? Colors.white.withValues(alpha: 0.11)
+                            : const Color(0xFF0F172A).withValues(alpha: 0.09),
                         width: 1,
                       ),
                     ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
-                        vertical: 4,
+                        vertical: 4.5,
                       ),
                       child: Text(
                         tag,
                         style: TextStyle(
                           fontSize: 11,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w600,
                           color: CampusHubGlassStyle.subtleInk(isDark),
                         ),
                       ),
@@ -581,6 +550,14 @@ class _OpportunityCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 14),
+          Divider(
+            height: 1,
+            thickness: 1,
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.08)
+                : const Color(0xFF0F172A).withValues(alpha: 0.07),
+          ),
+          const SizedBox(height: 8),
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -632,6 +609,97 @@ class _OpportunityCard extends StatelessWidget {
     );
   }
 }
+
+class _CompactMetaPill extends StatelessWidget {
+  const _CompactMetaPill({
+    required this.icon,
+    required this.label,
+    required this.isDark,
+    this.highlighted = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool isDark;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = highlighted
+        ? (isDark
+            ? const Color(0xFF0D9488).withValues(alpha: 0.18)
+            : const Color(0xFFCCFBF1).withValues(alpha: 0.85))
+        : (isDark
+            ? Colors.white.withValues(alpha: 0.06)
+            : const Color(0xFF0F172A).withValues(alpha: 0.045));
+    final border = highlighted
+        ? (isDark
+            ? const Color(0xFF2DD4BF).withValues(alpha: 0.38)
+            : const Color(0xFF0D9488).withValues(alpha: 0.30))
+        : (isDark
+            ? Colors.white.withValues(alpha: 0.12)
+            : const Color(0xFF0F172A).withValues(alpha: 0.09));
+    final fg = highlighted
+        ? CampusHubGlassStyle.tealText(isDark)
+        : CampusHubGlassStyle.inkBody(isDark);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: AppRadius.fullAll,
+        border: Border.all(color: border, width: 1),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(icon, size: 12.5, color: fg),
+            const SizedBox(width: 4.5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.tabular(
+                  TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: fg,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+bool _hasDisplayablePerk(String raw) {
+  final normalized = raw.trim().toLowerCase();
+  if (normalized.isEmpty) return false;
+  const hiddenValues = <String>{
+    'n/a',
+    'na',
+    'none',
+    'nil',
+    'null',
+    '-',
+    '—',
+    'unpaid',
+    'no stipend',
+    'not applicable',
+    'not specified',
+    '0',
+    '₹0',
+    '\$0',
+  };
+  return !hiddenValues.contains(normalized);
+}
+
+bool _isMonetaryAmount(String raw) => RegExp(r'[₹$€£]\s*\d').hasMatch(raw);
 
 class _OpportunityTypePill extends StatelessWidget {
   const _OpportunityTypePill({required this.typeBadge});

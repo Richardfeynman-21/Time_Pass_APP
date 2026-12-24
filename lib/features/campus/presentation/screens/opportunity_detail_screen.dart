@@ -600,68 +600,125 @@ class _HeroSummaryCard extends StatelessWidget {
             opportunity.roleTitle,
             style: CampusHubGlassStyle.editorial(
               fontSize: 26,
-              height: 1.16,
-              letterSpacing: -0.26,
+              height: 1.18,
+              letterSpacing: -0.24,
               color: CampusHubGlassStyle.inkPrimary(isDark),
             ),
           ),
-          const SizedBox(height: 16),
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.end,
-            spacing: 6,
-            children: <Widget>[
-              if (prefix != null && prefix.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 5),
-                  child: Text(
-                    prefix,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: CampusHubGlassStyle.inkMuted(isDark),
-                    ),
-                  ),
-                ),
-              Text(
-                amount,
-                style: CampusHubGlassStyle.editorial(
-                  fontSize: 38,
-                  height: 1.0,
-                  tabular: true,
-                  color: CampusHubGlassStyle.inkPrimary(isDark),
-                ),
-              ),
-              if (unit != null && unit.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 5),
-                  child: Text(
-                    unit,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: CampusHubGlassStyle.inkMuted(isDark),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          if (extraNote != null && extraNote.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 6),
-            Text(
-              extraNote,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: CampusHubGlassStyle.inkBody(isDark),
-              ),
-            ),
-          ],
-          if (tags.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 16),
+          if (_hasDisplayablePerkDetail(amount) ||
+              (extraNote != null && extraNote.isNotEmpty) ||
+              tags.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 14),
             Wrap(
               spacing: 6,
               runSpacing: 6,
               children: <Widget>[
+                if (_hasDisplayablePerkDetail(amount))
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: _isMonetaryDetail(amount)
+                          ? (isDark
+                              ? const Color(0xFF0D9488).withValues(alpha: 0.18)
+                              : const Color(0xFFCCFBF1).withValues(alpha: 0.85))
+                          : (isDark
+                              ? Colors.white.withValues(alpha: 0.06)
+                              : const Color(0xFF0F172A).withValues(alpha: 0.045)),
+                      borderRadius: AppRadius.fullAll,
+                      border: Border.all(
+                        color: _isMonetaryDetail(amount)
+                            ? (isDark
+                                ? const Color(0xFF2DD4BF).withValues(alpha: 0.38)
+                                : const Color(0xFF0D9488).withValues(alpha: 0.30))
+                            : (isDark
+                                ? Colors.white.withValues(alpha: 0.12)
+                                : const Color(0xFF0F172A).withValues(alpha: 0.09)),
+                        width: 1,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 5,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            _isMonetaryDetail(amount)
+                                ? Icons.payments_outlined
+                                : Icons.auto_awesome_outlined,
+                            size: 13,
+                            color: _isMonetaryDetail(amount)
+                                ? CampusHubGlassStyle.tealText(isDark)
+                                : CampusHubGlassStyle.inkBody(isDark),
+                          ),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              <String>[
+                                if (prefix != null && prefix.isNotEmpty) prefix,
+                                amount,
+                                if (unit != null && unit.isNotEmpty) unit,
+                              ].join(' '),
+                              style: AppTypography.tabular(
+                                TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: _isMonetaryDetail(amount)
+                                      ? CampusHubGlassStyle.tealText(isDark)
+                                      : CampusHubGlassStyle.inkBody(isDark),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (extraNote != null && extraNote.isNotEmpty)
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.06)
+                          : const Color(0xFF0F172A).withValues(alpha: 0.04),
+                      borderRadius: AppRadius.fullAll,
+                      border: Border.all(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.10)
+                            : const Color(0xFF0F172A).withValues(alpha: 0.08),
+                        width: 1,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 5,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            Icons.schedule_outlined,
+                            size: 13,
+                            color: CampusHubGlassStyle.inkMuted(isDark),
+                          ),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              extraNote,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: CampusHubGlassStyle.inkBody(isDark),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 for (final tag in tags)
                   DecoratedBox(
                     decoration: BoxDecoration(
@@ -678,14 +735,14 @@ class _HeroSummaryCard extends StatelessWidget {
                     ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
+                        horizontal: 11,
                         vertical: 5,
                       ),
                       child: Text(
                         tag,
                         style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
                           color: isDark
                               ? const Color(0xFFE2E8F0)
                               : const Color(0xFF334155),
@@ -701,6 +758,30 @@ class _HeroSummaryCard extends StatelessWidget {
     );
   }
 }
+
+bool _hasDisplayablePerkDetail(String raw) {
+  final normalized = raw.trim().toLowerCase();
+  if (normalized.isEmpty) return false;
+  const hiddenValues = <String>{
+    'n/a',
+    'na',
+    'none',
+    'nil',
+    'null',
+    '-',
+    '—',
+    'unpaid',
+    'no stipend',
+    'not applicable',
+    'not specified',
+    '0',
+    '₹0',
+    '\$0',
+  };
+  return !hiddenValues.contains(normalized);
+}
+
+bool _isMonetaryDetail(String raw) => RegExp(r'[₹$€£]\s*\d').hasMatch(raw);
 
 class _TypeBadge extends StatelessWidget {
   const _TypeBadge({required this.typeBadge});
