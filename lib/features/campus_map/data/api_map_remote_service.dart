@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
@@ -129,7 +131,7 @@ class ApiMapRemoteService implements MapRemoteService {
       if (CancelToken.isCancel(error)) {
         throw MapDownloadCancelledException(existingBytes);
       }
-      throw _mapDioException(error);
+      throw await _mapDioException(error, requestUrl: currentUrl);
     }
 
     if (response == null) {
@@ -203,7 +205,7 @@ class ApiMapRemoteService implements MapRemoteService {
         await sink.flush();
         throw MapDownloadCancelledException(received);
       }
-      throw _mapDioException(error);
+      throw await _mapDioException(error, requestUrl: currentUrl);
     } finally {
       await sink.close();
     }
@@ -217,30 +219,65 @@ class ApiMapRemoteService implements MapRemoteService {
     );
   }
 
-  String _resolveDownloadUrl(RemoteMapManifest manifest) {
-    final raw = manifest.downloadUrl.trim();
+  String _resolveDownloadUrl(RemoteMapManifest manifest) =>
+      resolveDownloadUrl(
+        baseUrl: apiClient.baseUrl,
+        rawDownloadUrl: manifest.downloadUrl,
+        version: manifest.version,
+        defaultBundlePath: defaultBundlePath,
+      );
+
+  /// Resolves a manifest `download_url` against [baseUrl] while preserving the
+  /// base path prefix (e.g. `/api/v1`) for relative URLs and avoiding double
+  /// prefixes or dropped path segments.
+  @visibleForTesting
+  static String resolveDownloadUrl({
+    required String baseUrl,
+    required String rawDownloadUrl,
+    required int version,
+    String defaultBundlePath = CampusMapEndpoints.bundle,
+  }) {
+    final raw = rawDownloadUrl.trim();
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      return raw;
+    }
+
+    final base = Uri.parse(baseUrl.trim());
+    final normalizedBasePath = base.path.endsWith('/')
+        ? base.path.substring(0, base.path.length - 1)
+        : base.path;
+
     if (raw.isEmpty) {
-      final base = Uri.parse(apiClient.baseUrl);
       final path = defaultBundlePath.startsWith('/')
           ? defaultBundlePath
           : '/$defaultBundlePath';
-      final normalizedBasePath = base.path.endsWith('/')
-          ? base.path.substring(0, base.path.length - 1)
-          : base.path;
       return base
           .replace(
             path: '$normalizedBasePath$path',
             queryParameters: <String, String>{
-              'version': manifest.version.toString(),
+              'version': version.toString(),
             },
           )
           .toString();
     }
-    if (raw.startsWith('http://') || raw.startsWith('https://')) {
-      return raw;
-    }
-    final base = Uri.parse(apiClient.baseUrl);
-    return base.resolve(raw).toString();
+
+    final parsedRaw = Uri.parse(raw);
+    final rawPath = parsedRaw.path.startsWith('/')
+        ? parsedRaw.path
+        : '/${parsedRaw.path}';
+    final finalPath = normalizedBasePath.isNotEmpty &&
+            (rawPath == normalizedBasePath ||
+                rawPath.startsWith('$normalizedBasePath/'))
+        ? rawPath
+        : '$normalizedBasePath$rawPath';
+
+    return base
+        .replace(
+          path: finalPath,
+          query: parsedRaw.hasQuery ? parsedRaw.query : null,
+          fragment: parsedRaw.hasFragment ? parsedRaw.fragment : null,
+        )
+        .toString();
   }
 
   int _resolveTotalBytes({
@@ -258,13 +295,28 @@ class ApiMapRemoteService implements MapRemoteService {
     return manifestSizeBytes;
   }
 
-  ApiException _mapDioException(DioException error) {
-    if (error.response != null) {
+  Future<ApiException> _mapDioException(
+    DioException error, {
+    String? requestUrl,
+  }) async {
+    final response = error.response;
+    if (response != null) {
+      final statusCode = response.statusCode;
+      dynamic data = response.data;
+      if (data is ResponseBody) {
+        data = await _tryDecodeStreamErrorBody(data);
+      }
+      final fallback = switch (statusCode) {
+        404 => requestUrl != null
+            ? 'Campus map endpoint not found (404): ${Uri.tryParse(requestUrl)?.path ?? requestUrl}'
+            : 'Campus map endpoint not found (404).',
+        401 || 403 => 'Not authorized to download the campus map (HTTP $statusCode).',
+        _ => 'Map download failed (HTTP ${statusCode ?? 'error'}).',
+      };
       return ApiException.fromResponseBody(
-        statusCode: error.response?.statusCode,
-        data: error.response?.data,
-        fallbackMessage:
-            error.message ?? 'Map download failed (HTTP ${error.response?.statusCode}).',
+        statusCode: statusCode,
+        data: data,
+        fallbackMessage: fallback,
       );
     }
     return ApiException(
@@ -274,5 +326,21 @@ class ApiMapRemoteService implements MapRemoteService {
           ? 'Map download timed out. Tap Retry to resume.'
           : 'Unable to reach server. Check your connection and try again.',
     );
+  }
+
+  Future<dynamic> _tryDecodeStreamErrorBody(ResponseBody body) async {
+    try {
+      final bytes = <int>[];
+      await for (final chunk in body.stream) {
+        bytes.addAll(chunk);
+        if (bytes.length > 16 * 1024) break;
+      }
+      if (bytes.isEmpty) return null;
+      final text = utf8.decode(bytes, allowMalformed: true).trim();
+      if (text.isEmpty) return null;
+      return jsonDecode(text);
+    } catch (_) {
+      return null;
+    }
   }
 }

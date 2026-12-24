@@ -12,6 +12,8 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_cached_image.dart';
+import '../../../campus_map/presentation/providers/campus_map_provider.dart';
+import '../../../campus_map/presentation/widgets/campus_map_viewport.dart';
 import '../../domain/models/campus_models.dart';
 import '../providers/campus_provider.dart';
 import '../widgets/campus_event_links.dart';
@@ -183,15 +185,6 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
                       event: event,
                       isSaved: isSaved,
                       onBack: _handleBack,
-                      onShare: () {
-                        unawaited(HapticFeedback.selectionClick());
-                        showStitchToast(
-                          context,
-                          'Event link copied to share',
-                          icon: Icons.ios_share,
-                          iconColor: CampusHubGlassStyle.tealIcon(isDark),
-                        );
-                      },
                       onToggleBookmark: () {
                         final willSave = !isSaved;
                         unawaited(notifier.toggleSavedEvent(event));
@@ -427,14 +420,12 @@ class _EventHeroHeader extends StatelessWidget {
     required this.event,
     required this.isSaved,
     required this.onBack,
-    required this.onShare,
     required this.onToggleBookmark,
   });
 
   final CampusEvent event;
   final bool isSaved;
   final VoidCallback onBack;
-  final VoidCallback onShare;
   final VoidCallback onToggleBookmark;
 
   @override
@@ -486,32 +477,12 @@ class _EventHeroHeader extends StatelessWidget {
                   semanticLabel: 'Back to Events',
                   onTap: onBack,
                 ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: CampusVerifiedBadge(
-                    label: event.organizerBadgeLabel,
-                    isOfficial: event.isOfficial,
-                    isVerified: event.isVerifiedOrganizer,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    _FrostedCircleIconButton(
-                      icon: Icons.ios_share,
-                      semanticLabel: 'Share event',
-                      onTap: onShare,
-                    ),
-                    const SizedBox(width: 4),
-                    CampusBookmarkButton(
-                      isSaved: isSaved,
-                      frostedBackground: true,
-                      semanticLabel:
-                          isSaved ? 'Remove saved event' : 'Save event',
-                      onTap: onToggleBookmark,
-                    ),
-                  ],
+                CampusBookmarkButton(
+                  isSaved: isSaved,
+                  frostedBackground: true,
+                  semanticLabel:
+                      isSaved ? 'Remove saved event' : 'Save event',
+                  onTap: onToggleBookmark,
                 ),
               ],
             ),
@@ -745,7 +716,7 @@ class _ReleaseNoteCard extends StatelessWidget {
                 ),
               ),
               CampusVerifiedBadge(
-                label: event.organizerBadgeLabel,
+                label: event.organizer,
                 isOfficial: event.isOfficial,
                 isVerified: event.isVerifiedOrganizer,
                 compact: true,
@@ -1031,14 +1002,164 @@ class _ScheduleCard extends StatelessWidget {
   }
 }
 
-class _VenueMapCard extends StatelessWidget {
+class _VenueMapCard extends ConsumerStatefulWidget {
   const _VenueMapCard({required this.event});
 
   final CampusEvent event;
 
   @override
-  Widget build(BuildContext context) {
+  ConsumerState<_VenueMapCard> createState() => _VenueMapCardState();
+}
+
+class _VenueMapCardState extends ConsumerState<_VenueMapCard> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.event.isPhysicalLocation) return;
+      unawaited(
+        ref.read(campusMapControllerProvider.notifier).ensureInitialized(),
+      );
+    });
+  }
+
+  void _openDirections({String? resolvedVenueId}) {
+    final event = widget.event;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    unawaited(HapticFeedback.selectionClick());
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      unawaited(
+        router.push(
+          AppRoutes.campusMapPath(
+            venueId: resolvedVenueId ?? event.venueName,
+            eventTitle: event.title,
+          ),
+        ),
+      );
+    } else {
+      showStitchToast(
+        context,
+        'Directions pinned to ${event.venueName}',
+        icon: Icons.directions_walk,
+        iconColor: CampusHubGlassStyle.tealIcon(isDark),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final event = widget.event;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final venueMode = event.venueMode;
+    final isOnline = venueMode == CampusVenueMode.online;
+    final isTba = venueMode == CampusVenueMode.tba;
+    final isHybrid = venueMode == CampusVenueMode.hybrid;
+
+    if (isOnline || isTba) {
+      final accent = isOnline
+          ? CampusHubGlassStyle.skyIcon(isDark)
+          : CampusHubGlassStyle.amberText(isDark);
+      final links = event.descriptionLinks;
+      return CampusGlassSurface(
+        radius: 24,
+        blurSigma: 0,
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: <Widget>[
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: isDark ? 0.16 : 0.12),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: accent.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Icon(
+                isOnline ? Icons.videocam_outlined : Icons.schedule_rounded,
+                color: accent,
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    isOnline ? 'Online event' : 'Location TBA',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: CampusHubGlassStyle.inkPrimary(isDark),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    isOnline
+                        ? event.venueName
+                        : 'Venue will be announced soon.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: CampusHubGlassStyle.inkMuted(isDark),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (isOnline && links.isNotEmpty) ...<Widget>[
+              const SizedBox(width: 8),
+              Material(
+                color: accent.withValues(alpha: isDark ? 0.18 : 0.14),
+                borderRadius: AppRadius.fullAll,
+                child: InkWell(
+                  borderRadius: AppRadius.fullAll,
+                  onTap: () {
+                    unawaited(HapticFeedback.selectionClick());
+                    unawaited(handleCampusEventRegisterTap(context, event));
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: AppRadius.fullAll,
+                      border: Border.all(
+                        color: accent.withValues(alpha: 0.40),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          'Join link',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: accent,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(Icons.open_in_new, size: 13, color: accent),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    final mapState = ref.watch(campusMapControllerProvider);
+    final matchedVenue =
+        mapState.findVenue(event.venueName) ?? mapState.findVenue(event.title);
+    final hasLocalMap = mapState.hasLocalMap && mapState.localManifest != null;
+
     return CampusGlassSurface(
       radius: 24,
       blurSigma: 0,
@@ -1052,13 +1173,47 @@ class _VenueMapCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(
-                      event.venueName,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: CampusHubGlassStyle.inkPrimary(isDark),
-                      ),
+                    Row(
+                      children: <Widget>[
+                        Flexible(
+                          child: Text(
+                            event.venueName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: CampusHubGlassStyle.inkPrimary(isDark),
+                            ),
+                          ),
+                        ),
+                        if (isHybrid) ...<Widget>[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: CampusHubGlassStyle.skyIcon(isDark)
+                                  .withValues(alpha: 0.14),
+                              borderRadius: AppRadius.fullAll,
+                              border: Border.all(
+                                color: CampusHubGlassStyle.skyIcon(isDark)
+                                    .withValues(alpha: 0.40),
+                              ),
+                            ),
+                            child: Text(
+                              'Hybrid',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: CampusHubGlassStyle.skyIcon(isDark),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -1079,27 +1234,9 @@ class _VenueMapCard extends StatelessWidget {
                 borderRadius: AppRadius.fullAll,
                 child: InkWell(
                   borderRadius: AppRadius.fullAll,
-                  onTap: () {
-                    unawaited(HapticFeedback.selectionClick());
-                    final router = GoRouter.maybeOf(context);
-                    if (router != null) {
-                      unawaited(
-                        router.push(
-                          AppRoutes.campusMapPath(
-                            venueId: event.venueName,
-                            eventTitle: event.title,
-                          ),
-                        ),
-                      );
-                    } else {
-                      showStitchToast(
-                        context,
-                        'Directions pinned to ${event.venueName}',
-                        icon: Icons.directions_walk,
-                        iconColor: CampusHubGlassStyle.tealIcon(isDark),
-                      );
-                    }
-                  },
+                  onTap: () => _openDirections(
+                    resolvedVenueId: matchedVenue?.venueId,
+                  ),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
@@ -1127,51 +1264,223 @@ class _VenueMapCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          Container(
-            height: 116,
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF0D111E) : const Color(0xFFEEF2FF),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.10)
-                    : const Color(0xFF0F172A).withValues(alpha: 0.08),
+          Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(18),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => _openDirections(
+                resolvedVenueId: matchedVenue?.venueId,
               ),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(15),
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  CustomPaint(
-                    painter: _CampusMapPainter(isDark: isDark),
+              child: Container(
+                height: 148,
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF0D111E)
+                      : const Color(0xFFEFF3F8),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.12)
+                        : const Color(0xFF0F172A).withValues(alpha: 0.08),
                   ),
-                  if (event.walkNote != null)
-                    Positioned(
-                      bottom: 10,
-                      left: 12,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(17),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: <Widget>[
+                      if (hasLocalMap)
+                        CampusMapViewport(
+                          manifest: mapState.localManifest!,
+                          venues: mapState.venues,
+                          highlightedVenue: matchedVenue,
+                          is3dEnabled: true,
+                          interactive: false,
+                          showLabels: false,
+                          initialZoom: matchedVenue != null ? 16.8 : 15.6,
+                        )
+                      else
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: isDark
+                                  ? const <Color>[
+                                      Color(0xFF0F172A),
+                                      Color(0xFF172554),
+                                    ]
+                                  : const <Color>[
+                                      Color(0xFFEFF6FF),
+                                      Color(0xFFE2E8F0),
+                                    ],
+                            ),
+                          ),
+                          child: Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF1A73E8)
+                                        .withValues(alpha: 0.16),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.map_rounded,
+                                    color: Color(0xFF1A73E8),
+                                    size: 22,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Open Offline Campus Map',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color:
+                                        CampusHubGlassStyle.inkPrimary(isDark),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Tap to download & start walking directions',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: CampusHubGlassStyle.inkMuted(isDark),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? Colors.black.withValues(alpha: 0.62)
-                              : Colors.white.withValues(alpha: 0.88),
-                          borderRadius: AppRadius.fullAll,
+                      if (hasLocalMap)
+                        IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                stops: const <double>[0.55, 1.0],
+                                colors: <Color>[
+                                  Colors.transparent,
+                                  const Color(0xFF07080D)
+                                      .withValues(alpha: 0.58),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
-                        child: Text(
-                          event.walkNote!,
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w500,
-                            color: CampusHubGlassStyle.inkBody(isDark),
+                      if (hasLocalMap && matchedVenue != null)
+                        Positioned(
+                          top: 10,
+                          left: 10,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF07080D)
+                                  .withValues(alpha: 0.78),
+                              borderRadius: AppRadius.fullAll,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.25),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                const Icon(
+                                  Icons.place_rounded,
+                                  size: 12,
+                                  color: Color(0xFF5EEAD4),
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  matchedVenue.name,
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      Positioned(
+                        bottom: 10,
+                        right: 10,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF1A73E8),
+                            borderRadius: AppRadius.fullAll,
+                            boxShadow: <BoxShadow>[
+                              BoxShadow(
+                                color: Color(0x44000000),
+                                blurRadius: 8,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Icon(
+                                Icons.navigation_rounded,
+                                size: 12,
+                                color: Colors.white,
+                              ),
+                              SizedBox(width: 4),
+                              Text(
+                                'Navigate',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                    ),
-                ],
+                      if (event.walkNote != null)
+                        Positioned(
+                          bottom: 10,
+                          left: 10,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? Colors.black.withValues(alpha: 0.72)
+                                  : Colors.white.withValues(alpha: 0.92),
+                              borderRadius: AppRadius.fullAll,
+                            ),
+                            child: Text(
+                              event.walkNote!,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: CampusHubGlassStyle.inkBody(isDark),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -1179,114 +1488,6 @@ class _VenueMapCard extends StatelessWidget {
       ),
     );
   }
-}
-
-class _CampusMapPainter extends CustomPainter {
-  const _CampusMapPainter({required this.isDark});
-
-  final bool isDark;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final gridPaint = Paint()
-      ..color = isDark
-          ? Colors.white.withValues(alpha: 0.06)
-          : const Color(0xFF334155).withValues(alpha: 0.10)
-      ..strokeWidth = 1;
-
-    canvas.drawLine(Offset(0, size.height * 0.28),
-        Offset(size.width, size.height * 0.28), gridPaint);
-    canvas.drawLine(Offset(0, size.height * 0.68),
-        Offset(size.width, size.height * 0.68), gridPaint);
-    canvas.drawLine(Offset(size.width * 0.22, 0),
-        Offset(size.width * 0.22, size.height), gridPaint);
-    canvas.drawLine(Offset(size.width * 0.58, 0),
-        Offset(size.width * 0.58, size.height), gridPaint);
-    canvas.drawLine(Offset(size.width * 0.82, 0),
-        Offset(size.width * 0.82, size.height), gridPaint);
-
-    // Building blocks
-    final bldgFill = Paint()
-      ..color = isDark
-          ? Colors.white.withValues(alpha: 0.05)
-          : Colors.white.withValues(alpha: 0.72);
-    final bldgBorder = Paint()
-      ..color = isDark
-          ? Colors.white.withValues(alpha: 0.10)
-          : const Color(0xFF6366F1).withValues(alpha: 0.22)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-
-    final r1 = RRect.fromRectAndRadius(
-      Rect.fromLTWH(size.width * 0.12, size.height * 0.36, 48, 28),
-      const Radius.circular(6),
-    );
-    final r2 = RRect.fromRectAndRadius(
-      Rect.fromLTWH(size.width * 0.69, size.height * 0.55, 60, 32),
-      const Radius.circular(6),
-    );
-    canvas.drawRRect(r1, bldgFill);
-    canvas.drawRRect(r1, bldgBorder);
-    canvas.drawRRect(r2, bldgFill);
-    canvas.drawRRect(r2, bldgBorder);
-
-    // Dashed path curve
-    final path = Path()
-      ..moveTo(size.width * 0.06, size.height * 0.82)
-      ..cubicTo(
-        size.width * 0.26,
-        size.height * 0.74,
-        size.width * 0.38,
-        size.height * 0.36,
-        size.width * 0.59,
-        size.height * 0.40,
-      )
-      ..cubicTo(
-        size.width * 0.75,
-        size.height * 0.42,
-        size.width * 0.86,
-        size.height * 0.22,
-        size.width * 0.96,
-        size.height * 0.18,
-      );
-    final pathPaint = Paint()
-      ..color = CampusHubGlassStyle.indigo.withValues(alpha: 0.55)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.6
-      ..strokeCap = StrokeCap.round;
-
-    for (final metric in path.computeMetrics()) {
-      var dist = 0.0;
-      while (dist < metric.length) {
-        canvas.drawPath(
-          metric.extractPath(dist, dist + 6),
-          pathPaint,
-        );
-        dist += 12;
-      }
-    }
-
-    // Location pin
-    final pin = Offset(size.width * 0.59, size.height * 0.40);
-    canvas.drawCircle(
-      pin,
-      18,
-      Paint()..color = CampusHubGlassStyle.crimson.withValues(alpha: 0.24),
-    );
-    canvas.drawCircle(pin, 6, Paint()..color = CampusHubGlassStyle.crimson);
-    canvas.drawCircle(
-      pin,
-      6,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _CampusMapPainter oldDelegate) =>
-      isDark != oldDelegate.isDark;
 }
 
 class _ThreadChatCard extends StatelessWidget {

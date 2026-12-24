@@ -557,14 +557,11 @@ void main() {
           expect(_findTextInsensitive('@silent_circuit'), findsWidgets);
           expect(_findTextInsensitive('@velvet_chai'), findsNothing);
 
-          // 2. Switch to Confess tab and expand an inline guess drawer.
+          // 2. Switch to Confess tab and verify confession cards render.
           await tapShellDestination(tester, 'Confess');
           expect(_findTextInsensitive('Confessions'), findsWidgets);
-          await _scrollToAndTap(tester, find.text('Reply').first);
-          expect(
-            _findTextInsensitive('YOUR ANONYMIZED GUESS'),
-            findsWidgets,
-          );
+          expect(find.text('Reply'), findsWidgets);
+          expect(find.text('View replies'), findsWidgets);
 
           // 3. Switch to Campus tab and toggle an event reminder.
           await tapShellDestination(tester, 'Campus');
@@ -585,16 +582,10 @@ void main() {
           expect(_findTextInsensitive('@silent_circuit'), findsWidgets);
           expect(_findTextInsensitive('@velvet_chai'), findsNothing);
 
-          // 5. Return to Confess and verify inline guess drawer stayed open.
+          // 5. Return to Confess and verify confessions tab state persisted.
           await tapShellDestination(tester, 'Confess');
-          await _scrollToVisible(
-            tester,
-            _findTextInsensitive('YOUR ANONYMIZED GUESS'),
-          );
-          expect(
-            _findTextInsensitive('YOUR ANONYMIZED GUESS'),
-            findsWidgets,
-          );
+          expect(_findTextInsensitive('Confessions'), findsWidgets);
+          expect(find.text('Reply'), findsWidgets);
 
           // 6. Return to Campus and verify reminder state persisted.
           await tapShellDestination(tester, 'Campus');

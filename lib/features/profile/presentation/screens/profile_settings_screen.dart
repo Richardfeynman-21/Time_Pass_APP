@@ -14,7 +14,6 @@ import '../../../../core/theme/theme_provider.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_chrome_visibility.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
-import '../../../auth/domain/models/auth_models.dart';
 import '../../domain/models/my_activity_models.dart';
 import '../../domain/models/profile_models.dart';
 import '../providers/profile_provider.dart';
@@ -181,7 +180,6 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
   Widget build(BuildContext context) {
     final profile = ref.watch(profileProvider);
     final presetsBundle = ref.watch(deckPresetsProvider);
-    final session = ref.watch(sessionProvider);
     final isGenderMissing = ref.watch(
       sessionProvider.select((s) => s.isGenderMissing),
     );
@@ -191,10 +189,7 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
             (d) => d.id == profile.activeDeckId,
             orElse: () => const MatchDeckPreset.empty(),
           );
-    final verifiedBadgeLabel = session.verifiedProfile?.mode ==
-            AuthPortalMode.alumni
-        ? 'Verified NITW alumni'
-        : 'Verified NITW student';
+    const verifiedBadgeLabel = 'Verified NITW student';
     final colors = context.trashlyColors;
     final textTheme = Theme.of(context).textTheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;

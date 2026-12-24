@@ -616,5 +616,84 @@ void main() {
         ],
       );
     });
+
+    test('filteredEvents sorts upcoming first, then live, then completed while preserving group order and priorityEvents order',
+        () {
+      CampusEvent makeEvent(String id, CampusEventLifecycle lifecycle) {
+        return CampusEvent(
+          id: id,
+          organizer: 'Student Council',
+          categoryTag: 'Campus',
+          lifecycle: lifecycle,
+          dateLabel: 'Mon, 10 Nov',
+          title: 'Event $id',
+          venueTimeLine: 'Auditorium · 6:00 PM',
+          attendeeCount: 10,
+          attendeeVerb: 'going',
+        );
+      }
+
+      final state = CampusState(
+        events: <CampusEvent>[
+          makeEvent('completed_1', CampusEventLifecycle.completed),
+          makeEvent('live_1', CampusEventLifecycle.live),
+          makeEvent('upcoming_1', CampusEventLifecycle.upcoming),
+          makeEvent('completed_2', CampusEventLifecycle.completed),
+          makeEvent('upcoming_2', CampusEventLifecycle.upcoming),
+          makeEvent('live_2', CampusEventLifecycle.live),
+        ],
+        priorityEventIds: const <String>[
+          'completed_1',
+          'live_1',
+          'upcoming_2',
+        ],
+        questions: const <AlumniQuestion>[],
+        opportunities: const <CampusOpportunity>[],
+      );
+
+      expect(
+        state.filteredEvents.map((e) => e.id).toList(),
+        <String>[
+          'upcoming_1',
+          'upcoming_2',
+          'live_1',
+          'live_2',
+          'completed_1',
+          'completed_2',
+        ],
+      );
+
+      // Status filters still return only matching events in stable order.
+      expect(
+        state
+            .copyWith(eventStatusFilter: CampusEventStatusFilter.live)
+            .filteredEvents
+            .map((e) => e.id)
+            .toList(),
+        <String>['live_1', 'live_2'],
+      );
+      expect(
+        state
+            .copyWith(eventStatusFilter: CampusEventStatusFilter.upcoming)
+            .filteredEvents
+            .map((e) => e.id)
+            .toList(),
+        <String>['upcoming_1', 'upcoming_2'],
+      );
+      expect(
+        state
+            .copyWith(eventStatusFilter: CampusEventStatusFilter.completed)
+            .filteredEvents
+            .map((e) => e.id)
+            .toList(),
+        <String>['completed_1', 'completed_2'],
+      );
+
+      // Backend priority_event_ids contract remains untouched.
+      expect(
+        state.priorityEvents.map((e) => e.id).toList(),
+        <String>['completed_1', 'live_1', 'upcoming_2'],
+      );
+    });
   });
 }

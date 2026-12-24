@@ -23,13 +23,71 @@ enum CampusEventStatusFilter {
   final String label;
 }
 
+/// Physical vs non-physical location classification for a [CampusEvent].
+enum CampusVenueMode {
+  physical,
+  online,
+  hybrid,
+  tba;
+
+  static final RegExp _onlinePattern = RegExp(
+    r'\b(online|virtual|zoom|google\s*meet|meet\.google|ms\s*teams|microsoft\s*teams|webex|discord|youtube\s*live|livestream|live\s*stream|webinar|remote|wfh|work\s*from\s*home|instagram\s*live|anywhere)\b',
+    caseSensitive: false,
+  );
+
+  static final RegExp _tbaPattern = RegExp(
+    r'\b(tba|tbd|tbc|to\s*be\s*announced|to\s*be\s*decided|to\s*be\s*confirmed|not\s*announced|coming\s*soon|pending)\b',
+    caseSensitive: false,
+  );
+
+  static CampusVenueMode classify(String rawVenue) {
+    final trimmed = rawVenue.trim();
+    if (trimmed.isEmpty || trimmed == '-' || trimmed == '—') {
+      return CampusVenueMode.tba;
+    }
+    final lower = trimmed.toLowerCase();
+    final hasHybrid = lower.contains('hybrid');
+    final hasOnline = _onlinePattern.hasMatch(lower) ||
+        lower.contains('http://') ||
+        lower.contains('https://');
+    if (hasHybrid) return CampusVenueMode.hybrid;
+    if (hasOnline) {
+      // Distinguish "Auditorium + Online" (hybrid) from pure "Online / Zoom".
+      final stripped = lower
+          .replaceAll(_onlinePattern, '')
+          .replaceAll(RegExp(r'[\s·,|/+&\-()]+'), '');
+      if (stripped.length >= 6 &&
+          !stripped.contains('link') &&
+          !stripped.contains('meeting') &&
+          !stripped.contains('event') &&
+          !stripped.contains('session') &&
+          !stripped.contains('platform') &&
+          !stripped.contains('mode') &&
+          !stripped.contains('via') &&
+          !stripped.contains('only')) {
+        return CampusVenueMode.hybrid;
+      }
+      return CampusVenueMode.online;
+    }
+    if (_tbaPattern.hasMatch(lower)) {
+      return CampusVenueMode.tba;
+    }
+    return CampusVenueMode.physical;
+  }
+}
+
 /// Lifecycle status of a single [CampusEvent].
 enum CampusEventLifecycle {
   live,
   upcoming,
   completed;
 
-  static CampusEventLifecycle parse({
+  static const Duration defaultAssumedDuration = Duration(hours: 2);
+
+  /// Parses an explicit status string (`completed`, `ended`, `live`, etc.).
+  /// Returns `null` when the string is absent or ambiguous so callers can fall
+  /// back to event timestamps.
+  static CampusEventLifecycle? parseExplicitStatus({
     String? rawStatus,
     String? statusLabel,
   }) {
@@ -37,16 +95,296 @@ enum CampusEventLifecycle {
     if (combined.contains('completed') ||
         combined.contains('ended') ||
         combined.contains('past') ||
-        combined.contains('closed')) {
+        combined.contains('closed') ||
+        combined.contains('cancelled') ||
+        combined.contains('canceled')) {
       return CampusEventLifecycle.completed;
     }
     if (combined.contains('live now') ||
         combined.contains('happening') ||
-        RegExp(r'\blive\b').hasMatch(combined) &&
-            !combined.contains('live soon')) {
+        (RegExp(r'\blive\b').hasMatch(combined) &&
+            !combined.contains('live soon'))) {
       return CampusEventLifecycle.live;
     }
+    if (combined.contains('upcoming') || combined.contains('scheduled')) {
+      return CampusEventLifecycle.upcoming;
+    }
+    return null;
+  }
+
+  /// Resolves lifecycle status using real event timestamps when available,
+  /// falling back to explicit status strings and human-readable date/time text.
+  static CampusEventLifecycle resolve({
+    String? rawStatus,
+    String? statusLabel,
+    DateTime? startsAt,
+    DateTime? endsAt,
+    String? dateLabel,
+    String? timeLabel,
+    String? venueTimeLine,
+    DateTime? now,
+  }) {
+    final referenceNow = now ?? DateTime.now();
+    final explicit = parseExplicitStatus(
+      rawStatus: rawStatus,
+      statusLabel: statusLabel,
+    );
+
+    // Explicitly completed/cancelled always wins.
+    if (explicit == CampusEventLifecycle.completed) {
+      return CampusEventLifecycle.completed;
+    }
+
+    // Structured ISO timestamps are authoritative when present.
+    if (startsAt != null || endsAt != null) {
+      return classifyFromWindow(
+        startsAt: startsAt,
+        endsAt: endsAt,
+        now: referenceNow,
+      );
+    }
+
+    // Respect explicit status labels (e.g. demo/server-curated "Live Now" or "Upcoming").
+    if (explicit != null) {
+      return explicit;
+    }
+
+    // Fall back to parsing human-readable date/time labels (e.g. "Today · 5:30 PM").
+    final inferred = inferWindowFromLabels(
+      dateLabel: dateLabel,
+      timeLabel: timeLabel,
+      venueTimeLine: venueTimeLine,
+      now: referenceNow,
+    );
+    if (inferred != null) {
+      if (!inferred.hasClockTime) {
+        final today = DateTime(
+          referenceNow.year,
+          referenceNow.month,
+          referenceNow.day,
+        );
+        final eventDay = DateTime(
+          inferred.startsAt.year,
+          inferred.startsAt.month,
+          inferred.startsAt.day,
+        );
+        if (eventDay.isBefore(today)) return CampusEventLifecycle.completed;
+        return CampusEventLifecycle.upcoming;
+      }
+      return classifyFromWindow(
+        startsAt: inferred.startsAt,
+        endsAt: inferred.endsAt,
+        now: referenceNow,
+      );
+    }
+
     return CampusEventLifecycle.upcoming;
+  }
+
+  /// Backward-compatible status parser used across models and tests.
+  static CampusEventLifecycle parse({
+    String? rawStatus,
+    String? statusLabel,
+    DateTime? startsAt,
+    DateTime? endsAt,
+    String? dateLabel,
+    String? timeLabel,
+    String? venueTimeLine,
+    DateTime? now,
+  }) =>
+      resolve(
+        rawStatus: rawStatus,
+        statusLabel: statusLabel,
+        startsAt: startsAt,
+        endsAt: endsAt,
+        dateLabel: dateLabel,
+        timeLabel: timeLabel,
+        venueTimeLine: venueTimeLine,
+        now: now,
+      );
+
+  /// Classifies a concrete `[startsAt, endsAt]` window against [now].
+  static CampusEventLifecycle classifyFromWindow({
+    DateTime? startsAt,
+    DateTime? endsAt,
+    DateTime? now,
+  }) {
+    final ref = now ?? DateTime.now();
+    if (startsAt == null && endsAt == null) return CampusEventLifecycle.upcoming;
+    if (startsAt == null && endsAt != null) {
+      return ref.isBefore(endsAt)
+          ? CampusEventLifecycle.live
+          : CampusEventLifecycle.completed;
+    }
+    final start = startsAt!;
+    final effectiveEnd = (endsAt != null && !endsAt.isBefore(start))
+        ? endsAt
+        : start.add(defaultAssumedDuration);
+    if (ref.isBefore(start)) return CampusEventLifecycle.upcoming;
+    if (ref.isBefore(effectiveEnd)) return CampusEventLifecycle.live;
+    return CampusEventLifecycle.completed;
+  }
+
+  /// Attempts to parse an ISO-8601 timestamp string or epoch milliseconds.
+  static DateTime? parseTimestamp(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is DateTime) return raw;
+    if (raw is num) {
+      final value = raw.toInt();
+      if (value <= 0) return null;
+      // Treat seconds (< 10^12) and milliseconds (>= 10^12).
+      final ms = value < 1000000000000 ? value * 1000 : value;
+      return DateTime.fromMillisecondsSinceEpoch(ms);
+    }
+    final text = raw.toString().trim();
+    if (text.isEmpty) return null;
+    // Normalize "YYYY-MM-DD HH:MM(:SS)" to ISO format.
+    final normalized = text.contains(' ') &&
+            RegExp(r'^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}').hasMatch(text)
+        ? text.replaceFirst(' ', 'T')
+        : text;
+    return DateTime.tryParse(normalized);
+  }
+
+  /// Parses free-text event date & time labels (e.g. `"Today"`, `"24 Dec"`,
+  /// `"Sat, 14 Nov"`, `"5:30 PM - 8:00 PM"`) into a local time window.
+  static ({DateTime startsAt, DateTime? endsAt, bool hasClockTime})?
+      inferWindowFromLabels({
+    String? dateLabel,
+    String? timeLabel,
+    String? venueTimeLine,
+    DateTime? now,
+  }) {
+    final ref = now ?? DateTime.now();
+    final rawDate = (dateLabel ?? '').trim();
+    if (rawDate.isEmpty) return null;
+
+    final parsedDate = _parseHumanDate(rawDate, ref);
+    if (parsedDate == null) return null;
+
+    final timeSource = (timeLabel != null && timeLabel.trim().isNotEmpty)
+        ? timeLabel.trim()
+        : (venueTimeLine ?? '').trim();
+    final timeMatches = _timeRegex.allMatches(timeSource).toList();
+    if (timeMatches.isEmpty) {
+      return (startsAt: parsedDate, endsAt: null, hasClockTime: false);
+    }
+
+    final startClock = _parseClockMatch(timeMatches.first);
+    if (startClock == null) {
+      return (startsAt: parsedDate, endsAt: null, hasClockTime: false);
+    }
+    final start = DateTime(
+      parsedDate.year,
+      parsedDate.month,
+      parsedDate.day,
+      startClock.$1,
+      startClock.$2,
+    );
+
+    DateTime? end;
+    if (timeMatches.length >= 2) {
+      final endClock = _parseClockMatch(timeMatches[1]);
+      if (endClock != null) {
+        var candidate = DateTime(
+          parsedDate.year,
+          parsedDate.month,
+          parsedDate.day,
+          endClock.$1,
+          endClock.$2,
+        );
+        if (candidate.isBefore(start)) {
+          candidate = candidate.add(const Duration(days: 1));
+        }
+        end = candidate;
+      }
+    }
+
+    return (startsAt: start, endsAt: end, hasClockTime: true);
+  }
+
+  static final RegExp _timeRegex = RegExp(
+    r'\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b',
+    caseSensitive: false,
+  );
+
+  static (int, int)? _parseClockMatch(RegExpMatch m) {
+    final hourRaw = int.tryParse(m.group(1) ?? '');
+    final minuteRaw = int.tryParse(m.group(2) ?? '0') ?? 0;
+    final meridiem = m.group(3)?.toLowerCase();
+    // Skip bare numbers with neither colon nor am/pm (e.g. room numbers "101").
+    if (hourRaw == null || (m.group(2) == null && meridiem == null)) {
+      return null;
+    }
+    if (minuteRaw < 0 || minuteRaw > 59) return null;
+    var hour = hourRaw;
+    if (meridiem == 'pm' && hour < 12) hour += 12;
+    if (meridiem == 'am' && hour == 12) hour = 0;
+    if (hour < 0 || hour > 23) return null;
+    return (hour, minuteRaw);
+  }
+
+  static const Map<String, int> _monthMap = <String, int>{
+    'jan': 1, 'january': 1,
+    'feb': 2, 'february': 2,
+    'mar': 3, 'march': 3,
+    'apr': 4, 'april': 4,
+    'may': 5,
+    'jun': 6, 'june': 6,
+    'jul': 7, 'july': 7,
+    'aug': 8, 'august': 8,
+    'sep': 9, 'sept': 9, 'september': 9,
+    'oct': 10, 'october': 10,
+    'nov': 11, 'november': 11,
+    'dec': 12, 'december': 12,
+  };
+
+  static DateTime? _parseHumanDate(String raw, DateTime ref) {
+    final lower = raw.toLowerCase();
+    if (lower.contains('today') || lower.contains('tonight')) {
+      return DateTime(ref.year, ref.month, ref.day);
+    }
+    if (lower.contains('tomorrow')) {
+      final d = ref.add(const Duration(days: 1));
+      return DateTime(d.year, d.month, d.day);
+    }
+    if (lower.contains('yesterday')) {
+      final d = ref.subtract(const Duration(days: 1));
+      return DateTime(d.year, d.month, d.day);
+    }
+
+    final iso = DateTime.tryParse(raw);
+    if (iso != null) {
+      return DateTime(iso.year, iso.month, iso.day);
+    }
+
+    final dayMonth = RegExp(
+      r'\b(\d{1,2})\s+([a-z]{3,9})(?:[,\s]+(\d{4}))?\b',
+      caseSensitive: false,
+    ).firstMatch(raw);
+    if (dayMonth != null) {
+      final day = int.tryParse(dayMonth.group(1) ?? '');
+      final month = _monthMap[dayMonth.group(2)!.toLowerCase()];
+      final year = int.tryParse(dayMonth.group(3) ?? '') ?? ref.year;
+      if (day != null && month != null && day >= 1 && day <= 31) {
+        return DateTime(year, month, day);
+      }
+    }
+
+    final monthDay = RegExp(
+      r'\b([a-z]{3,9})\s+(\d{1,2})(?:[,\s]+(\d{4}))?\b',
+      caseSensitive: false,
+    ).firstMatch(raw);
+    if (monthDay != null) {
+      final month = _monthMap[monthDay.group(1)!.toLowerCase()];
+      final day = int.tryParse(monthDay.group(2) ?? '');
+      final year = int.tryParse(monthDay.group(3) ?? '') ?? ref.year;
+      if (day != null && month != null && day >= 1 && day <= 31) {
+        return DateTime(year, month, day);
+      }
+    }
+
+    return null;
   }
 }
 
@@ -391,6 +729,8 @@ class CampusEvent {
     this.isOfficial = true,
     this.statusLabel,
     this.lifecycle = CampusEventLifecycle.upcoming,
+    this.startsAt,
+    this.endsAt,
     this.isUpdated = false,
     this.isWaitlist = false,
     this.countdownLabel,
@@ -415,6 +755,8 @@ class CampusEvent {
   final String categoryTag;
   final String? statusLabel;
   final CampusEventLifecycle lifecycle;
+  final DateTime? startsAt;
+  final DateTime? endsAt;
   final bool isUpdated;
   final bool isWaitlist;
   final String? countdownLabel;
@@ -439,8 +781,15 @@ class CampusEvent {
   /// Extracted venue segment from [venueTimeLine].
   String get venueName {
     final parts = venueTimeLine.split('·');
-    return parts.first.trim().isEmpty ? 'NITW Campus' : parts.first.trim();
+    return parts.first.trim().isEmpty ? 'Location TBA' : parts.first.trim();
   }
+
+  /// Classifies whether this event is in-person, online, hybrid, or TBA.
+  CampusVenueMode get venueMode => CampusVenueMode.classify(venueName);
+
+  bool get isPhysicalLocation =>
+      venueMode == CampusVenueMode.physical ||
+      venueMode == CampusVenueMode.hybrid;
 
   /// Extracted time segment from [venueTimeLine], if present.
   String? get timeLabel {
@@ -469,14 +818,31 @@ class CampusEvent {
     return isVerifiedOrganizer ? 'Club - Verified' : organizer;
   }
 
-  bool matchesFilter(CampusEventStatusFilter filter) {
+  /// Resolves the live lifecycle category using current time when timestamps
+  /// are available on the event.
+  CampusEventLifecycle effectiveLifecycle({DateTime? now}) {
+    if (startsAt != null || endsAt != null) {
+      if (lifecycle == CampusEventLifecycle.completed) {
+        return CampusEventLifecycle.completed;
+      }
+      return CampusEventLifecycle.classifyFromWindow(
+        startsAt: startsAt,
+        endsAt: endsAt,
+        now: now,
+      );
+    }
+    return lifecycle;
+  }
+
+  bool matchesFilter(CampusEventStatusFilter filter, {DateTime? now}) {
+    final current = effectiveLifecycle(now: now);
     return switch (filter) {
       CampusEventStatusFilter.all => true,
-      CampusEventStatusFilter.live => lifecycle == CampusEventLifecycle.live,
+      CampusEventStatusFilter.live => current == CampusEventLifecycle.live,
       CampusEventStatusFilter.upcoming =>
-        lifecycle == CampusEventLifecycle.upcoming,
+        current == CampusEventLifecycle.upcoming,
       CampusEventStatusFilter.completed =>
-        lifecycle == CampusEventLifecycle.completed,
+        current == CampusEventLifecycle.completed,
     };
   }
 
@@ -577,6 +943,16 @@ class CampusEvent {
         .map(CampusEventThreadMessage.fromJson)
         .toList(growable: false);
 
+    final startsAt = CampusEventLifecycle.parseTimestamp(
+      json['starts_at'] ?? json['start_time'] ?? json['start_at'],
+    );
+    final endsAt = CampusEventLifecycle.parseTimestamp(
+      json['ends_at'] ?? json['end_time'] ?? json['end_at'],
+    );
+    final dateLabel = readStr(
+      const <String>['date_label', 'dateLabel', 'event_date', 'date'],
+    );
+
     return CampusEvent(
       id: readStr(const <String>['id', 'event_id']),
       organizer: organizer,
@@ -597,9 +973,16 @@ class CampusEvent {
         'Campus Event',
       ),
       statusLabel: statusLabel,
-      lifecycle: CampusEventLifecycle.parse(
+      startsAt: startsAt,
+      endsAt: endsAt,
+      lifecycle: CampusEventLifecycle.resolve(
         rawStatus: rawLifecycle,
         statusLabel: statusLabel,
+        startsAt: startsAt,
+        endsAt: endsAt,
+        dateLabel: dateLabel,
+        timeLabel: timeStr,
+        venueTimeLine: venueTimeLine,
       ),
       isUpdated: readBool(
         const <String>['is_updated', 'isUpdated'],
@@ -613,9 +996,7 @@ class CampusEvent {
       countdownLabel: readOptStr(
         const <String>['countdown_label', 'countdownLabel', 'starts_in'],
       ),
-      dateLabel: readStr(
-        const <String>['date_label', 'dateLabel', 'event_date', 'date'],
-      ),
+      dateLabel: dateLabel,
       title: readStr(const <String>['title', 'name']),
       venueTimeLine: venueTimeLine,
       subtitle: readOptStr(
@@ -672,6 +1053,8 @@ class CampusEvent {
     String? categoryTag,
     String? statusLabel,
     CampusEventLifecycle? lifecycle,
+    DateTime? startsAt,
+    DateTime? endsAt,
     bool? isUpdated,
     bool? isWaitlist,
     String? countdownLabel,
@@ -701,6 +1084,8 @@ class CampusEvent {
       categoryTag: categoryTag ?? this.categoryTag,
       statusLabel: statusLabel ?? this.statusLabel,
       lifecycle: lifecycle ?? this.lifecycle,
+      startsAt: startsAt ?? this.startsAt,
+      endsAt: endsAt ?? this.endsAt,
       isUpdated: isUpdated ?? this.isUpdated,
       isWaitlist: isWaitlist ?? this.isWaitlist,
       countdownLabel: countdownLabel ?? this.countdownLabel,
@@ -728,6 +1113,8 @@ class CampusEvent {
   Map<String, dynamic> toJson() => <String, dynamic>{
         'id': id,
         'organizer': organizer,
+        if (startsAt != null) 'starts_at': startsAt!.toIso8601String(),
+        if (endsAt != null) 'ends_at': endsAt!.toIso8601String(),
         'is_verified_organizer': isVerifiedOrganizer,
         'is_official': isOfficial,
         'category_tag': categoryTag,
@@ -865,6 +1252,8 @@ class CampusOpportunity {
     this.closingProgress,
     this.daysRemaining,
     this.description,
+    this.imageUrl,
+    this.createdAt,
     this.applyUrl,
     this.selectionProcess = const <String>[],
     this.importantDates = const <CampusOpportunityDate>[],
@@ -887,6 +1276,8 @@ class CampusOpportunity {
   final double? closingProgress;
   final int? daysRemaining;
   final String? description;
+  final String? imageUrl;
+  final DateTime? createdAt;
   final String? applyUrl;
   final List<String> selectionProcess;
   final List<CampusOpportunityDate> importantDates;
@@ -1007,6 +1398,18 @@ class CampusOpportunity {
         ?.toString()
         .trim();
 
+    final rawDescription = json['description']?.toString().trim();
+    final rawImageUrl =
+        (json['image_url'] ?? json['imageUrl'])?.toString().trim();
+    final createdAt = CampusEventLifecycle.parseTimestamp(
+      json['created_at'] ??
+          json['createdAt'] ??
+          json['uploaded_at'] ??
+          json['posted_at'] ??
+          json['published_at'] ??
+          json['updated_at'],
+    );
+
     return CampusOpportunity(
       id: json['id']?.toString() ?? '',
       organization: json['organization'] as String? ?? '',
@@ -1025,7 +1428,13 @@ class CampusOpportunity {
       closingCountdown: json['closing_countdown'] as String?,
       closingProgress: parsedProgress is num ? parsedProgress.toDouble() : null,
       daysRemaining: parsedDays is num ? parsedDays.toInt() : null,
-      description: json['description'] as String?,
+      description:
+          (rawDescription != null && rawDescription.isNotEmpty)
+              ? rawDescription
+              : null,
+      imageUrl:
+          (rawImageUrl != null && rawImageUrl.isNotEmpty) ? rawImageUrl : null,
+      createdAt: createdAt,
       applyUrl:
           (rawApplyUrl != null && rawApplyUrl.isNotEmpty) ? rawApplyUrl : null,
       selectionProcess: rawSelection
@@ -1058,6 +1467,8 @@ class CampusOpportunity {
     double? closingProgress,
     int? daysRemaining,
     String? description,
+    String? imageUrl,
+    DateTime? createdAt,
     String? applyUrl,
     List<String>? selectionProcess,
     List<CampusOpportunityDate>? importantDates,
@@ -1080,11 +1491,66 @@ class CampusOpportunity {
       closingProgress: closingProgress ?? this.closingProgress,
       daysRemaining: daysRemaining ?? this.daysRemaining,
       description: description ?? this.description,
+      imageUrl: imageUrl ?? this.imageUrl,
+      createdAt: createdAt ?? this.createdAt,
       applyUrl: applyUrl ?? this.applyUrl,
       selectionProcess: selectionProcess ?? this.selectionProcess,
       importantDates: importantDates ?? this.importantDates,
     );
   }
+}
+
+/// Stably sorts campus opportunities newest-first by [CampusOpportunity.createdAt]
+/// (preserving backend order when timestamps are missing or tied).
+List<CampusOpportunity> sortCampusOpportunitiesNewestFirst(
+  Iterable<CampusOpportunity> opportunities,
+) {
+  final indexed = opportunities.toList(growable: false).asMap().entries.toList();
+  final hasAnyTimestamp = indexed.any((e) => e.value.createdAt != null);
+  if (!hasAnyTimestamp) {
+    return List<CampusOpportunity>.unmodifiable(opportunities);
+  }
+  indexed.sort((a, b) {
+    final ta = a.value.createdAt;
+    final tb = b.value.createdAt;
+    if (ta != null && tb != null) {
+      final cmp = tb.compareTo(ta);
+      if (cmp != 0) return cmp;
+    } else if (ta != null) {
+      return -1;
+    } else if (tb != null) {
+      return 1;
+    }
+    return a.key.compareTo(b.key);
+  });
+  return List<CampusOpportunity>.unmodifiable(
+    indexed.map((e) => e.value),
+  );
+}
+
+/// Stably sorts campus events so [CampusEventLifecycle.upcoming] appear first
+/// at the top, followed by [CampusEventLifecycle.live] and
+/// [CampusEventLifecycle.completed] at the bottom, preserving relative order
+/// within each lifecycle group.
+List<CampusEvent> sortCampusEventsByLifecycle(Iterable<CampusEvent> events) {
+  final upcoming = <CampusEvent>[];
+  final live = <CampusEvent>[];
+  final completed = <CampusEvent>[];
+  for (final event in events) {
+    switch (event.lifecycle) {
+      case CampusEventLifecycle.upcoming:
+        upcoming.add(event);
+      case CampusEventLifecycle.live:
+        live.add(event);
+      case CampusEventLifecycle.completed:
+        completed.add(event);
+    }
+  }
+  return List<CampusEvent>.unmodifiable(<CampusEvent>[
+    ...upcoming,
+    ...live,
+    ...completed,
+  ]);
 }
 
 /// Immutable state for the Official Campus Hub feature.
@@ -1146,9 +1612,9 @@ class CampusState {
   bool isOpportunitySaved(String opportunityId) =>
       savedOpportunityIds.contains(opportunityId);
 
-  List<CampusEvent> get filteredEvents => events
-      .where((e) => e.matchesFilter(eventStatusFilter))
-      .toList(growable: false);
+  List<CampusEvent> get filteredEvents => sortCampusEventsByLifecycle(
+        events.where((e) => e.matchesFilter(eventStatusFilter)),
+      );
 
   /// Priority events ordered strictly by backend `priority_event_ids`.
   List<CampusEvent> get priorityEvents {
@@ -1174,9 +1640,10 @@ class CampusState {
       .where((e) => e.lifecycle == CampusEventLifecycle.live)
       .toList(growable: false);
 
-  List<CampusOpportunity> get filteredOpportunities => opportunities
-      .where((o) => o.matchesFilter(opportunityFilter))
-      .toList(growable: false);
+  List<CampusOpportunity> get filteredOpportunities =>
+      sortCampusOpportunitiesNewestFirst(
+        opportunities.where((o) => o.matchesFilter(opportunityFilter)),
+      );
 
   CampusState copyWith({
     CampusHubTab? activeTab,

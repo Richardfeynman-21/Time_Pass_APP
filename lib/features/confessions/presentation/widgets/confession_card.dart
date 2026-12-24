@@ -1,109 +1,39 @@
-import 'dart:async' show unawaited;
-
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
-import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_button.dart';
 import '../../../../core/widgets/trashly_gender_tag.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
 import '../../domain/models/confession_models.dart';
 import 'confession_glass_style.dart';
 
-/// Callback invoked when the user submits a guess from the inline drawer.
-/// Returns `null` on success or a validation error message if rejected.
-typedef SubmitGuessCallback = Future<String?> Function(String rawGuess);
-
 /// Liquid Glass campus confession card with Playfair Display quote typography,
-/// category-tinted glass variants, color-coded clue chips, and inline guess drawer.
-class ConfessionCard extends StatefulWidget {
+/// category-tinted glass variants, color-coded clue chips, and actions that open
+/// the View Replies / Guesses screen with its docked anonymous reply bar.
+class ConfessionCard extends StatelessWidget {
   const ConfessionCard({
     super.key,
     required this.item,
-    required this.isDrawerOpen,
-    required this.onToggleDrawer,
     required this.onViewGuesses,
-    required this.onSubmitGuess,
+    required this.onReply,
     this.onMoreOptions,
     this.customClues,
     this.canDropGuess = true,
   });
 
   final ConfessionItem item;
-  final bool isDrawerOpen;
-  final VoidCallback onToggleDrawer;
   final VoidCallback onViewGuesses;
-  final SubmitGuessCallback onSubmitGuess;
+  final VoidCallback onReply;
   final VoidCallback? onMoreOptions;
   final List<String>? customClues;
   final bool canDropGuess;
 
   @override
-  State<ConfessionCard> createState() => _ConfessionCardState();
-}
-
-class _ConfessionCardState extends State<ConfessionCard> {
-  late final TextEditingController _guessController;
-  String? _guessError;
-  bool _isSubmitting = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _guessController = TextEditingController();
-  }
-
-  @override
-  void didUpdateWidget(covariant ConfessionCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.isDrawerOpen && !widget.isDrawerOpen && _guessError != null) {
-      _guessError = null;
-    }
-  }
-
-  @override
-  void dispose() {
-    _guessController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _handleSubmit() async {
-    if (_isSubmitting) return;
-    setState(() => _isSubmitting = true);
-    final error = await widget.onSubmitGuess(_guessController.text);
-    if (!mounted) return;
-    if (error != null) {
-      unawaited(HapticFeedback.heavyImpact());
-      setState(() {
-        _isSubmitting = false;
-        _guessError = error;
-      });
-      return;
-    }
-
-    unawaited(HapticFeedback.lightImpact());
-    _guessController.clear();
-    setState(() {
-      _isSubmitting = false;
-      _guessError = null;
-    });
-    showStitchToast(
-      context,
-      'Guess added anonymously.',
-      icon: Icons.check_circle,
-    );
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final colors = context.trashlyColors;
     final textTheme = Theme.of(context).textTheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final item = widget.item;
     final isNglLight = !isDark && item.category == ConfessionCategory.ngl;
     final inkPrimary =
         isNglLight ? Colors.white : ConfessionGlassStyle.inkPrimary(isDark);
@@ -116,10 +46,9 @@ class _ConfessionCardState extends State<ConfessionCard> {
             ? Colors.white.withValues(alpha: 0.08)
             : const Color(0xFF0B0D14).withValues(alpha: 0.07));
 
-    final customClues = widget.customClues;
     final hasStandardClues = customClues == null &&
         (item.firstLetterClue.isNotEmpty || item.branchClue.isNotEmpty);
-    final hasCustomClues = customClues != null && customClues.isNotEmpty;
+    final hasCustomClues = customClues != null && customClues!.isNotEmpty;
     final hasAnyClues = hasStandardClues || hasCustomClues;
 
     final usesEditorialSerif = item.category != ConfessionCategory.vent &&
@@ -199,14 +128,14 @@ class _ConfessionCardState extends State<ConfessionCard> {
                   label: '#${item.number}',
                   highlighted: item.isFeatured,
                 ),
-                if (widget.onMoreOptions != null)
+                if (onMoreOptions != null)
                   TrashlyIconButton(
                     icon: Icons.more_horiz,
                     semanticLabel: 'Confession options',
                     iconSize: 18,
                     visualSize: 32,
                     iconColor: inkMuted,
-                    onPressed: widget.onMoreOptions,
+                    onPressed: onMoreOptions,
                   ),
               ],
             ),
@@ -262,7 +191,7 @@ class _ConfessionCardState extends State<ConfessionCard> {
                   const SizedBox(width: AppSpacing.xs),
                   if (hasCustomClues)
                     Text(
-                      '${customClues.length} ${customClues.length == 1 ? 'clue' : 'clues'}',
+                      '${customClues!.length} ${customClues!.length == 1 ? 'clue' : 'clues'}',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -378,10 +307,10 @@ class _ConfessionCardState extends State<ConfessionCard> {
                     backgroundColor: ConfessionGlassStyle.subtlePillBg(isDark),
                     foregroundColor: inkPrimary,
                     borderColor: ConfessionGlassStyle.subtlePillBorder(isDark),
-                    onPressed: widget.onViewGuesses,
+                    onPressed: onViewGuesses,
                   ),
                 ),
-                if (widget.canDropGuess) ...<Widget>[
+                if (canDropGuess) ...<Widget>[
                   const SizedBox(width: AppSpacing.xs),
                   Flexible(
                     flex: 2,
@@ -393,217 +322,12 @@ class _ConfessionCardState extends State<ConfessionCard> {
                       foregroundColor: Colors.white,
                       borderColor:
                           ConfessionGlassStyle.activePillBorder(isDark),
-                      trailingIcon: widget.isDrawerOpen
-                          ? Icons.expand_less
-                          : Icons.arrow_forward,
-                      onPressed: widget.onToggleDrawer,
+                      trailingIcon: Icons.arrow_forward,
+                      onPressed: onReply,
                     ),
                   ),
                 ],
               ],
-            ),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
-              child: widget.isDrawerOpen
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: AppSpacing.md),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.05)
-                              : const Color(0xFF0B0D14).withValues(alpha: 0.04),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: isDark
-                                ? Colors.white.withValues(alpha: 0.14)
-                                : const Color(0xFF0B0D14).withValues(alpha: 0.08),
-                            width: 1,
-                          ),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(AppSpacing.md),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              SizedBox(
-                                width: double.infinity,
-                                child: Wrap(
-                                  spacing: AppSpacing.xs,
-                                  runSpacing: AppSpacing.xxs,
-                                  alignment: WrapAlignment.spaceBetween,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: <Widget>[
-                                    Text(
-                                      'YOUR ANONYMIZED GUESS',
-                                      style: textTheme.labelSmall?.copyWith(
-                                        color: inkPrimary,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: 0.6,
-                                      ),
-                                    ),
-                                    Text(
-                                      'Masked with auto-assigned alias',
-                                      style: textTheme.labelSmall?.copyWith(
-                                        color: inkMuted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.xs),
-                              Container(
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? const Color(0xFF141418)
-                                      : Colors.white,
-                                  borderRadius: AppRadius.fullAll,
-                                  border: Border.all(
-                                    color: _guessError != null
-                                        ? colors.error
-                                        : (isDark
-                                            ? Colors.white
-                                                .withValues(alpha: 0.12)
-                                            : const Color(0xFF0B0D14)
-                                                .withValues(alpha: 0.10)),
-                                    width: 1,
-                                  ),
-                                ),
-                                padding:
-                                    const EdgeInsets.only(left: 14, right: 4),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: <Widget>[
-                                    Expanded(
-                                      child: TextField(
-                                        key: ValueKey<String>(
-                                          'inline_guess_field_${item.id}',
-                                        ),
-                                        controller: _guessController,
-                                        minLines: 1,
-                                        maxLines: 2,
-                                        textInputAction: TextInputAction.send,
-                                        style: textTheme.bodySmall?.copyWith(
-                                          fontSize: 14,
-                                          height: 1.25,
-                                          color: inkPrimary,
-                                        ),
-                                        onChanged: (_) {
-                                          if (_guessError != null) {
-                                            setState(() {
-                                              _guessError = null;
-                                            });
-                                          }
-                                        },
-                                        onSubmitted: (_) =>
-                                            unawaited(_handleSubmit()),
-                                        decoration: InputDecoration(
-                                          isDense: true,
-                                          filled: false,
-                                          constraints: const BoxConstraints(),
-                                          border: InputBorder.none,
-                                          enabledBorder: InputBorder.none,
-                                          focusedBorder: InputBorder.none,
-                                          hintText:
-                                              'Tag someone like @aarav_k or clue...',
-                                          hintStyle:
-                                              textTheme.bodySmall?.copyWith(
-                                            fontSize: 13.5,
-                                            height: 1.25,
-                                            color: inkMuted,
-                                          ),
-                                          contentPadding:
-                                              const EdgeInsets.symmetric(
-                                            vertical: 8,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    Semantics(
-                                      button: true,
-                                      label: 'Send',
-                                      child: Material(
-                                        color: Colors.transparent,
-                                        child: InkWell(
-                                          onTap: _isSubmitting
-                                              ? null
-                                              : () => unawaited(_handleSubmit()),
-                                          borderRadius: AppRadius.fullAll,
-                                          child: ConstrainedBox(
-                                            constraints: const BoxConstraints(
-                                              minWidth:
-                                                  AppSpacing.minTouchTarget,
-                                              minHeight:
-                                                  AppSpacing.minTouchTarget,
-                                            ),
-                                            child: Center(
-                                              widthFactor: 1.0,
-                                              heightFactor: 1.0,
-                                              child: Container(
-                                                height: 34,
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 14,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  gradient: ConfessionGlassStyle
-                                                      .activeCrimsonGradient(),
-                                                  borderRadius:
-                                                      AppRadius.fullAll,
-                                                  border: Border.all(
-                                                    color: ConfessionGlassStyle
-                                                        .activePillBorder(
-                                                            isDark),
-                                                    width: 1,
-                                                  ),
-                                                ),
-                                                alignment: Alignment.center,
-                                                child: _isSubmitting
-                                                    ? const SizedBox.square(
-                                                        dimension: 15,
-                                                        child:
-                                                            CircularProgressIndicator(
-                                                          strokeWidth: 2,
-                                                          color: Colors.white,
-                                                        ),
-                                                      )
-                                                    : const Text(
-                                                        'Send',
-                                                        style: TextStyle(
-                                                          fontSize: 12.5,
-                                                          fontWeight:
-                                                              FontWeight.w700,
-                                                          color: Colors.white,
-                                                        ),
-                                                      ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (_guessError != null) ...<Widget>[
-                                const SizedBox(height: 6),
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 12),
-                                  child: Text(
-                                    _guessError!,
-                                    style: textTheme.labelSmall?.copyWith(
-                                      color: colors.error,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    )
-                  : const SizedBox.shrink(),
             ),
           ],
         ),

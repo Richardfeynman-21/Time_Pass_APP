@@ -52,6 +52,29 @@ abstract final class CampusMapStyleBuilder {
     return jsonEncode(style);
   }
 
+  /// Returns `true` when the style JSON already contains a `symbol` layer with
+  /// a `text-field` (meaning native MapLibre text labels are active).
+  static bool styleHasNativeTextLabels(String styleJson) {
+    try {
+      final decoded = jsonDecode(styleJson);
+      if (decoded is! Map<String, dynamic>) return false;
+      final layers = decoded['layers'];
+      if (layers is! List<dynamic>) return false;
+      for (final layer in layers) {
+        if (layer is! Map<String, dynamic>) continue;
+        if (layer['type'] != 'symbol') continue;
+        final layout = layer['layout'];
+        if (layout is Map<String, dynamic> &&
+            layout.containsKey('text-field')) {
+          return true;
+        }
+      }
+    } catch (_) {
+      return false;
+    }
+    return false;
+  }
+
   static String _rewriteLocalUrls(String rawJson, LocalMapManifest manifest) {
     final decoded = jsonDecode(rawJson);
     if (decoded is! Map<String, dynamic>) return rawJson;
@@ -86,6 +109,20 @@ abstract final class CampusMapStyleBuilder {
         if (data is String && data.startsWith('./')) {
           value['data'] = 'file://$dir/${data.substring(2)}';
         }
+      }
+    }
+
+    // Hide orphan unlabeled `label-dots` circles so only collision-checked
+    // Flutter labels render their matching anchor dot (zero stray dots).
+    final layers = decoded['layers'];
+    if (layers is List<dynamic>) {
+      final hasNativeText = styleHasNativeTextLabels(jsonEncode(decoded));
+      if (!hasNativeText) {
+        decoded['layers'] = layers.where((layer) {
+          if (layer is! Map<String, dynamic>) return true;
+          final id = layer['id']?.toString().toLowerCase() ?? '';
+          return !(layer['type'] == 'circle' && id.contains('label'));
+        }).toList(growable: false);
       }
     }
 

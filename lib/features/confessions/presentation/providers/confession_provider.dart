@@ -11,6 +11,7 @@ import '../../../feed/domain/models/feed_models.dart';
 import '../../../feed/presentation/providers/feed_provider.dart';
 import '../../../profile/presentation/providers/my_activity_provider.dart';
 import '../../domain/models/confession_models.dart';
+import '../../domain/services/confession_quota_tracker.dart';
 import '../../domain/validators/confession_validator.dart';
 
 /// Riverpod 3 [Notifier] managing Guess Who confessions, inline drawers, and publishing.
@@ -331,6 +332,11 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
       return 'Posting confessions is disabled because your account gender is not specified.';
     }
     if (_isPublishing) return null;
+    final quota = ref.read(confessionQuotaProvider.notifier).readStatusSync();
+    if (quota.isLimitReached) {
+      return 'Daily limit reached (${quota.maxPerWindow} confessions per 24 hours). '
+          'Try again in ${quota.formattedTimeUntilNextSlot}.';
+    }
     final trimmedTitle = confessionTitle.trim();
     if (trimmedTitle.isNotEmpty) {
       final titleError = ConfessionValidator.validateClue(trimmedTitle);
@@ -414,8 +420,14 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
             .prependExternalPost(FeedPost.fromJson(feedPostJson));
       }
       ref.read(myActivityProvider.notifier).invalidateCache();
+      await ref.read(confessionQuotaProvider.notifier).recordSubmission();
       return null;
     } on ApiException catch (error) {
+      if (error.isRateLimited) {
+        await ref
+            .read(confessionQuotaProvider.notifier)
+            .markLimitReachedFromServer();
+      }
       return error.message;
     } catch (_) {
       return 'Could not publish confession. Please try again.';
@@ -442,6 +454,77 @@ class ConfessionsNotifier extends Notifier<ConfessionsState> {
     }
   }
 }
+
+/// Provides the local 24-hour confession quota tracker backed by [LocalCacheStore].
+final confessionQuotaTrackerProvider = Provider<ConfessionQuotaTracker>((ref) {
+  return ConfessionQuotaTracker(
+    cacheStore: ref.watch(localCacheStoreProvider),
+  );
+});
+
+/// Live state notifier for the user's rolling 24-hour confession limit (3/24h).
+class ConfessionQuotaNotifier extends Notifier<ConfessionQuotaStatus> {
+  @override
+  ConfessionQuotaStatus build() {
+    ref.listen<SessionStatus>(
+      sessionProvider.select((s) => s.status),
+      (prev, next) {
+        if (next != prev) {
+          ref.invalidateSelf();
+        }
+      },
+    );
+    return ref.watch(confessionQuotaTrackerProvider).readStatusSync();
+  }
+
+  /// Synchronously re-evaluates and prunes expired timestamps (>24h).
+  ConfessionQuotaStatus readStatusSync() {
+    final status =
+        ref.read(confessionQuotaTrackerProvider).readStatusSync();
+    if (ref.mounted) {
+      state = status;
+    }
+    return status;
+  }
+
+  /// Re-evaluates and prunes timestamps older than 24 hours from local storage.
+  Future<ConfessionQuotaStatus> refresh() async {
+    final status = await ref.read(confessionQuotaTrackerProvider).getStatus();
+    if (ref.mounted) {
+      state = status;
+    }
+    return status;
+  }
+
+  /// Persists a newly published confession timestamp inside the 24h window.
+  Future<ConfessionQuotaStatus> recordSubmission() async {
+    final status =
+        await ref.read(confessionQuotaTrackerProvider).recordSubmission();
+    if (ref.mounted) {
+      state = status;
+    }
+    return status;
+  }
+
+  /// Marks quota exhausted when the backend returns HTTP 429 (`RATE_LIMITED`).
+  Future<ConfessionQuotaStatus> markLimitReachedFromServer({
+    Duration? retryAfter,
+  }) async {
+    final status = await ref
+        .read(confessionQuotaTrackerProvider)
+        .markLimitReachedFromServer(retryAfter: retryAfter);
+    if (ref.mounted) {
+      state = status;
+    }
+    return status;
+  }
+}
+
+/// Global provider for the rolling 24-hour confession quota state.
+final confessionQuotaProvider =
+    NotifierProvider<ConfessionQuotaNotifier, ConfessionQuotaStatus>(
+  ConfessionQuotaNotifier.new,
+);
 
 /// Global provider for Guess Who Confessions state.
 final confessionsProvider =

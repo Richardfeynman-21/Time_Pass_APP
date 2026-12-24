@@ -11,6 +11,7 @@ import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/stitch_toast.dart';
+import '../../../../core/widgets/trashly_cached_image.dart';
 import '../../domain/models/campus_models.dart';
 import '../providers/campus_provider.dart';
 import '../widgets/campus_event_links.dart';
@@ -195,6 +196,22 @@ class _OpportunityDetailScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
+                    if (opportunity.imageUrl != null &&
+                        opportunity.imageUrl!.trim().isNotEmpty) ...<Widget>[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(24),
+                        child: AspectRatio(
+                          aspectRatio: 16 / 9,
+                          child: TrashlyCachedImage(
+                            url: opportunity.imageUrl!.trim(),
+                            fit: BoxFit.cover,
+                            cacheWidth: 1080,
+                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
                     _HeroSummaryCard(opportunity: opportunity),
                     const SizedBox(height: 20),
                     _AboutOpportunityCard(opportunity: opportunity),

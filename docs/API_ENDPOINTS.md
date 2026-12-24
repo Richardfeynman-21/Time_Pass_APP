@@ -84,13 +84,12 @@ Authenticated shell navigation (`TrashlyShellScaffold`) renders a **4-tab** `Sti
 | `POST` | `/posts/{postId}/vote` | `FeedNotifier` / `ThreadNotifier` | Upvote / downvote / clear vote (`{ vote: "up"\|"down"\|"none" }`). |
 | `POST` | `/posts/{postId}/bookmark` | `FeedNotifier` / `ThreadNotifier` | Toggles bookmark state. |
 | `POST` | `/posts/{postId}/poll/vote` | `FeedNotifier` / `ThreadNotifier` | Submits vote `{ option_id }` on post poll. |
-| `POST` | `/posts/{postId}/report` | `CampusFeedScreen` | Reports post `{ reason }`. |
+| `POST` | `/posts/{postId}/report` | `CampusFeedScreen` / `ThreadNotifier` | Reports post or thread (`{ reason, details? }`). |
 | `POST` | `/posts/{postId}/comments` | `ThreadNotifier` | Creates top-level or nested reply (`{ body, parent_comment_id? }`). |
 | `GET` | `/threads/{threadId}` | `ThreadNotifier` | Loads OP details + nested comment tree. |
 | `POST` | `/threads/{threadId}/mute` | `ThreadNotifier` | Mutes author / thread responses. |
 | `POST` | `/threads/{threadId}/hide` | `ThreadNotifier` | Hides thread from user's feed. |
 | `POST` | `/threads/{threadId}/bookmark` | `ThreadNotifier` | Toggles thread bookmark. |
-| `POST` | `/threads/{threadId}/report` | `ThreadNotifier` | Submits thread report. |
 | `POST` | `/comments/{commentId}/vote` | `ThreadNotifier` | Upvotes/downvotes a comment. |
 
 ---
@@ -104,6 +103,7 @@ Authenticated shell navigation (`TrashlyShellScaffold`) renders a **4-tab** `Sti
 | `GET` | `/confessions/{id}` | `GuessesScreen` | Fetches full confession card metadata. |
 | `GET` | `/confessions/{id}/guesses` | `GuessesScreen` | Lists anonymized community guesses. |
 | `POST` | `/confessions/{id}/guesses` | `ConfessionNotifier` | Submits an anonymized guess with anti-doxx validation. |
+| `POST` | `/confessions/{id}/report` | `ConfessionNotifier` | Reports confession (`{ reason }`). |
 
 ---
 
@@ -117,8 +117,7 @@ Authenticated shell navigation (`TrashlyShellScaffold`) renders a **4-tab** `Sti
 | `POST` | `/campus/opportunities/{id}/save` | `CampusHubNotifier` | Saves/unsaves an opportunity. |
 | `GET` | `/campus/alumni/questions` | `CampusHubNotifier` | Lists alumni Q&A threads. |
 | `POST` | `/campus/alumni/questions` | `CampusHubNotifier` | Submits a question to verified alumni. |
-| `GET` | `/campus/alumni/wishlist` | `CampusHubNotifier` | Fetches alumni company wishlist topics. |
-| `POST` | `/campus/alumni/wishlist` | `CampusHubNotifier` | Adds a company/topic to the wishlist. |
+| `POST` | `/campus/alumni/wishlist` | `AlumniWishlistNotifier` | Idempotent enrollment into the alumni waitlist (`{ is_on_wishlist: true }`). Local cache hydrated without a GET endpoint. |
 
 ---
 
@@ -147,6 +146,7 @@ Authenticated shell navigation (`TrashlyShellScaffold`) renders a **4-tab** `Sti
 | `POST` / `PUT` / `DELETE` | `/chats/{chatId}/messages/{messageId}/reactions` | `MessagesNotifier` | Adds/updates/removes emoji reaction on a message. |
 | `POST` | `/chats/{chatId}/messages/{messageId}/forward` | `MessagesNotifier` | Forwards a message to another conversation. |
 | `POST` | `/chats/{chatId}/mute` | `MessagesNotifier` | Mutes conversation notifications. |
+| `POST` | `/chats/{chatId}/report` | `MessagesNotifier` | Reports the peer user in this chat (`{ reason }`). |
 | `POST` | `/chats/{chatId}/leave` | `MessagesNotifier` | Leaves/archives conversation. |
 | `DELETE` | `/chats/{chatId}` | `MessagesNotifier` | Deletes conversation thread. |
 

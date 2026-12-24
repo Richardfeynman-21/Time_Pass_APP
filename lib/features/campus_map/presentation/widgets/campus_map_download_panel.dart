@@ -259,7 +259,7 @@ class CampusMapUpdateBanner extends StatelessWidget {
                   if (state.stage == MapDownloadStage.downloading)
                     GestureDetector(
                       onTap: onCancel,
-                      child: Text(
+                      child: const Text(
                         'Cancel',
                         style: TextStyle(
                           fontSize: 12,

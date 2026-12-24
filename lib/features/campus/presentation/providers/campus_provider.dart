@@ -266,10 +266,12 @@ class CampusNotifier extends Notifier<CampusState> {
     final eventsNextCursor = rawNextCursor?.toString();
 
     final opportunities = oppJson != null
-        ? _extractListItems(
-            oppJson,
-            const <String>['items', 'opportunities', 'results'],
-          ).map(CampusOpportunity.fromJson).toList(growable: false)
+        ? sortCampusOpportunitiesNewestFirst(
+            _extractListItems(
+              oppJson,
+              const <String>['items', 'opportunities', 'results'],
+            ).map(CampusOpportunity.fromJson),
+          )
         : state.opportunities;
     final savedIds = oppJson != null
         ? (oppJson['saved_opportunity_ids'] as List<dynamic>? ??
@@ -637,14 +639,6 @@ class AlumniWishlistNotifier extends Notifier<bool> {
     if (cached != null) {
       state = cached.value;
     }
-    try {
-      final json =
-          await ref.read(apiClientProvider).getJson('/campus/alumni/wishlist');
-      if (!ref.mounted) return;
-      final isOn = json['is_on_wishlist'] as bool? ?? false;
-      state = isOn;
-      unawaited(ref.read(localCacheStoreProvider).writeJson('campus_wishlist_v1', isOn));
-    } catch (_) {}
   }
 
   Future<void> joinWishlist() async {
@@ -656,7 +650,9 @@ class AlumniWishlistNotifier extends Notifier<bool> {
       if (!ref.mounted) return;
       final isOn = json['is_on_wishlist'] as bool? ?? true;
       state = isOn;
-      unawaited(ref.read(localCacheStoreProvider).writeJson('campus_wishlist_v1', isOn));
+      unawaited(
+        ref.read(localCacheStoreProvider).writeJson('campus_wishlist_v1', isOn),
+      );
     } catch (_) {
       if (!ref.mounted) return;
       state = false;

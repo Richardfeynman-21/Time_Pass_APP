@@ -1931,11 +1931,6 @@ class DemoBackendAdapter implements HttpClientAdapter {
       alumniQuestions.insert(0, created);
       return _jsonResponse(201, created);
     }
-    if (method == 'GET' && path == '/campus/alumni/wishlist') {
-      return _jsonResponse(200, <String, dynamic>{
-        'is_on_wishlist': isOnAlumniWishlist,
-      });
-    }
     if (method == 'POST' && path == '/campus/alumni/wishlist') {
       isOnAlumniWishlist = true;
       return _jsonResponse(201, const <String, dynamic>{

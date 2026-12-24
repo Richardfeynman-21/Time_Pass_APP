@@ -283,7 +283,10 @@ class CampusGlassSurface extends StatelessWidget {
   }
 }
 
-/// Verified department / official organizer pill with teal glow style.
+/// Verified department / official organizer pill with high-contrast styling.
+///
+/// Set [onOverlay] to `true` whenever placed on top of a photo/poster scrim
+/// so the badge uses an opaque frosted dark surface and crisp white text.
 class CampusVerifiedBadge extends StatelessWidget {
   const CampusVerifiedBadge({
     super.key,
@@ -291,32 +294,86 @@ class CampusVerifiedBadge extends StatelessWidget {
     this.isOfficial = true,
     this.isVerified = true,
     this.compact = false,
+    this.onOverlay = false,
   });
 
   final String label;
   final bool isOfficial;
   final bool isVerified;
   final bool compact;
+  final bool onOverlay;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final fontSize = compact ? 10.0 : 11.0;
-    final iconSize = compact ? 11.0 : 12.5;
-    final hPad = compact ? 8.0 : 10.0;
-    final vPad = compact ? 2.5 : 3.5;
+    final fontSize = compact ? 10.5 : 11.0;
+    final iconSize = compact ? 11.5 : 13.0;
+    final hPad = compact ? 8.5 : 10.5;
+    final vPad = compact ? 3.0 : 4.0;
+
+    if (onOverlay) {
+      final accentIcon = !isVerified
+          ? const Color(0xFFCBD5E1)
+          : (isOfficial
+              ? const Color(0xFF5EEAD4)
+              : const Color(0xFF7DD3FC));
+      final borderColor = !isVerified
+          ? Colors.white.withValues(alpha: 0.34)
+          : (isOfficial
+              ? const Color(0xFF2DD4BF).withValues(alpha: 0.65)
+              : const Color(0xFF38BDF8).withValues(alpha: 0.60));
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xFF07080D).withValues(alpha: 0.80),
+          borderRadius: AppRadius.fullAll,
+          border: Border.all(color: borderColor, width: 1.1),
+          boxShadow: const <BoxShadow>[
+            BoxShadow(
+              color: Color(0x55000000),
+              blurRadius: 10,
+              offset: Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (isVerified) ...<Widget>[
+                Icon(Icons.verified, size: iconSize, color: accentIcon),
+                const SizedBox(width: 4),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: fontSize,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.1,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     if (!isVerified) {
       return DecoratedBox(
         decoration: BoxDecoration(
           color: isDark
-              ? Colors.white.withValues(alpha: 0.08)
-              : const Color(0xFF0F172A).withValues(alpha: 0.05),
+              ? Colors.white.withValues(alpha: 0.11)
+              : const Color(0xFF0F172A).withValues(alpha: 0.08),
           borderRadius: AppRadius.fullAll,
           border: Border.all(
             color: isDark
-                ? Colors.white.withValues(alpha: 0.14)
-                : const Color(0xFF0F172A).withValues(alpha: 0.10),
+                ? Colors.white.withValues(alpha: 0.22)
+                : const Color(0xFF0F172A).withValues(alpha: 0.18),
             width: 1,
           ),
         ),
@@ -328,8 +385,8 @@ class CampusVerifiedBadge extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: fontSize,
-              fontWeight: FontWeight.w600,
-              color: CampusHubGlassStyle.inkMuted(isDark),
+              fontWeight: FontWeight.w700,
+              color: CampusHubGlassStyle.inkBody(isDark),
             ),
           ),
         ),
@@ -340,20 +397,20 @@ class CampusVerifiedBadge extends StatelessWidget {
       return DecoratedBox(
         decoration: BoxDecoration(
           color: isDark
-              ? const Color(0xFF14B8A6).withValues(alpha: 0.14)
-              : const Color(0xFF0D9488).withValues(alpha: 0.10),
+              ? const Color(0xFF0D9488).withValues(alpha: 0.24)
+              : const Color(0xFFCCFBF1),
           borderRadius: AppRadius.fullAll,
           border: Border.all(
             color: isDark
-                ? const Color(0xFF2DD4BF).withValues(alpha: 0.32)
-                : const Color(0xFF0D9488).withValues(alpha: 0.28),
+                ? const Color(0xFF2DD4BF).withValues(alpha: 0.55)
+                : const Color(0xFF0D9488).withValues(alpha: 0.45),
             width: 1,
           ),
           boxShadow: isDark
               ? <BoxShadow>[
                   BoxShadow(
                     color: const Color(0xFF14B8A6).withValues(alpha: 0.18),
-                    blurRadius: 12,
+                    blurRadius: 10,
                   ),
                 ]
               : null,
@@ -376,7 +433,7 @@ class CampusVerifiedBadge extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: fontSize,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                     color: CampusHubGlassStyle.tealText(isDark),
                   ),
                 ),
@@ -390,13 +447,13 @@ class CampusVerifiedBadge extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: isDark
-            ? Colors.white.withValues(alpha: 0.08)
-            : const Color(0xFF0F172A).withValues(alpha: 0.06),
+            ? const Color(0xFF0284C7).withValues(alpha: 0.22)
+            : const Color(0xFFE0F2FE),
         borderRadius: AppRadius.fullAll,
         border: Border.all(
           color: isDark
-              ? Colors.white.withValues(alpha: 0.16)
-              : const Color(0xFF0F172A).withValues(alpha: 0.10),
+              ? const Color(0xFF38BDF8).withValues(alpha: 0.48)
+              : const Color(0xFF0284C7).withValues(alpha: 0.36),
           width: 1,
         ),
       ),
@@ -418,8 +475,10 @@ class CampusVerifiedBadge extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: fontSize,
-                  fontWeight: FontWeight.w600,
-                  color: CampusHubGlassStyle.subtleInk(isDark),
+                  fontWeight: FontWeight.w700,
+                  color: isDark
+                      ? const Color(0xFFBAE6FD)
+                      : const Color(0xFF0369A1),
                 ),
               ),
             ),
@@ -745,6 +804,10 @@ class CampusLiveBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: CampusHubGlassStyle.crimson,
         borderRadius: AppRadius.fullAll,
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.30),
+          width: 1,
+        ),
         boxShadow: <BoxShadow>[
           BoxShadow(
             color: CampusHubGlassStyle.crimson.withValues(alpha: 0.65),

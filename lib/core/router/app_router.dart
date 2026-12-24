@@ -292,9 +292,13 @@ GoRouter createAppRouter({
         path: AppRoutes.confessionGuesses,
         pageBuilder: (context, state) {
           final id = state.pathParameters['id'] ?? 'conf_203';
+          final autoFocusReply = state.uri.queryParameters['reply'] == '1';
           return _buildTransitionPage(
             state: state,
-            child: GuessesScreen(confessionId: id),
+            child: GuessesScreen(
+              confessionId: id,
+              autoFocusReply: autoFocusReply,
+            ),
           );
         },
       ),

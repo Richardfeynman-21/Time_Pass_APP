@@ -940,10 +940,7 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen>
     );
   }
 
-  Future<void> _openReportSheet(
-    ChatConversation conversation, {
-    String? messageId,
-  }) async {
+  Future<void> _openReportSheet(ChatConversation conversation) async {
     const reasons = <(String, String, String, IconData)>[
       (
         'harassment',
@@ -973,7 +970,7 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen>
 
     await showTrashlySheet<void>(
       context: context,
-      title: messageId != null ? 'Report message' : 'Report conversation',
+      title: 'Report user',
       subtitle: 'Choose a reason for moderation review',
       builder: (sheetContext) {
         return TrashlyActionSheetContent(
@@ -990,18 +987,14 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen>
                   unawaited(() async {
                     final error = await ref
                         .read(messagesProvider.notifier)
-                        .reportChatOrMessage(
+                        .reportChatUser(
                           conversation.id,
-                          messageId: messageId,
                           reason: code,
                         );
                     if (!mounted) return;
                     showStitchToast(
                       context,
-                      error ??
-                          (messageId != null
-                              ? 'Message reported to moderation'
-                              : 'Conversation reported to moderation'),
+                      error ?? 'User reported to moderation',
                       icon: error != null
                           ? Icons.error_outline
                           : Icons.flag_outlined,
@@ -1081,8 +1074,8 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen>
       destructiveActions: <TrashlyActionItem>[
         TrashlyActionItem(
           icon: Icons.flag_outlined,
-          label: 'Report',
-          subtitle: 'Report this conversation to moderation',
+          label: 'Report user',
+          subtitle: 'Report this user to moderation',
           tone: TrashlyActionTone.destructive,
           showChevron: true,
           onTap: () {
@@ -1276,7 +1269,7 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen>
                             ),
                           ),
                           const SizedBox(height: AppSpacing.sm),
-                          // Unified Context Action Group (Reply / Forward / Copy / Report)
+                          // Unified Context Action Group (Reply / Forward / Copy)
                           SizedBox(
                             width: 248,
                             child: TrashlyActionGroup(
@@ -1312,21 +1305,6 @@ class _ChatRevealScreenState extends ConsumerState<ChatRevealScreen>
                                     showStitchToast(
                                       context,
                                       'Copied to clipboard',
-                                    );
-                                  },
-                                ),
-                                TrashlyActionItem(
-                                  icon: Icons.flag_outlined,
-                                  label: 'Report',
-                                  tone: TrashlyActionTone.destructive,
-                                  showChevron: true,
-                                  onTap: () {
-                                    Navigator.of(dialogContext).pop();
-                                    unawaited(
-                                      _openReportSheet(
-                                        conversation,
-                                        messageId: message.id,
-                                      ),
                                     );
                                   },
                                 ),

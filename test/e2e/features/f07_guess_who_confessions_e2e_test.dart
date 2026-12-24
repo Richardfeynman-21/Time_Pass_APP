@@ -86,7 +86,10 @@ Finder _findSendGuessButton() {
   }
   final byIcon = find.byWidgetPredicate(
     (w) =>
-        w is Icon && (w.icon == Icons.send || w.icon == Icons.send_rounded),
+        w is Icon &&
+        (w.icon == Icons.arrow_upward ||
+            w.icon == Icons.send ||
+            w.icon == Icons.send_rounded),
   );
   if (byIcon.evaluate().isNotEmpty) {
     return byIcon.first;
@@ -203,7 +206,7 @@ void main() {
     );
 
     testWidgets(
-      'F7_T1_drop_a_guess_expands_inline_drawer_and_submits_guess',
+      'F7_T1_reply_button_opens_guesses_screen_and_submits_guess',
       (tester) async {
         await guardFlutterErrors(tester, () async {
           await pumpTrashlyApp(
@@ -218,17 +221,16 @@ void main() {
           await tester.tap(replyBtn);
           await pumpAndSettleBounded(tester);
 
+          expect(find.text('Guesses'), findsOneWidget);
           final guessField = find.byType(TextField).last;
-          await _scrollIntoView(tester, guessField);
           await tester.enterText(guessField, '@aarav_k');
           await pumpAndSettleBounded(tester);
 
           final sendBtn = _findSendGuessButton();
-          await _scrollIntoView(tester, sendBtn);
           await tester.tap(sendBtn);
           await pumpAndSettleBounded(tester);
 
-          final afterCount = _extractGuessCount(tester, r'\d+\s*guesses');
+          final afterCount = _extractGuessCount(tester, r'\d+\s*repl');
           expect(afterCount, beforeCount + 1);
           expect(find.textContaining('Clout score +10'), findsNothing);
           expectNoLegacyBrandOrAiSlop(tester);
@@ -524,16 +526,19 @@ void main() {
           await tester.tap(replyBtn);
           await pumpAndSettleBounded(tester);
 
+          expect(find.text('Guesses'), findsOneWidget);
           final guessField = find.byType(TextField).last;
           await tester.enterText(guessField, '   ');
           await pumpAndSettleBounded(tester);
 
           final sendBtn = _findSendGuessButton();
-          await _scrollIntoView(tester, sendBtn);
           await tester.tap(sendBtn);
           await pumpAndSettleBounded(tester);
 
-          expect(_extractGuessCount(tester, r'\d+\s*guesses'), beforeCount);
+          expect(_extractGuessCount(tester, r'\d+\s*repl'), beforeCount);
+
+          await tester.tap(find.bySemanticsLabel('Back to Confessions'));
+          await pumpAndSettleBounded(tester);
 
           final postFab = find.byType(FloatingActionButton).first;
           await tester.tap(postFab);
@@ -573,6 +578,9 @@ void main() {
             find.byType(TextField).last,
             submitButtonFinder: _findSendGuessButton(),
           );
+
+          await tester.tap(find.bySemanticsLabel('Back to Confessions'));
+          await pumpAndSettleBounded(tester);
 
           final postFab = find.byType(FloatingActionButton).first;
           await tester.tap(postFab);

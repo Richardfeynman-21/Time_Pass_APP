@@ -21,7 +21,6 @@ import '../../../../core/widgets/trashly_logo.dart';
 import '../../../../core/widgets/trashly_post_media_preview.dart';
 import '../../../../core/widgets/trashly_shell_scaffold.dart';
 import '../../../../core/widgets/trashly_skeleton.dart';
-import '../../../confessions/presentation/providers/confession_provider.dart';
 import '../../../confessions/presentation/screens/guesses_screen.dart';
 import '../../domain/models/feed_models.dart';
 import '../providers/feed_provider.dart';
@@ -128,7 +127,26 @@ class _CampusFeedScreenState extends ConsumerState<CampusFeedScreen> {
     String? confessionId,
   }) {
     if (confessionId != null) {
-      ref.read(confessionsProvider.notifier).openGuessDrawer(confessionId);
+      final router = GoRouter.maybeOf(context);
+      if (router != null) {
+        unawaited(
+          router.push(
+            AppRoutes.confessionGuessesPath(confessionId, reply: true),
+          ),
+        );
+        return;
+      }
+      unawaited(
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => GuessesScreen(
+              confessionId: confessionId,
+              autoFocusReply: true,
+            ),
+          ),
+        ),
+      );
+      return;
     }
     final router = GoRouter.maybeOf(context);
     if (router != null) {

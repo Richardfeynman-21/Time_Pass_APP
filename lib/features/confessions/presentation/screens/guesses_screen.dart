@@ -1,15 +1,18 @@
 import 'dart:async' show unawaited;
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/router/app_routes.dart';
 import '../../../../core/session/session_provider.dart';
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/gender_required_notice.dart';
+import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_avatar.dart';
 import '../../../../core/widgets/trashly_button.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
@@ -19,22 +22,32 @@ import '../providers/confession_provider.dart';
 import '../widgets/confession_glass_style.dart';
 
 /// View Replies / Guesses detail screen matching the Liquid Glass Dark & Light
-/// View Replies templates for a single confession.
+/// templates for a single confession, with a docked sticky anonymous reply bar
+/// matching the Thread and Messages composers.
 class GuessesScreen extends ConsumerStatefulWidget {
   const GuessesScreen({
     super.key,
     required this.confessionId,
+    this.autoFocusReply = false,
   });
 
   final String confessionId;
+  final bool autoFocusReply;
 
   @override
   ConsumerState<GuessesScreen> createState() => _GuessesScreenState();
 }
 
 class _GuessesScreenState extends ConsumerState<GuessesScreen> {
+  final TextEditingController _replyController = TextEditingController();
+  final FocusNode _replyFocusNode = FocusNode();
+  final ScrollController _scrollController = ScrollController();
+
   bool _isLoading = false;
+  bool _isSending = false;
   String? _errorMessage;
+  String? _replyError;
+  bool _didAutoFocus = false;
 
   @override
   void initState() {
@@ -42,7 +55,28 @@ class _GuessesScreenState extends ConsumerState<GuessesScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_fetchDetail());
+      _maybeAutoFocus();
     });
+  }
+
+  @override
+  void dispose() {
+    _replyController.dispose();
+    _replyFocusNode.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _maybeAutoFocus() {
+    if (!widget.autoFocusReply || _didAutoFocus || !mounted) return;
+    if (ref.read(sessionProvider).isGenderMissing) return;
+    final hasItem = ref
+        .read(confessionsProvider)
+        .confessions
+        .any((c) => c.id == widget.confessionId);
+    if (!hasItem) return;
+    _didAutoFocus = true;
+    _replyFocusNode.requestFocus();
   }
 
   Future<void> _fetchDetail() async {
@@ -58,6 +92,7 @@ class _GuessesScreenState extends ConsumerState<GuessesScreen> {
       _isLoading = false;
       _errorMessage = err;
     });
+    _maybeAutoFocus();
   }
 
   void _handleBack(BuildContext context) {
@@ -73,14 +108,38 @@ class _GuessesScreenState extends ConsumerState<GuessesScreen> {
     Navigator.maybeOf(context)?.maybePop();
   }
 
-  void _handleDropGuess(BuildContext context, WidgetRef ref, String id) {
-    ref.read(confessionsProvider.notifier).openGuessDrawer(id);
-    final router = GoRouter.maybeOf(context);
-    if (router != null) {
-      router.go(AppRoutes.confessions);
+  void _focusReplyComposer() {
+    _replyFocusNode.requestFocus();
+  }
+
+  Future<void> _handleSendReply() async {
+    if (_isSending) return;
+    setState(() => _isSending = true);
+    final error = await ref.read(confessionsProvider.notifier).submitGuess(
+          confessionId: widget.confessionId,
+          rawGuess: _replyController.text,
+        );
+    if (!mounted) return;
+    if (error != null) {
+      unawaited(HapticFeedback.heavyImpact());
+      setState(() {
+        _isSending = false;
+        _replyError = error;
+      });
       return;
     }
-    Navigator.maybeOf(context)?.maybePop();
+
+    unawaited(HapticFeedback.lightImpact());
+    _replyController.clear();
+    setState(() {
+      _isSending = false;
+      _replyError = null;
+    });
+    showStitchToast(
+      context,
+      'Guess added anonymously.',
+      icon: Icons.check_circle,
+    );
   }
 
   @override
@@ -104,8 +163,7 @@ class _GuessesScreenState extends ConsumerState<GuessesScreen> {
     );
 
     final customClues = item?.customClues;
-    final showStickyCta = item != null && !isGenderMissing;
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final showReplyBar = item != null && !isGenderMissing;
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
@@ -123,7 +181,7 @@ class _GuessesScreenState extends ConsumerState<GuessesScreen> {
               Expanded(
                 child: SafeArea(
                   top: false,
-                  bottom: !showStickyCta,
+                  bottom: false,
                   child: item == null
                       ? (_isLoading
                           ? const SingleChildScrollView(
@@ -173,12 +231,14 @@ class _GuessesScreenState extends ConsumerState<GuessesScreen> {
                                     : AppSpacing.md;
 
                             return ListView(
+                              controller: _scrollController,
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
                               padding: EdgeInsets.fromLTRB(
                                 horizontalPadding,
                                 AppSpacing.sm,
                                 horizontalPadding,
-                                (showStickyCta ? 104.0 : AppSpacing.xl) +
-                                    bottomInset,
+                                AppSpacing.lg,
                               ),
                               children: <Widget>[
                                 _ConfessionRecapCard(
@@ -193,16 +253,15 @@ class _GuessesScreenState extends ConsumerState<GuessesScreen> {
                                               'No guesses yet · Account gender required to drop a guess',
                                         )
                                       : _GuessesEmptyState(
-                                          onDropGuess: () => _handleDropGuess(
-                                            context,
-                                            ref,
-                                            item.id,
-                                          ),
+                                          onDropGuess: _focusReplyComposer,
                                         )
                                 else ...<Widget>[
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
+                                  Wrap(
+                                    alignment: WrapAlignment.spaceBetween,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    spacing: AppSpacing.xs,
+                                    runSpacing: 4,
                                     children: <Widget>[
                                       Text(
                                         '${item.guessCount} ${item.guessCount == 1 ? 'reply' : 'replies'}',
@@ -248,51 +307,348 @@ class _GuessesScreenState extends ConsumerState<GuessesScreen> {
                         ),
                 ),
               ),
-            ],
-          ),
-          if (showStickyCta)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: Container(
-                padding: EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  18,
-                  AppSpacing.md,
-                  16 + bottomInset,
-                ),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.bottomCenter,
-                    end: Alignment.topCenter,
-                    stops: const <double>[0.0, 0.7, 1.0],
-                    colors: <Color>[
-                      canvasColor,
-                      canvasColor.withValues(alpha: 0.90),
-                      canvasColor.withValues(alpha: 0.0),
-                    ],
-                  ),
-                ),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 680),
-                    child: TrashlyButton(
-                      label: 'Reply to #${item.number}',
-                      isExpanded: true,
-                      gradient: ConfessionGlassStyle.activeCrimsonGradient(),
-                      foregroundColor: Colors.white,
-                      borderColor:
-                          ConfessionGlassStyle.activePillBorder(isDark),
-                      trailingIcon: Icons.arrow_forward,
-                      onPressed: () =>
-                          _handleDropGuess(context, ref, item.id),
+              if (item != null && isGenderMissing)
+                const SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.xs,
+                      AppSpacing.md,
+                      AppSpacing.sm,
+                    ),
+                    child: ReadOnlyGenderBanner(
+                      message:
+                          'View-only mode · Account gender required to reply',
                     ),
                   ),
-                ),
+                )
+              else if (showReplyBar)
+                _ConfessionStickyReplyBar(
+                  confessionId: item.id,
+                  confessionNumber: item.number,
+                  controller: _replyController,
+                  focusNode: _replyFocusNode,
+                  isSending: _isSending,
+                  errorText: _replyError,
+                  onChanged: () {
+                    if (_replyError != null) {
+                      setState(() => _replyError = null);
+                    }
+                  },
+                  onSend: () => unawaited(_handleSendReply()),
+                )
+              else
+                const SafeArea(top: false, child: SizedBox.shrink()),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Docked sticky anonymous reply composer combining the flush keyboard-safe
+/// ergonomics of [ThreadStickyReplyBar] with the tactile crimson pill styling
+/// of [ChatComposerBar].
+class _ConfessionStickyReplyBar extends StatefulWidget {
+  const _ConfessionStickyReplyBar({
+    required this.confessionId,
+    required this.confessionNumber,
+    required this.controller,
+    required this.focusNode,
+    required this.isSending,
+    required this.onChanged,
+    required this.onSend,
+    this.errorText,
+  });
+
+  final String confessionId;
+  final int confessionNumber;
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final bool isSending;
+  final VoidCallback onChanged;
+  final VoidCallback onSend;
+  final String? errorText;
+
+  @override
+  State<_ConfessionStickyReplyBar> createState() =>
+      _ConfessionStickyReplyBarState();
+}
+
+class _ConfessionStickyReplyBarState extends State<_ConfessionStickyReplyBar> {
+  bool _hasText = false;
+  bool _sendPressed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _hasText = widget.controller.text.trim().isNotEmpty;
+    widget.controller.addListener(_syncHasText);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ConfessionStickyReplyBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_syncHasText);
+      widget.controller.addListener(_syncHasText);
+      _hasText = widget.controller.text.trim().isNotEmpty;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_syncHasText);
+    super.dispose();
+  }
+
+  void _syncHasText() {
+    final next = widget.controller.text.trim().isNotEmpty;
+    if (next != _hasText) {
+      setState(() => _hasText = next);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.trashlyColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textTheme = Theme.of(context).textTheme;
+    final barBg = isDark
+        ? ConfessionGlassStyle.canvasColor(true).withValues(alpha: 0.96)
+        : ConfessionGlassStyle.canvasColor(false).withValues(alpha: 0.96);
+    final pillBg = isDark ? const Color(0xFF1A1B23) : Colors.white;
+    final topBorder = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : const Color(0xFF0B0D14).withValues(alpha: 0.07);
+    final activeAccent =
+        isDark ? const Color(0xFFFF3B5C) : AppColors.lightRose;
+    final pillBorder = widget.errorText != null
+        ? colors.error
+        : (_hasText
+            ? activeAccent.withValues(alpha: 0.55)
+            : (isDark
+                ? Colors.white.withValues(alpha: 0.12)
+                : const Color(0xFF0B0D14).withValues(alpha: 0.10)));
+    final inkPrimary = ConfessionGlassStyle.inkPrimary(isDark);
+    final inkMuted = ConfessionGlassStyle.inkMuted(isDark);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: barBg,
+        border: Border(top: BorderSide(color: topBorder, width: 0.5)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.sm + 4,
+            7,
+            AppSpacing.sm + 4,
+            8,
+          ),
+          child: Center(
+            heightFactor: 1.0,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 160),
+                    curve: Curves.easeOutCubic,
+                    alignment: Alignment.bottomCenter,
+                    child: widget.errorText != null
+                        ? Padding(
+                            padding: const EdgeInsets.only(
+                              left: 14,
+                              right: 14,
+                              bottom: 6,
+                            ),
+                            child: Row(
+                              children: <Widget>[
+                                Icon(
+                                  Icons.error_outline,
+                                  size: 14,
+                                  color: colors.error,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    widget.errorText!,
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: colors.error,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    curve: Curves.easeOutCubic,
+                    padding: const EdgeInsets.only(left: 14, right: 3),
+                    decoration: BoxDecoration(
+                      color: pillBg,
+                      borderRadius: AppRadius.pillAll,
+                      border: Border.all(
+                        color: pillBorder,
+                        width: widget.errorText != null || _hasText ? 1.2 : 1,
+                      ),
+                      boxShadow: isDark
+                          ? null
+                          : <BoxShadow>[
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.04),
+                                blurRadius: 12,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: <Widget>[
+                        Icon(
+                          Icons.lock_outline,
+                          size: 16,
+                          color: _hasText ? activeAccent : inkMuted,
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Expanded(
+                          child: TextField(
+                            key: ValueKey<String>(
+                              'confession_reply_field_${widget.confessionId}',
+                            ),
+                            controller: widget.controller,
+                            focusNode: widget.focusNode,
+                            minLines: 1,
+                            maxLines: 4,
+                            textInputAction: TextInputAction.send,
+                            onChanged: (_) => widget.onChanged(),
+                            onSubmitted: widget.isSending
+                                ? null
+                                : (_) => widget.onSend(),
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              height: 1.28,
+                              color: inkPrimary,
+                            ),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              filled: false,
+                              constraints: const BoxConstraints(),
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              hintText:
+                                  'Reply anonymously to #${widget.confessionNumber}…',
+                              hintStyle: TextStyle(
+                                fontSize: 14,
+                                height: 1.28,
+                                color: inkMuted,
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 10,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (widget.isSending)
+                          const SizedBox(
+                            width: AppSpacing.minTouchTarget,
+                            height: AppSpacing.minTouchTarget,
+                            child: Center(
+                              child: SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          Semantics(
+                            button: true,
+                            label: 'Send reply',
+                            child: AnimatedScale(
+                              scale: _sendPressed ? 0.90 : 1.0,
+                              duration: const Duration(milliseconds: 100),
+                              curve: Curves.easeOutCubic,
+                              child: Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTapDown: (_) =>
+                                      setState(() => _sendPressed = true),
+                                  onTapCancel: () =>
+                                      setState(() => _sendPressed = false),
+                                  onTap: () {
+                                    setState(() => _sendPressed = false);
+                                    widget.onSend();
+                                  },
+                                  borderRadius: AppRadius.fullAll,
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      minWidth: AppSpacing.minTouchTarget,
+                                      minHeight: AppSpacing.minTouchTarget,
+                                    ),
+                                    child: Center(
+                                      widthFactor: 1.0,
+                                      heightFactor: 1.0,
+                                      child: AnimatedContainer(
+                                        duration:
+                                            const Duration(milliseconds: 160),
+                                        width: 34,
+                                        height: 34,
+                                        decoration: BoxDecoration(
+                                          gradient: _hasText
+                                              ? ConfessionGlassStyle
+                                                  .activeCrimsonGradient()
+                                              : null,
+                                          color: _hasText
+                                              ? null
+                                              : (isDark
+                                                  ? Colors.white
+                                                      .withValues(alpha: 0.12)
+                                                  : const Color(0xFF0B0D14)
+                                                      .withValues(alpha: 0.08)),
+                                          shape: BoxShape.circle,
+                                          border: _hasText
+                                              ? Border.all(
+                                                  color: ConfessionGlassStyle
+                                                      .activePillBorder(isDark),
+                                                  width: 1,
+                                                )
+                                              : null,
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Icon(
+                                          Icons.arrow_upward,
+                                          size: 18,
+                                          color: _hasText
+                                              ? Colors.white
+                                              : inkMuted,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
-        ],
+          ),
+        ),
       ),
     );
   }
@@ -485,9 +841,12 @@ class _ConfessionRecapCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: AppSpacing.xs),
-                ConfessionNumberPill(
-                  label: 'Confession #${item.number}',
-                  highlighted: item.isFeatured,
+                Flexible(
+                  flex: 0,
+                  child: ConfessionNumberPill(
+                    label: '#${item.number}',
+                    highlighted: item.isFeatured,
+                  ),
                 ),
               ],
             ),

@@ -10,6 +10,7 @@ import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/stitch_toast.dart';
+import '../../../../core/widgets/trashly_cached_image.dart';
 import '../../domain/models/campus_models.dart';
 import '../screens/opportunity_detail_screen.dart';
 import 'campus_hub_glass_style.dart';
@@ -36,9 +37,12 @@ class OpportunitiesTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final closingSoon =
-        opportunities.where((o) => o.isClosingSoon).toList(growable: false);
-    final filtered = opportunities
+    final sortedOpportunities =
+        sortCampusOpportunitiesNewestFirst(opportunities);
+    final closingSoon = sortedOpportunities
+        .where((o) => o.isClosingSoon)
+        .toList(growable: false);
+    final filtered = sortedOpportunities
         .where((o) => o.matchesFilter(activeFilter))
         .toList(growable: false);
 
@@ -436,6 +440,22 @@ class _OpportunityCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
+          if (opportunity.imageUrl != null &&
+              opportunity.imageUrl!.trim().isNotEmpty) ...<Widget>[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: TrashlyCachedImage(
+                  url: opportunity.imageUrl!.trim(),
+                  fit: BoxFit.cover,
+                  cacheWidth: 900,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           Material(
             color: Colors.transparent,
             child: InkWell(
@@ -456,6 +476,20 @@ class _OpportunityCard extends StatelessWidget {
               ),
             ),
           ),
+          if (opportunity.description != null &&
+              opportunity.description!.trim().isNotEmpty) ...<Widget>[
+            const SizedBox(height: 6),
+            Text(
+              opportunity.description!.trim(),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.4,
+                color: CampusHubGlassStyle.inkBody(isDark),
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.end,

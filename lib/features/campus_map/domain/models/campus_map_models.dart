@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart' show immutable;
 
+import '../services/campus_a_star_router.dart';
+
 /// Rendering source format shipped inside the offline campus map bundle.
 enum MapRenderFormat {
   geojson,
@@ -356,6 +358,7 @@ class CampusVenue {
     required this.category,
     required this.lat,
     required this.lng,
+    this.altName,
     this.nodeId,
     this.priority = 0,
   });
@@ -365,16 +368,19 @@ class CampusVenue {
   final String category;
   final double lat;
   final double lng;
+  final String? altName;
   final String? nodeId;
   final int priority;
 
   factory CampusVenue.fromJson(Map<String, dynamic> json) {
+    final rawAlt = json['alt_name']?.toString().trim();
     return CampusVenue(
       venueId: json['venue_id']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
       category: json['category']?.toString() ?? 'other',
       lat: (json['lat'] as num).toDouble(),
       lng: (json['lng'] as num).toDouble(),
+      altName: (rawAlt != null && rawAlt.isNotEmpty) ? rawAlt : null,
       nodeId: json['node_id']?.toString(),
       priority: (json['priority'] as num?)?.toInt() ?? 0,
     );
@@ -422,6 +428,7 @@ class MapDownloadState {
     this.localManifest,
     this.remoteManifest,
     this.venues = const <CampusVenue>[],
+    this.navGraph,
     this.progress = 0.0,
     this.receivedBytes = 0,
     this.totalBytes = 0,
@@ -436,6 +443,7 @@ class MapDownloadState {
   final LocalMapManifest? localManifest;
   final RemoteMapManifest? remoteManifest;
   final List<CampusVenue> venues;
+  final CampusNavGraph? navGraph;
   final double progress;
   final int receivedBytes;
   final int totalBytes;
@@ -461,20 +469,146 @@ class MapDownloadState {
       stage == MapDownloadStage.verifying ||
       stage == MapDownloadStage.extracting;
 
-  CampusVenue? findVenue(String? query) {
+  /// Smart multi-stage venue matcher that resolves event location strings
+  /// (e.g. `"ALC"`, `"NAB 101"`, `"Main Auditorium · Hall B"`, `"2nd Gate"`,
+  /// or exact `venue_id`) against the installed [venues] list.
+  CampusVenue? findVenue(String? query) => findMatchingVenue(venues, query);
+
+  static CampusVenue? findMatchingVenue(
+    List<CampusVenue> venues,
+    String? query,
+  ) {
     if (query == null || query.trim().isEmpty || venues.isEmpty) return null;
     final trimmed = query.trim();
+
+    // 1. Exact venue_id match.
     for (final v in venues) {
       if (v.venueId == trimmed) return v;
     }
-    final q = trimmed.toLowerCase();
+
+    // Strip room/floor suffixes like "· Hall B", "- Room 101", "(Main Gate)".
+    final primarySegment = trimmed.split(RegExp(r'\s*[·|/+]\s*')).first.trim();
+    final normQuery = _normalizeVenueText(trimmed);
+    final normPrimary = _normalizeVenueText(primarySegment);
+    if (normQuery.isEmpty) return null;
+
+    // 2. Exact normalized name or alt_name match.
     for (final v in venues) {
-      final name = v.name.toLowerCase();
-      if (name == q || name.contains(q) || v.venueId.toLowerCase().contains(q)) {
+      final normName = _normalizeVenueText(v.name);
+      final normAlt = v.altName != null ? _normalizeVenueText(v.altName!) : '';
+      if (normName == normQuery ||
+          normName == normPrimary ||
+          (normAlt.isNotEmpty &&
+              (normAlt == normQuery || normAlt == normPrimary))) {
         return v;
       }
     }
-    return null;
+
+    // 3. Common NITW alias / abbreviation lookup.
+    final queryTokens = _venueTokens(primarySegment);
+    final expandedTokens = _expandVenueAliases(queryTokens);
+
+    // 4. Scored fuzzy match (substring + token overlap + priority tie-breaker).
+    CampusVenue? best;
+    var bestScore = 0.0;
+
+    for (final v in venues) {
+      final normName = _normalizeVenueText(v.name);
+      final normAlt = v.altName != null ? _normalizeVenueText(v.altName!) : '';
+      final nameTokens = _venueTokens(v.name);
+      final altTokens = v.altName != null ? _venueTokens(v.altName!) : <String>{};
+      final allVenueTokens = <String>{...nameTokens, ...altTokens};
+
+      var score = 0.0;
+
+      if (normPrimary.length >= 3 &&
+          (normName.contains(normPrimary) ||
+              (normAlt.isNotEmpty && normAlt.contains(normPrimary)))) {
+        score = 80.0 - (normName.length - normPrimary.length).abs() * 0.2;
+      } else if (normName.length >= 4 && normQuery.contains(normName)) {
+        score = 72.0 + normName.length * 0.2;
+      } else if (normAlt.length >= 4 && normQuery.contains(normAlt)) {
+        score = 70.0 + normAlt.length * 0.2;
+      }
+
+      if (expandedTokens.isNotEmpty && allVenueTokens.isNotEmpty) {
+        var matched = 0;
+        for (final t in expandedTokens) {
+          if (allVenueTokens.contains(t)) {
+            matched++;
+          } else if (t.length >= 4 &&
+              allVenueTokens.any((vt) => vt.startsWith(t) || t.startsWith(vt))) {
+            matched++;
+          }
+        }
+        if (matched > 0) {
+          final recall = matched / queryTokens.length.clamp(1, 100);
+          final tokenScore = matched * 20.0 + recall * 30.0;
+          if (tokenScore > score) score = tokenScore;
+        }
+      }
+
+      // Small priority tie-breaker (priority 1 = highest landmark).
+      if (score > 0) {
+        final prioBonus = v.priority > 0 ? (7 - v.priority.clamp(1, 6)) * 0.8 : 0.0;
+        score += prioBonus;
+      }
+
+      if (score > bestScore && score >= 28.0) {
+        bestScore = score;
+        best = v;
+      }
+    }
+
+    return best;
+  }
+
+  static String _normalizeVenueText(String raw) {
+    return raw
+        .toLowerCase()
+        .replaceAll(RegExp(r'\bnitw\b|\bnit\s+warangal\b'), ' ')
+        .replaceAll(RegExp(r'[^a-z0-9\s]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  static Set<String> _venueTokens(String raw) {
+    const stopWords = <String>{
+      'the', 'of', 'and', 'at', 'in', 'near', 'hall', 'room', 'floor',
+      'nitw', 'nit', 'warangal', 'campus', 'block', 'main',
+    };
+    return _normalizeVenueText(raw)
+        .split(' ')
+        .where((t) => t.isNotEmpty && !stopWords.contains(t))
+        .toSet();
+  }
+
+  static Set<String> _expandVenueAliases(Set<String> tokens) {
+    final out = <String>{...tokens};
+    const aliases = <String, List<String>>{
+      'audi': <String>['auditorium'],
+      'amphi': <String>['amphitheater', 'amphitheatre'],
+      'lib': <String>['library'],
+      'nab': <String>['new', 'academic', 'building'],
+      'alc': <String>['ambedkar', 'learning', 'center'],
+      'cse': <String>['computer', 'science'],
+      'ece': <String>['electronics', 'communication'],
+      'eee': <String>['electrical', 'electronics'],
+      'mech': <String>['mechanical'],
+      'chem': <String>['chemical'],
+      'meta': <String>['metallurgical'],
+      'admin': <String>['administrative'],
+      'ig': <String>['innovation', 'garage'],
+      'sac': <String>['student', 'activity', 'center'],
+      'lhc': <String>['lecture', 'hall', 'complex'],
+      'ifc': <String>['food', 'court'],
+      'dispensary': <String>['hospital', 'health'],
+    };
+    for (final t in tokens) {
+      final extra = aliases[t];
+      if (extra != null) out.addAll(extra);
+    }
+    return out;
   }
 
   MapDownloadState copyWith({
@@ -484,6 +618,8 @@ class MapDownloadState {
     RemoteMapManifest? remoteManifest,
     bool clearRemoteManifest = false,
     List<CampusVenue>? venues,
+    CampusNavGraph? navGraph,
+    bool clearNavGraph = false,
     double? progress,
     int? receivedBytes,
     int? totalBytes,
@@ -501,6 +637,7 @@ class MapDownloadState {
       remoteManifest:
           clearRemoteManifest ? null : (remoteManifest ?? this.remoteManifest),
       venues: venues ?? this.venues,
+      navGraph: clearNavGraph ? null : (navGraph ?? this.navGraph),
       progress: progress ?? this.progress,
       receivedBytes: receivedBytes ?? this.receivedBytes,
       totalBytes: totalBytes ?? this.totalBytes,

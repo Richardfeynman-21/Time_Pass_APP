@@ -87,16 +87,30 @@ class _GuessWhoScreenState extends ConsumerState<GuessWhoScreen> {
     );
   }
 
-  void _openGuesses(BuildContext context, String confessionId) {
+  void _openGuesses(
+    BuildContext context,
+    String confessionId, {
+    bool autoFocusReply = false,
+  }) {
     final router = GoRouter.maybeOf(context);
     if (router != null) {
-      unawaited(router.push(AppRoutes.confessionGuessesPath(confessionId)));
+      unawaited(
+        router.push(
+          AppRoutes.confessionGuessesPath(
+            confessionId,
+            reply: autoFocusReply,
+          ),
+        ),
+      );
       return;
     }
     unawaited(
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => GuessesScreen(confessionId: confessionId),
+          builder: (_) => GuessesScreen(
+            confessionId: confessionId,
+            autoFocusReply: autoFocusReply,
+          ),
         ),
       ),
     );
@@ -463,25 +477,15 @@ class _GuessWhoScreenState extends ConsumerState<GuessWhoScreen> {
                                                   customClues: item.customClues,
                                                   canDropGuess:
                                                       !isGenderMissing,
-                                                  isDrawerOpen:
-                                                      !isGenderMissing &&
-                                                          state
-                                                                  .expandedGuessCardId ==
-                                                              item.id,
-                                                  onToggleDrawer: () =>
-                                                      notifier
-                                                          .toggleGuessDrawer(
-                                                    item.id,
-                                                  ),
                                                   onViewGuesses: () =>
                                                       _openGuesses(
                                                     context,
                                                     item.id,
                                                   ),
-                                                  onSubmitGuess: (rawGuess) =>
-                                                      notifier.submitGuess(
-                                                    confessionId: item.id,
-                                                    rawGuess: rawGuess,
+                                                  onReply: () => _openGuesses(
+                                                    context,
+                                                    item.id,
+                                                    autoFocusReply: true,
                                                   ),
                                                   onMoreOptions: () =>
                                                       _showConfessionOptions(

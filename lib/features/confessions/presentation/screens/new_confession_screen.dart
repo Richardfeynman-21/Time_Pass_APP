@@ -15,6 +15,7 @@ import '../../../../core/widgets/gender_required_notice.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_button.dart';
 import '../../../../core/widgets/trashly_icon_button.dart';
+import '../../domain/services/confession_quota_tracker.dart';
 import '../../domain/validators/confession_validator.dart';
 import '../providers/confession_provider.dart';
 import '../widgets/confession_glass_style.dart';
@@ -59,6 +60,10 @@ class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
     super.initState();
     _customTitleController = TextEditingController();
     _bodyController = TextEditingController();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(ref.read(confessionQuotaProvider.notifier).refresh());
+    });
   }
 
   @override
@@ -211,6 +216,8 @@ class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
     final inkMuted = ConfessionGlassStyle.inkMuted(isDark);
 
     final session = ref.watch(sessionProvider);
+    final quota = ref.watch(confessionQuotaProvider);
+    final isLimitReached = quota.isLimitReached;
     final isGenderMissing = session.isGenderMissing;
     final initials = session.avatarInitials;
     final handle = session.formattedHandle.isNotEmpty
@@ -293,6 +300,8 @@ class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: <Widget>[
+                            _DailyQuotaBanner(quota: quota, isDark: isDark),
+                            const SizedBox(height: AppSpacing.sm),
                             // 1. CONFESSION TITLE CARD
                             DecoratedBox(
                               decoration: ConfessionGlassStyle.cardDecoration(
@@ -929,15 +938,21 @@ class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 680),
                     child: TrashlyButton(
-                      label: 'Post confession',
+                      label: isLimitReached
+                          ? 'Limit reached (${quota.usedCount}/${quota.maxPerWindow})'
+                          : 'Post confession',
                       isExpanded: true,
                       isLoading: _isPublishing,
-                      gradient: ConfessionGlassStyle.activeCrimsonGradient(),
+                      gradient: isLimitReached
+                          ? null
+                          : ConfessionGlassStyle.activeCrimsonGradient(),
                       foregroundColor: Colors.white,
-                      borderColor:
-                          ConfessionGlassStyle.activePillBorder(isDark),
-                      trailingIcon: Icons.arrow_forward,
-                      onPressed: _isPublishing
+                      borderColor: isLimitReached
+                          ? null
+                          : ConfessionGlassStyle.activePillBorder(isDark),
+                      trailingIcon:
+                          isLimitReached ? Icons.schedule : Icons.arrow_forward,
+                      onPressed: _isPublishing || isLimitReached
                           ? null
                           : () => unawaited(_handlePublish()),
                     ),
@@ -945,6 +960,63 @@ class _NewConfessionScreenState extends ConsumerState<NewConfessionScreen> {
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DailyQuotaBanner extends StatelessWidget {
+  const _DailyQuotaBanner({
+    required this.quota,
+    required this.isDark,
+  });
+
+  final ConfessionQuotaStatus quota;
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    final isLimitReached = quota.isLimitReached;
+    final accent = isLimitReached
+        ? const Color(0xFFE5232F)
+        : (isDark ? const Color(0xFF5EEAD4) : const Color(0xFF0F766E));
+    final message = isLimitReached
+        ? 'Daily limit reached (${quota.usedCount}/${quota.maxPerWindow}). '
+            'Next confession unlocks in ${quota.formattedTimeUntilNextSlot}.'
+        : '${quota.remainingCount} of ${quota.maxPerWindow} confessions left '
+            'in your 24h window.';
+
+    return Container(
+      key: const ValueKey<String>('confession_quota_banner'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.14 : 0.09),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: accent.withValues(alpha: isDark ? 0.34 : 0.24),
+        ),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(
+            isLimitReached ? Icons.schedule_rounded : Icons.verified_outlined,
+            size: 16,
+            color: accent,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: isLimitReached
+                    ? accent
+                    : ConfessionGlassStyle.inkPrimary(isDark),
+              ),
+            ),
           ),
         ],
       ),

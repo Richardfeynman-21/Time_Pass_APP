@@ -10,7 +10,8 @@ abstract final class AppRoutes {
   static const String confessions = '/confessions';
   static const String confessionNew = '/confessions/new';
   static const String confessionGuesses = '/confessions/:id/guesses';
-  static String confessionGuessesPath(String id) => '/confessions/$id/guesses';
+  static String confessionGuessesPath(String id, {bool reply = false}) =>
+      reply ? '/confessions/$id/guesses?reply=1' : '/confessions/$id/guesses';
   static const String campus = '/campus';
   static const String campusEventDetail = '/campus/events/:id';
   static String campusEventDetailPath(String id) => '/campus/events/$id';

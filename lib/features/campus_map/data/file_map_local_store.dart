@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../domain/models/campus_map_models.dart';
+import '../domain/services/campus_a_star_router.dart';
 import '../domain/services/campus_map_services.dart';
 
 /// Permanent on-device storage layout under `<documentsDir>/campus_map/`:
@@ -25,6 +26,7 @@ class FileMapLocalStore implements MapLocalStore {
   final String rootFolderName;
 
   List<CampusVenue>? _cachedVenues;
+  CampusNavGraph? _cachedGraph;
 
   Future<Directory> _rootDir() async {
     final docs = await _documentsDirectoryProvider();
@@ -151,6 +153,28 @@ class FileMapLocalStore implements MapLocalStore {
   }
 
   @override
+  Future<CampusNavGraph?> readGraph() async {
+    if (_cachedGraph != null) return _cachedGraph;
+    final active = await _activeDir();
+    final graphFile = File('${active.path}/graph.json');
+    if (!graphFile.existsSync()) return null;
+
+    final path = graphFile.path;
+    try {
+      final graph = await Isolate.run<CampusNavGraph?>(() {
+        final raw = File(path).readAsStringSync();
+        final decoded = jsonDecode(raw);
+        if (decoded is! Map<String, dynamic>) return null;
+        return CampusNavGraph.fromJson(decoded);
+      });
+      _cachedGraph = graph;
+      return graph;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
   Future<void> verifyChecksum({
     required String filePath,
     required String expectedSha256,
@@ -249,38 +273,100 @@ class FileMapLocalStore implements MapLocalStore {
         }
       }
 
-      final format = MapRenderFormat.fromString(renderFormatWire);
-      final entryFile = _findEntryFileName(
+      final apiFormat = MapRenderFormat.fromString(renderFormatWire);
+      var resolvedFormat = apiFormat;
+      var resolvedPreferredStyle = preferredStyle;
+      var entryFile = _findEntryFileName(
         dir: stagingDir,
-        format: format,
+        format: apiFormat,
         preferred: preferredEntry,
       );
+
+      // If the API manifest's render_format/entry_file doesn't match what is
+      // actually inside the zip (e.g. API says "pmtiles" while zip contains
+      // GeoJSON), fall back to the zip's own manifest.json, then auto-detect.
       if (entryFile == null) {
-        throw MapBundleCorruptedException(
-          'No valid ${format.displayLabel} file found in map bundle.',
+        final bundledManifestFile = File('${stagingDir.path}/manifest.json');
+        if (bundledManifestFile.existsSync()) {
+          try {
+            final bundledJson = jsonDecode(
+              bundledManifestFile.readAsStringSync(),
+            );
+            if (bundledJson is Map<String, dynamic>) {
+              final bundledFormat = MapRenderFormat.fromString(
+                bundledJson['render_format']?.toString(),
+              );
+              final bundledEntry = bundledJson['entry_file']?.toString().trim();
+              final candidate = _findEntryFileName(
+                dir: stagingDir,
+                format: bundledFormat,
+                preferred: bundledEntry,
+              );
+              if (candidate != null) {
+                resolvedFormat = bundledFormat;
+                entryFile = candidate;
+                resolvedPreferredStyle ??=
+                    bundledJson['style_file']?.toString().trim();
+              }
+            }
+          } catch (_) {
+            // Ignore malformed bundled manifest and try extension auto-detect.
+          }
+        }
+      }
+
+      if (entryFile == null) {
+        for (final fallbackFormat in MapRenderFormat.values) {
+          if (fallbackFormat == apiFormat) continue;
+          final candidate = _findEntryFileName(
+            dir: stagingDir,
+            format: fallbackFormat,
+          );
+          if (candidate != null) {
+            resolvedFormat = fallbackFormat;
+            entryFile = candidate;
+            break;
+          }
+        }
+      }
+
+      if (entryFile == null) {
+        throw const MapBundleCorruptedException(
+          'No valid map file (.pmtiles, .mbtiles, or .geojson) found in map bundle.',
         );
       }
 
       final styleFile = _findStyleFileName(
         dir: stagingDir,
-        preferred: preferredStyle,
+        preferred: resolvedPreferredStyle,
       );
       final hasGlyphs = Directory('${stagingDir.path}/glyphs').existsSync();
 
       return _ExtractionOutcome(
+        renderFormat: resolvedFormat,
         entryFileName: entryFile,
         styleFileName: styleFile,
         hasGlyphsDir: hasGlyphs,
       );
     });
 
-    // Write authoritative local manifest into staging before swapping.
-    final localManifestForStaging = LocalMapManifest.fromRemote(
-      remote: manifest,
+    // Write authoritative local manifest into staging before swapping using
+    // the actual format detected inside the extracted bundle.
+    final localManifestForStaging = LocalMapManifest(
+      bundleId: manifest.bundleId,
+      version: manifest.version,
+      campusName: manifest.campusName,
+      renderFormat: extractionResult.renderFormat,
+      bounds: manifest.bounds,
+      center: manifest.center,
+      installedAtIso: DateTime.now().toUtc().toIso8601String(),
       activeDirPath: active.path,
       entryFileName: extractionResult.entryFileName,
       styleFileName: extractionResult.styleFileName,
       hasGlyphsDir: extractionResult.hasGlyphsDir,
+      remoteUpdatedAt: manifest.updatedAt,
+      zipSha256: manifest.sha256,
+      fileChecksums: manifest.fileChecksums,
     );
     final manifestFile = File('${staging.path}/manifest.json');
     await manifestFile.writeAsString(
@@ -317,6 +403,7 @@ class FileMapLocalStore implements MapLocalStore {
     }
 
     _cachedVenues = null;
+    _cachedGraph = null;
     return localManifestForStaging;
   }
 
@@ -345,6 +432,7 @@ class FileMapLocalStore implements MapLocalStore {
   @override
   Future<void> deleteLocalMap() async {
     _cachedVenues = null;
+    _cachedGraph = null;
     final root = await _rootDir();
     if (root.existsSync()) {
       await root.delete(recursive: true);
@@ -367,11 +455,13 @@ class FileMapLocalStore implements MapLocalStore {
 
 class _ExtractionOutcome {
   const _ExtractionOutcome({
+    required this.renderFormat,
     required this.entryFileName,
     required this.styleFileName,
     required this.hasGlyphsDir,
   });
 
+  final MapRenderFormat renderFormat;
   final String entryFileName;
   final String? styleFileName;
   final bool hasGlyphsDir;

@@ -401,7 +401,62 @@ class _OfficialHubTitleBar extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: AppSpacing.xs),
-                const StitchProfileHeaderButton(),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Semantics(
+                      button: true,
+                      label: 'Open Campus Map',
+                      child: Material(
+                        color: Colors.transparent,
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () {
+                            unawaited(HapticFeedback.selectionClick());
+                            final router = GoRouter.maybeOf(context);
+                            if (router != null) {
+                              unawaited(router.push(AppRoutes.campusMap));
+                            }
+                          },
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minWidth: AppSpacing.minTouchTarget,
+                              minHeight: AppSpacing.minTouchTarget,
+                            ),
+                            child: Center(
+                              child: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.08)
+                                      : const Color(0xFF0F172A)
+                                          .withValues(alpha: 0.06),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: isDark
+                                        ? Colors.white.withValues(alpha: 0.14)
+                                        : const Color(0xFF0F172A)
+                                            .withValues(alpha: 0.10),
+                                    width: 1,
+                                  ),
+                                ),
+                                child: Icon(
+                                  Icons.map_outlined,
+                                  size: 19,
+                                  color: colors.inkPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    const StitchProfileHeaderButton(),
+                  ],
+                ),
               ],
             ),
           ),
@@ -452,9 +507,9 @@ class _EventsTabBody extends StatelessWidget {
     final liveEvents = events
         .where((e) => e.lifecycle == CampusEventLifecycle.live)
         .toList(growable: false);
-    final filteredEvents = events
-        .where((e) => e.matchesFilter(activeFilter))
-        .toList(growable: false);
+    final filteredEvents = sortCampusEventsByLifecycle(
+      events.where((e) => e.matchesFilter(activeFilter)),
+    );
     final visiblePriorityEvents = priorityEvents
         .where((e) => e.matchesFilter(activeFilter))
         .toList(growable: false);

@@ -33,6 +33,7 @@ dependencies:
   maplibre: ^0.4.1
   archive: ^4.7.1
   crypto: ^3.0.8
+  geolocator: ^14.0.2
 
 dev_dependencies:
   flutter_test:

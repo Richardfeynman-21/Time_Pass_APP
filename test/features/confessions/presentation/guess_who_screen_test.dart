@@ -195,7 +195,7 @@ void main() {
 
   group('GuessWhoScreen interactions', () {
     testWidgets(
-      'inline Drop a guess drawer handles keyboard inset, blocks empty guess, submits guess, updates count and Inspect sheet',
+      'Reply button opens GuessesScreen with docked reply bar, blocks empty guess, submits guess, and updates count',
       (tester) async {
         await _pumpGuessWhoScreen(
           tester,
@@ -222,52 +222,37 @@ void main() {
         await tester.tap(find.text('Reply').first);
         await tester.pumpAndSettle();
 
-        expect(find.text('Send'), findsOneWidget);
+        expect(find.text('Guesses'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('confession_reply_field_conf_204')),
+          findsOneWidget,
+        );
+        expect(find.bySemanticsLabel('Send reply'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         // Empty/whitespace guess is blocked cleanly.
         await tester.enterText(
-          find.byKey(const ValueKey<String>('inline_guess_field_conf_204')),
+          find.byKey(const ValueKey<String>('confession_reply_field_conf_204')),
           '   ',
         );
         await tester.pump();
-        await Scrollable.ensureVisible(
-          tester.element(find.text('Send')),
-          alignment: 0.5,
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Send'));
+        await tester.tap(find.bySemanticsLabel('Send reply'));
         await tester.pumpAndSettle();
 
-        expect(find.text('19 guesses dropped'), findsOneWidget);
+        expect(find.text('19'), findsOneWidget);
         expect(find.text('Enter a guess before sending.'), findsOneWidget);
 
-        // Valid guess increments count and appears in Inspect sheet.
+        // Valid guess increments count and appears in the replies list.
         await tester.enterText(
-          find.byKey(const ValueKey<String>('inline_guess_field_conf_204')),
+          find.byKey(const ValueKey<String>('confession_reply_field_conf_204')),
           'Aditi from CSE?',
         );
         await tester.pump();
-
-        await Scrollable.ensureVisible(
-          tester.element(find.text('Send')),
-          alignment: 0.5,
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Send'));
+        await tester.tap(find.bySemanticsLabel('Send reply'));
         await tester.pumpAndSettle();
 
-        expect(find.text('20 guesses dropped'), findsOneWidget);
-        expect(find.textContaining('Clout score +10'), findsNothing);
-        expect(tester.takeException(), isNull);
-
-        await tester.ensureVisible(find.text('View replies').first);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('View replies').first);
-        await tester.pumpAndSettle();
-
-        expect(find.text('Guesses'), findsOneWidget);
         expect(find.text('20'), findsOneWidget);
+        expect(find.textContaining('Clout score +10'), findsNothing);
         await tester.scrollUntilVisible(
           find.textContaining('Aditi from CSE?'),
           120,
@@ -494,17 +479,16 @@ void main() {
                   errors,
                   isEmpty,
                   reason:
-                      'Inline drawer $viewport scale=$scale $mode shell=$wrapInShell: ${errors.map((e) => e.toString()).join('\n')}',
+                      'Guesses reply bar $viewport scale=$scale $mode shell=$wrapInShell: ${errors.map((e) => e.toString()).join('\n')}',
                 );
-                expect(find.text('YOUR ANONYMIZED GUESS'), findsOneWidget);
+                expect(find.text('Guesses'), findsOneWidget);
                 expect(
-                  find.text('Masked with auto-assigned alias'),
+                  find.byKey(
+                    const ValueKey<String>('confession_reply_field_conf_204'),
+                  ),
                   findsOneWidget,
                 );
-                final aliasText = tester.widget<Text>(
-                  find.text('Masked with auto-assigned alias'),
-                );
-                expect(aliasText.overflow, isNot(TextOverflow.ellipsis));
+                expect(find.bySemanticsLabel('Send reply'), findsOneWidget);
                 expect(tester.takeException(), isNull);
               }
             }
@@ -646,12 +630,16 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(ConfessionCard), findsWidgets);
 
-        // Open View guesses and verify sticky Reply CTA renders cleanly.
+        // Open View guesses and verify docked reply composer renders cleanly.
         await tester.ensureVisible(find.text('View replies').first);
         await tester.pumpAndSettle();
         await tester.tap(find.text('View replies').first);
         await tester.pumpAndSettle();
-        expect(find.text('Reply to #204'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('confession_reply_field_conf_204')),
+          findsOneWidget,
+        );
+        expect(find.bySemanticsLabel('Send reply'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
@@ -676,10 +664,8 @@ void main() {
             home: Scaffold(
               body: ConfessionCard(
                 item: anonItem,
-                isDrawerOpen: false,
-                onToggleDrawer: () {},
                 onViewGuesses: () {},
-                onSubmitGuess: (_) async => null,
+                onReply: () {},
               ),
             ),
           ),

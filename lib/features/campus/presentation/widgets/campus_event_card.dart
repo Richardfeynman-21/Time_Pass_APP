@@ -35,20 +35,25 @@ class CampusEventCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isCompleted = event.lifecycle == CampusEventLifecycle.completed;
-    final isLive = event.lifecycle == CampusEventLifecycle.live;
+    final lifecycle = event.effectiveLifecycle();
+    final isCompleted = lifecycle == CampusEventLifecycle.completed;
+    final isLive = lifecycle == CampusEventLifecycle.live;
+    final dividerColor = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : const Color(0xFF0F172A).withValues(alpha: 0.07);
 
     return CampusGlassSurface(
       radius: 26,
       blurSigma: 0,
-      padding: const EdgeInsets.all(16),
+      urgentAmber: isPriority && !isCompleted,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              // 76 x 96 Poster thumbnail
+              // 78 x 102 Poster thumbnail
               GestureDetector(
                 onTap: onOpenDetail,
                 child: _EventPosterThumbnail(event: event),
@@ -65,7 +70,7 @@ class CampusEventCard extends StatelessWidget {
                         Expanded(
                           child: Wrap(
                             spacing: 6,
-                            runSpacing: 4,
+                            runSpacing: 5,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: <Widget>[
                               CampusVerifiedBadge(
@@ -78,6 +83,7 @@ class CampusEventCard extends StatelessWidget {
                                 const _StatusPill(
                                   label: 'Priority',
                                   tone: _StatusPillTone.amber,
+                                  icon: Icons.star_rounded,
                                 ),
                               if (isLive)
                                 const CampusLiveBadge(compact: true)
@@ -99,64 +105,87 @@ class CampusEventCard extends StatelessWidget {
                             ],
                           ),
                         ),
-                        Transform.translate(
-                          offset: const Offset(6, -10),
-                          child: CampusBookmarkButton(
-                            isSaved: isSaved,
-                            semanticLabel: isSaved
-                                ? 'Saved event'
-                                : 'Bookmark event',
-                            onTap: () {
-                              final willSave = !isSaved;
-                              onToggleSave();
-                              showStitchToast(
-                                context,
-                                willSave
-                                    ? 'Saved ${event.title}'
-                                    : 'Removed from saved',
-                                icon: willSave
-                                    ? Icons.bookmark
-                                    : Icons.bookmark_border,
-                                iconColor: willSave
-                                    ? CampusHubGlassStyle.crimson
-                                    : null,
-                              );
-                            },
+                        const SizedBox(width: 2),
+                        SizedBox(
+                          width: 36,
+                          height: 36,
+                          child: OverflowBox(
+                            maxWidth: AppSpacing.minTouchTarget,
+                            maxHeight: AppSpacing.minTouchTarget,
+                            child: CampusBookmarkButton(
+                              isSaved: isSaved,
+                              semanticLabel: isSaved
+                                  ? 'Saved event'
+                                  : 'Bookmark event',
+                              onTap: () {
+                                final willSave = !isSaved;
+                                onToggleSave();
+                                showStitchToast(
+                                  context,
+                                  willSave
+                                      ? 'Saved ${event.title}'
+                                      : 'Removed from saved',
+                                  icon: willSave
+                                      ? Icons.bookmark
+                                      : Icons.bookmark_border,
+                                  iconColor: willSave
+                                      ? CampusHubGlassStyle.crimson
+                                      : null,
+                                );
+                              },
+                            ),
                           ),
                         ),
                       ],
                     ),
+                    const SizedBox(height: 6),
                     Material(
                       color: Colors.transparent,
                       child: InkWell(
                         onTap: onOpenDetail,
                         borderRadius: AppRadius.mdAll,
                         child: Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
+                          padding: const EdgeInsets.only(bottom: 6),
                           child: Text(
                             event.title,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: CampusHubGlassStyle.editorial(
-                              fontSize: 19,
-                              height: 1.18,
+                              fontSize: 18.5,
+                              height: 1.2,
                               color: CampusHubGlassStyle.inkPrimary(isDark),
                             ),
                           ),
                         ),
                       ),
                     ),
-                    Text(
-                      event.dateLabel.isNotEmpty
-                          ? '${event.dateLabel} · ${event.venueTimeLine}'
-                          : event.venueTimeLine,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: CampusHubGlassStyle.inkMuted(isDark),
+                    if (event.dateLabel.isNotEmpty) ...<Widget>[
+                      _EventMetaLine(
+                        icon: Icons.calendar_today_rounded,
+                        text: event.timeLabel != null
+                            ? '${event.dateLabel} · ${event.timeLabel}'
+                            : event.dateLabel,
+                        isDark: isDark,
                       ),
+                      const SizedBox(height: 3),
+                    ],
+                    _EventMetaLine(
+                      icon: switch (event.venueMode) {
+                        CampusVenueMode.online => Icons.videocam_outlined,
+                        CampusVenueMode.tba => Icons.help_outline_rounded,
+                        CampusVenueMode.hybrid => Icons.devices_rounded,
+                        CampusVenueMode.physical => Icons.location_on_outlined,
+                      },
+                      text: switch (event.venueMode) {
+                        CampusVenueMode.online =>
+                          event.dateLabel.isEmpty ? event.venueTimeLine : 'Online · ${event.venueName}',
+                        CampusVenueMode.tba => 'Location TBA',
+                        CampusVenueMode.hybrid =>
+                          event.dateLabel.isEmpty ? event.venueTimeLine : '${event.venueName} (Hybrid)',
+                        CampusVenueMode.physical =>
+                          event.dateLabel.isEmpty ? event.venueTimeLine : event.venueName,
+                      },
+                      isDark: isDark,
                     ),
                   ],
                 ),
@@ -164,12 +193,14 @@ class CampusEventCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
+          Divider(height: 1, thickness: 1, color: dividerColor),
+          const SizedBox(height: 8),
           // Footer: avatar stack + count + action pill
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 8,
-            runSpacing: 8,
+            runSpacing: 6,
             children: <Widget>[
               Row(
                 mainAxisSize: MainAxisSize.min,
@@ -183,8 +214,8 @@ class CampusEventCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.tabular(
                         TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w500,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
                           color: CampusHubGlassStyle.inkBody(isDark),
                         ),
                       ),
@@ -216,8 +247,8 @@ class _EventPosterThumbnail extends StatelessWidget {
     final url = event.displayImageUrl;
 
     return Container(
-      width: 76,
-      height: 96,
+      width: 78,
+      height: 102,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
@@ -297,14 +328,54 @@ class _PosterFallback extends StatelessWidget {
 
 enum _StatusPillTone { amber, crimson, neutral }
 
+class _EventMetaLine extends StatelessWidget {
+  const _EventMetaLine({
+    required this.icon,
+    required this.text,
+    required this.isDark,
+  });
+
+  final IconData icon;
+  final String text;
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: <Widget>[
+        Icon(
+          icon,
+          size: 13,
+          color: CampusHubGlassStyle.inkMuted(isDark),
+        ),
+        const SizedBox(width: 5),
+        Expanded(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: CampusHubGlassStyle.inkBody(isDark),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _StatusPill extends StatelessWidget {
   const _StatusPill({
     required this.label,
     required this.tone,
+    this.icon,
   });
 
   final String label;
   final _StatusPillTone tone;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -312,30 +383,30 @@ class _StatusPill extends StatelessWidget {
     final (Color bg, Color border, Color fg) = switch (tone) {
       _StatusPillTone.amber => (
           isDark
-              ? const Color(0xFFF59E0B).withValues(alpha: 0.15)
+              ? const Color(0xFFF59E0B).withValues(alpha: 0.24)
               : const Color(0xFFFEF3C7),
           isDark
-              ? const Color(0xFFF59E0B).withValues(alpha: 0.35)
-              : const Color(0xFFF59E0B).withValues(alpha: 0.35),
+              ? const Color(0xFFFBBF24).withValues(alpha: 0.55)
+              : const Color(0xFFD97706).withValues(alpha: 0.50),
           CampusHubGlassStyle.amberText(isDark),
         ),
       _StatusPillTone.crimson => (
           isDark
-              ? CampusHubGlassStyle.crimson.withValues(alpha: 0.18)
+              ? CampusHubGlassStyle.crimson.withValues(alpha: 0.24)
               : const Color(0xFFFEE2E2),
           isDark
-              ? CampusHubGlassStyle.crimson.withValues(alpha: 0.40)
-              : CampusHubGlassStyle.crimson.withValues(alpha: 0.30),
+              ? const Color(0xFFFCA5A5).withValues(alpha: 0.50)
+              : CampusHubGlassStyle.crimson.withValues(alpha: 0.42),
           CampusHubGlassStyle.crimsonText(isDark),
         ),
       _StatusPillTone.neutral => (
           isDark
-              ? Colors.white.withValues(alpha: 0.08)
-              : const Color(0xFF0F172A).withValues(alpha: 0.06),
+              ? Colors.white.withValues(alpha: 0.12)
+              : const Color(0xFF0F172A).withValues(alpha: 0.08),
           isDark
-              ? Colors.white.withValues(alpha: 0.14)
-              : const Color(0xFF0F172A).withValues(alpha: 0.10),
-          CampusHubGlassStyle.inkMuted(isDark),
+              ? Colors.white.withValues(alpha: 0.22)
+              : const Color(0xFF0F172A).withValues(alpha: 0.18),
+          CampusHubGlassStyle.inkBody(isDark),
         ),
     };
 
@@ -346,18 +417,29 @@ class _StatusPill extends StatelessWidget {
         border: Border.all(color: border, width: 1),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTypography.tabular(
-            TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              color: fg,
+        padding: const EdgeInsets.symmetric(horizontal: 8.5, vertical: 3),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (icon != null) ...<Widget>[
+              Icon(icon, size: 11.5, color: fg),
+              const SizedBox(width: 3),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.tabular(
+                  TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: fg,
+                  ),
+                ),
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -376,7 +458,8 @@ class _EventActionPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isCompleted = event.lifecycle == CampusEventLifecycle.completed;
+    final isCompleted =
+        event.effectiveLifecycle() == CampusEventLifecycle.completed;
     final links = event.descriptionLinks;
 
     if (isCompleted) {
@@ -608,8 +691,9 @@ class CampusLivePosterCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isLive = event.lifecycle == CampusEventLifecycle.live;
-    final isCompleted = event.lifecycle == CampusEventLifecycle.completed;
+    final lifecycle = event.effectiveLifecycle();
+    final isLive = lifecycle == CampusEventLifecycle.live;
+    final isCompleted = lifecycle == CampusEventLifecycle.completed;
     final url = event.displayImageUrl;
     final hasCover = event.coverImageUrl != null;
 
@@ -642,15 +726,16 @@ class CampusLivePosterCard extends StatelessWidget {
                   icon: Icons.event_outlined,
                   seed: event.id,
                 ),
-              // Scrim gradient fading bottom to dark navy
+              // Scrim gradient ensuring top badges & bottom typography are sharp
               DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    stops: const <double>[0.0, 0.45, 1.0],
+                    stops: const <double>[0.0, 0.30, 0.56, 1.0],
                     colors: <Color>[
-                      const Color(0xFF07080D).withValues(alpha: 0.28),
+                      const Color(0xFF07080D).withValues(alpha: 0.62),
+                      const Color(0xFF07080D).withValues(alpha: 0.18),
                       const Color(0xFF07080D).withValues(alpha: 0.42),
                       const Color(0xFF07080D).withValues(alpha: 0.94),
                     ],
@@ -697,9 +782,10 @@ class CampusLivePosterCard extends StatelessWidget {
                       ],
                     ),
                     CampusVerifiedBadge(
-                      label: event.organizerBadgeLabel,
+                      label: event.organizer,
                       isOfficial: event.isOfficial,
                       isVerified: event.isVerifiedOrganizer,
+                      onOverlay: true,
                     ),
                   ],
                 ),
@@ -724,14 +810,53 @@ class CampusLivePosterCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Text(
-                      event.venueTimeLine,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: Color(0xFFE2E8F0),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF07080D).withValues(alpha: 0.66),
+                        borderRadius: AppRadius.fullAll,
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.20),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            switch (event.venueMode) {
+                              CampusVenueMode.online => Icons.videocam_outlined,
+                              CampusVenueMode.tba => Icons.help_outline_rounded,
+                              CampusVenueMode.hybrid => Icons.devices_rounded,
+                              CampusVenueMode.physical =>
+                                Icons.location_on_outlined,
+                            },
+                            size: 13,
+                            color: switch (event.venueMode) {
+                              CampusVenueMode.online =>
+                                const Color(0xFF7DD3FC),
+                              CampusVenueMode.tba => const Color(0xFFFBBF24),
+                              _ => const Color(0xFF5EEAD4),
+                            },
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              event.venueMode == CampusVenueMode.tba
+                                  ? 'Location TBA'
+                                  : event.venueTimeLine,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFFF1F5F9),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -747,10 +872,11 @@ class CampusLivePosterCard extends StatelessWidget {
                             vertical: 5,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.50),
+                            color:
+                                const Color(0xFF07080D).withValues(alpha: 0.72),
                             borderRadius: AppRadius.fullAll,
                             border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.16),
+                              color: Colors.white.withValues(alpha: 0.24),
                             ),
                           ),
                           child: Row(
@@ -775,7 +901,7 @@ class CampusLivePosterCard extends StatelessWidget {
                                   style: AppTypography.tabular(
                                     const TextStyle(
                                       fontSize: 11,
-                                      fontWeight: FontWeight.w600,
+                                      fontWeight: FontWeight.w700,
                                       color: Colors.white,
                                     ),
                                   ),
@@ -784,24 +910,37 @@ class CampusLivePosterCard extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Text(
-                              'Open',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.18),
+                            borderRadius: AppRadius.fullAll,
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.36),
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Text(
+                                'Open',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              SizedBox(width: 4),
+                              Icon(
+                                Icons.arrow_forward,
+                                size: 14,
                                 color: Colors.white,
                               ),
-                            ),
-                            SizedBox(width: 4),
-                            Icon(
-                              Icons.arrow_forward,
-                              size: 16,
-                              color: Colors.white,
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -862,23 +1001,23 @@ class _OverlayStatusPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.52),
+        color: const Color(0xFF07080D).withValues(alpha: 0.78),
         borderRadius: AppRadius.fullAll,
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.22),
+          color: Colors.white.withValues(alpha: 0.36),
           width: 1,
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
         child: Text(
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: AppTypography.tabular(
             const TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
               color: Colors.white,
             ),
           ),

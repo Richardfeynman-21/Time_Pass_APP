@@ -1488,21 +1488,16 @@ class MessagesNotifier extends Notifier<MessagesState> {
     }
   }
 
-  /// Reports peer or specific message via `POST /chats/{chatId}/report`.
-  Future<String?> reportChatOrMessage(
+  /// Reports the peer user in [chatId] via `POST /chats/{chatId}/report`.
+  Future<String?> reportChatUser(
     String chatId, {
-    String? messageId,
     String reason = 'inappropriate',
   }) async {
-    final reportKey = '$chatId:${messageId ?? ''}';
-    if (!_reportingKeys.add(reportKey)) return null;
+    if (!_reportingKeys.add(chatId)) return null;
     try {
       await ref.read(apiClientProvider).postJson(
         '/chats/$chatId/report',
-        data: <String, dynamic>{
-          'message_id': messageId,
-          'reason': reason,
-        },
+        data: <String, dynamic>{'reason': reason},
       );
       return null;
     } on ApiException catch (error) {
@@ -1510,7 +1505,7 @@ class MessagesNotifier extends Notifier<MessagesState> {
     } catch (_) {
       return 'Could not submit report.';
     } finally {
-      _reportingKeys.remove(reportKey);
+      _reportingKeys.remove(chatId);
     }
   }
 

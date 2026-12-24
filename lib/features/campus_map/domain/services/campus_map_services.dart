@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../models/campus_map_models.dart';
+import 'campus_a_star_router.dart';
 
 /// Progress callback reporting raw byte counts for streaming downloads.
 typedef MapDownloadProgressCallback = void Function(
@@ -83,6 +84,9 @@ abstract interface class MapLocalStore {
 
   /// Reads `venues.json` from the active bundle (returns empty list if absent).
   Future<List<CampusVenue>> readVenues();
+
+  /// Reads `graph.json` from the active bundle for offline A* walking routes.
+  Future<CampusNavGraph?> readGraph();
 
   /// Returns the resumable `.part` path for a given bundle ID & version.
   Future<String> resolvePartFilePath(String bundleId, int version);

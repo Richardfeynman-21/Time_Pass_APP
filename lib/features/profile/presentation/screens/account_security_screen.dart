@@ -5,12 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/router/app_routes.dart';
-import '../../../../core/session/session_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/stitch_toast.dart';
-import '../../../auth/domain/models/auth_models.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../domain/models/profile_models.dart';
 import '../providers/profile_provider.dart';
@@ -86,8 +84,6 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
     });
 
     final profile = ref.watch(profileProvider);
-    final session = ref.watch(sessionProvider);
-    final isAlumni = session.verifiedProfile?.mode == AuthPortalMode.alumni;
     final colors = context.trashlyColors;
     final textTheme = Theme.of(context).textTheme;
     final subtle = ProfileStyleTokens.subtleSurface(context);
@@ -181,9 +177,7 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: <Widget>[
                                     Text(
-                                      isAlumni
-                                          ? 'NIT Warangal Alumni'
-                                          : 'NIT Warangal Student',
+                                      'NIT Warangal Student',
                                       style: textTheme.bodyMedium?.copyWith(
                                         color: colors.inkPrimary,
                                         fontWeight: FontWeight.w600,

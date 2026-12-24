@@ -58,11 +58,13 @@ class CampusMapController extends Notifier<MapDownloadState> {
     if (inspection.status == LocalMapStatus.installed &&
         inspection.manifest != null) {
       final venues = await store.readVenues();
+      final graph = await store.readGraph();
       if (!ref.mounted) return;
       state = state.copyWith(
         stage: MapDownloadStage.ready,
         localManifest: inspection.manifest,
         venues: venues,
+        navGraph: graph,
         diskUsageBytes: inspection.diskUsageBytes,
         progress: 1.0,
         receivedBytes: 0,
@@ -80,6 +82,7 @@ class CampusMapController extends Notifier<MapDownloadState> {
       stage: MapDownloadStage.notInstalled,
       clearLocalManifest: true,
       venues: const <CampusVenue>[],
+      clearNavGraph: true,
       diskUsageBytes: 0,
       receivedBytes: inspection.partialBytes,
       progress: 0.0,
@@ -214,6 +217,7 @@ class CampusMapController extends Notifier<MapDownloadState> {
         manifest: targetManifest,
       );
       final venues = await store.readVenues();
+      final graph = await store.readGraph();
       final diskUsage = await store.getDiskUsageBytes();
       if (!ref.mounted) return;
 
@@ -222,6 +226,7 @@ class CampusMapController extends Notifier<MapDownloadState> {
         localManifest: installed,
         remoteManifest: targetManifest,
         venues: venues,
+        navGraph: graph,
         diskUsageBytes: diskUsage,
         progress: 1.0,
         receivedBytes: 0,

@@ -12,6 +12,7 @@ import 'package:trashly/features/campus/presentation/providers/campus_provider.d
 import 'package:trashly/features/campus/presentation/screens/event_detail_screen.dart';
 import 'package:trashly/features/campus/presentation/screens/official_campus_hub_screen.dart';
 import 'package:trashly/features/campus/presentation/screens/opportunity_detail_screen.dart';
+import 'package:trashly/features/campus/presentation/widgets/campus_event_card.dart';
 import 'package:trashly/features/campus/presentation/widgets/campus_segmented_tabs.dart';
 
 import '../../helpers/fake_api_client.dart';
@@ -1081,6 +1082,52 @@ void main() {
 
       expect(find.byType(OpportunityDetailScreen), findsOneWidget);
       expect(find.text('About this opportunity'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'renders upcoming events at top and live/completed events at bottom in stable order',
+        (tester) async {
+      CampusEvent makeEvent(String id, CampusEventLifecycle lifecycle) {
+        return CampusEvent(
+          id: id,
+          organizer: 'Student Council',
+          categoryTag: 'Campus',
+          lifecycle: lifecycle,
+          dateLabel: 'Mon, 10 Nov',
+          title: 'Title $id',
+          venueTimeLine: 'Auditorium · 6:00 PM',
+          attendeeCount: 25,
+          attendeeVerb: 'going',
+        );
+      }
+
+      final events = <CampusEvent>[
+        makeEvent('completed_1', CampusEventLifecycle.completed),
+        makeEvent('live_1', CampusEventLifecycle.live),
+        makeEvent('upcoming_1', CampusEventLifecycle.upcoming),
+        makeEvent('upcoming_2', CampusEventLifecycle.upcoming),
+      ];
+
+      await _pumpCampusHub(
+        tester,
+        viewport: const Size(412, 915),
+        overrides: <Override>[
+          campusProvider.overrideWith(
+            () => _FixedEventsCampusNotifier(events),
+          ),
+        ],
+      );
+
+      final renderedIds = tester
+          .widgetList<CampusEventCard>(find.byType(CampusEventCard))
+          .map((card) => card.event.id)
+          .toList();
+
+      expect(
+        renderedIds,
+        <String>['upcoming_1', 'upcoming_2', 'live_1', 'completed_1'],
+      );
       expect(tester.takeException(), isNull);
     });
   });
