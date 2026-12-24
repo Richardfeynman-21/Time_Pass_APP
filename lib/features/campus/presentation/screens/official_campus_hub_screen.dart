@@ -14,7 +14,6 @@ import '../../../../core/widgets/stitch_toast.dart';
 import '../../../../core/widgets/trashly_button.dart';
 import '../../../../core/widgets/trashly_chrome_visibility.dart';
 import '../../../../core/widgets/trashly_logo.dart';
-import '../../../../core/widgets/trashly_pulse_dot.dart';
 import '../../../../core/widgets/trashly_shell_scaffold.dart';
 import '../../../../core/widgets/trashly_skeleton.dart';
 import '../../domain/models/campus_models.dart';
@@ -209,10 +208,6 @@ class _OfficialCampusHubScreenState extends ConsumerState<OfficialCampusHubScree
                                                 ),
                                                 onRetry: () => unawaited(
                                                   notifier.loadAll(),
-                                                ),
-                                                onOpenAskAlumni: () =>
-                                                    notifier.selectTab(
-                                                  CampusHubTab.askAlumni,
                                                 ),
                                               ),
                                           ],
@@ -433,7 +428,6 @@ class _EventsTabBody extends StatelessWidget {
     required this.onOpenEventDetail,
     required this.onLoadMoreEvents,
     required this.onRetry,
-    required this.onOpenAskAlumni,
   });
 
   final List<CampusEvent> events;
@@ -451,7 +445,6 @@ class _EventsTabBody extends StatelessWidget {
   final ValueChanged<CampusEvent> onOpenEventDetail;
   final VoidCallback onLoadMoreEvents;
   final VoidCallback onRetry;
-  final VoidCallback onOpenAskAlumni;
 
   @override
   Widget build(BuildContext context) {
@@ -848,96 +841,6 @@ class _EventsTabBody extends StatelessWidget {
             const SizedBox(height: 16),
           ],
         ],
-        // Liquid-glass Ask NITW Alumni CTA card
-        ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: AppSpacing.minTouchTarget,
-          ),
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(24),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onOpenAskAlumni,
-              borderRadius: BorderRadius.circular(24),
-              child: CampusGlassSurface(
-                radius: 24,
-                blurSigma: 0,
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: <Widget>[
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? const Color(0xFF14B8A6).withValues(alpha: 0.14)
-                            : const Color(0xFFCCFBF1),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: isDark
-                              ? const Color(0xFF2DD4BF).withValues(alpha: 0.30)
-                              : const Color(0xFF14B8A6).withValues(alpha: 0.30),
-                        ),
-                      ),
-                      child: Icon(
-                        Icons.diversity_3,
-                        size: 22,
-                        color: CampusHubGlassStyle.tealText(isDark),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Row(
-                            children: <Widget>[
-                              Flexible(
-                                child: Text(
-                                  'Ask NITW Alumni',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: CampusHubGlassStyle.editorial(
-                                    fontSize: 17,
-                                    color: CampusHubGlassStyle.inkPrimary(
-                                      isDark,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              TrashlyPulseDot(
-                                color: CampusHubGlassStyle.tealIcon(isDark),
-                                size: 8,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Get direct referrals, portfolio critiques, or collaborate on faculty-sponsored projects.',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: CampusHubGlassStyle.inkMuted(isDark),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Icon(
-                      Icons.chevron_right,
-                      size: 20,
-                      color: CampusHubGlassStyle.inkMuted(isDark),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
         const SizedBox(height: AppSpacing.md),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,

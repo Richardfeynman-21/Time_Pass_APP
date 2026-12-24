@@ -1,5 +1,6 @@
 import 'dart:async' show unawaited;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -246,4 +247,85 @@ Future<void> showCampusEventLinksSheet(
       );
     },
   );
+}
+
+/// Renders plain text with any `http`/`https`/`www.` URLs highlighted and
+/// tappable to open in the system browser.
+class CampusLinkedText extends StatefulWidget {
+  const CampusLinkedText({
+    super.key,
+    required this.text,
+    this.style,
+  });
+
+  final String text;
+  final TextStyle? style;
+
+  @override
+  State<CampusLinkedText> createState() => _CampusLinkedTextState();
+}
+
+class _CampusLinkedTextState extends State<CampusLinkedText> {
+  final List<TapGestureRecognizer> _recognizers = <TapGestureRecognizer>[];
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  void _disposeRecognizers() {
+    for (final recognizer in _recognizers) {
+      recognizer.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _disposeRecognizers();
+    final spans = findCampusEventUrlSpans(widget.text);
+    if (spans.isEmpty) {
+      return Text(widget.text, style: widget.style);
+    }
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final linkColor =
+        isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
+    final linkStyle = (widget.style ?? const TextStyle()).copyWith(
+      color: linkColor,
+      fontWeight: FontWeight.w600,
+      decoration: TextDecoration.underline,
+      decorationColor: linkColor.withValues(alpha: 0.7),
+    );
+
+    final children = <InlineSpan>[];
+    var cursor = 0;
+    for (final span in spans) {
+      if (span.start > cursor) {
+        children.add(TextSpan(text: widget.text.substring(cursor, span.start)));
+      }
+      final recognizer = TapGestureRecognizer()
+        ..onTap = () {
+          unawaited(HapticFeedback.selectionClick());
+          unawaited(_launchLinkWithFeedback(context, span.url));
+        };
+      _recognizers.add(recognizer);
+      children.add(
+        TextSpan(
+          text: widget.text.substring(span.start, span.end),
+          style: linkStyle,
+          recognizer: recognizer,
+        ),
+      );
+      cursor = span.end;
+    }
+    if (cursor < widget.text.length) {
+      children.add(TextSpan(text: widget.text.substring(cursor)));
+    }
+
+    return Text.rich(
+      TextSpan(style: widget.style, children: children),
+    );
+  }
 }

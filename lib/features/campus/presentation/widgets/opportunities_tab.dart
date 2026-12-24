@@ -2,13 +2,16 @@ import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/router/app_routes.dart';
 import '../../../../core/theme/app_radius.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/stitch_toast.dart';
 import '../../domain/models/campus_models.dart';
+import '../screens/opportunity_detail_screen.dart';
 import 'campus_hub_glass_style.dart';
 
 /// Redesigned Official Hub Opportunities tab matching the liquid-glass
@@ -142,14 +145,7 @@ class OpportunitiesTab extends StatelessWidget {
               opportunity: filtered[i],
               isSaved: savedOpportunityIds.contains(filtered[i].id),
               onToggleSave: () => onToggleSave(filtered[i].id),
-              onOpenDetail: () => unawaited(
-                _showOpportunityDetailSheet(
-                  context: context,
-                  opportunity: filtered[i],
-                  isSaved: savedOpportunityIds.contains(filtered[i].id),
-                  onToggleSave: () => onToggleSave(filtered[i].id),
-                ),
-              ),
+              onOpenDetail: () => _openOpportunityDetail(context, filtered[i]),
             ),
             if (i < filtered.length - 1) const SizedBox(height: 16),
           ],
@@ -228,14 +224,7 @@ class _ClosingSoonStrip extends StatelessWidget {
                         borderRadius: BorderRadius.circular(22),
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
-                          onTap: () => unawaited(
-                            _showOpportunityDetailSheet(
-                              context: context,
-                              opportunity: opp,
-                              isSaved: savedOpportunityIds.contains(opp.id),
-                              onToggleSave: () => onToggleSave(opp.id),
-                            ),
-                          ),
+                          onTap: () => _openOpportunityDetail(context, opp),
                           borderRadius: BorderRadius.circular(22),
                           child: CampusGlassSurface(
                             radius: 22,
@@ -745,249 +734,23 @@ class _DeadlinePill extends StatelessWidget {
   }
 }
 
-Future<void> _showOpportunityDetailSheet({
-  required BuildContext context,
-  required CampusOpportunity opportunity,
-  required bool isSaved,
-  required VoidCallback onToggleSave,
-}) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    builder: (sheetContext) {
-      final isDark = Theme.of(sheetContext).brightness == Brightness.dark;
-      final (prefix, amount, unit, extraNote) = opportunity.parsedStipend;
-      var saved = isSaved;
-
-      return StatefulBuilder(
-        builder: (context, setSheetState) {
-          return SafeArea(
-            top: false,
-            child: Container(
-              margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              padding: const EdgeInsets.all(22),
-              decoration: CampusHubGlassStyle.glassCardDecoration(
-                isDark: isDark,
-                radius: 28,
-                elevated: true,
-              ).copyWith(
-                color: isDark
-                    ? const Color(0xFF10131E)
-                    : const Color(0xFFFFFFFF),
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.2)
-                              : const Color(0xFF0F172A).withValues(alpha: 0.14),
-                          borderRadius: AppRadius.fullAll,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: <Widget>[
-                        _OpportunityTypePill(typeBadge: opportunity.typeBadge),
-                        CampusVerifiedBadge(
-                          label: opportunity.organization,
-                          isOfficial: true,
-                          isVerified: opportunity.isVerified,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      opportunity.roleTitle,
-                      style: CampusHubGlassStyle.editorial(
-                        fontSize: 24,
-                        height: 1.18,
-                        color: CampusHubGlassStyle.inkPrimary(isDark),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.end,
-                      spacing: 6,
-                      children: <Widget>[
-                        if (prefix != null && prefix.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: Text(
-                              prefix,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: CampusHubGlassStyle.inkMuted(isDark),
-                              ),
-                            ),
-                          ),
-                        Text(
-                          amount,
-                          style: CampusHubGlassStyle.editorial(
-                            fontSize: 32,
-                            height: 1.0,
-                            tabular: true,
-                            color: CampusHubGlassStyle.inkPrimary(isDark),
-                          ),
-                        ),
-                        if (unit != null && unit.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: Text(
-                              unit,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: CampusHubGlassStyle.inkMuted(isDark),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    if (extraNote != null && extraNote.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: 6),
-                      Text(
-                        extraNote,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
-                          color: CampusHubGlassStyle.inkMuted(isDark),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    Text(
-                      opportunity.description ??
-                          'Verified campus listing published by ${opportunity.organization}. Eligible candidates can save this role and follow department updates.',
-                      style: TextStyle(
-                        fontSize: 14,
-                        height: 1.55,
-                        color: CampusHubGlassStyle.inkBody(isDark),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: <Widget>[
-                        for (final tag in opportunity.resolvedEligibilityTags)
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? Colors.white.withValues(alpha: 0.06)
-                                  : const Color(0xFF0F172A)
-                                      .withValues(alpha: 0.04),
-                              borderRadius: AppRadius.fullAll,
-                              border: Border.all(
-                                color: isDark
-                                    ? Colors.white.withValues(alpha: 0.12)
-                                    : const Color(0xFF0F172A)
-                                        .withValues(alpha: 0.08),
-                              ),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 5,
-                              ),
-                              child: Text(
-                                tag,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: CampusHubGlassStyle.subtleInk(isDark),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    Row(
-                      children: <Widget>[
-                        _DeadlinePill(opportunity: opportunity),
-                        const Spacer(),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Material(
-                            color: saved
-                                ? (isDark
-                                    ? const Color(0xFF14B8A6)
-                                        .withValues(alpha: 0.18)
-                                    : const Color(0xFFCCFBF1))
-                                : CampusHubGlassStyle.crimson,
-                            borderRadius: AppRadius.fullAll,
-                            child: InkWell(
-                              borderRadius: AppRadius.fullAll,
-                              onTap: () {
-                                unawaited(HapticFeedback.selectionClick());
-                                final willSave = !saved;
-                                setSheetState(() => saved = willSave);
-                                onToggleSave();
-                                if (willSave) {
-                                  showStitchToast(
-                                    context,
-                                    'Saved to your list',
-                                    icon: Icons.bookmark,
-                                    iconColor: CampusHubGlassStyle.crimson,
-                                  );
-                                }
-                              },
-                              child: SizedBox(
-                                height: 48,
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: <Widget>[
-                                    Icon(
-                                      saved
-                                          ? Icons.bookmark
-                                          : Icons.bookmark_border,
-                                      size: 19,
-                                      color: saved
-                                          ? CampusHubGlassStyle.tealText(isDark)
-                                          : Colors.white,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      saved ? 'Saved' : 'Save Opportunity',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                        color: saved
-                                            ? CampusHubGlassStyle.tealText(
-                                                isDark,
-                                              )
-                                            : Colors.white,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      );
-    },
+void _openOpportunityDetail(
+  BuildContext context,
+  CampusOpportunity opportunity,
+) {
+  final router = GoRouter.maybeOf(context);
+  if (router != null) {
+    unawaited(router.push(AppRoutes.campusOpportunityDetailPath(opportunity.id)));
+    return;
+  }
+  unawaited(
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => OpportunityDetailScreen(
+          opportunityId: opportunity.id,
+          initialOpportunity: opportunity,
+        ),
+      ),
+    ),
   );
 }

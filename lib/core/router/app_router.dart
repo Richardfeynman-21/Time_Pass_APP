@@ -6,6 +6,8 @@ import '../../features/auth/presentation/screens/identity_setup_screen.dart';
 import '../../features/auth/presentation/screens/sign_in_screen.dart';
 import '../../features/campus/presentation/screens/event_detail_screen.dart';
 import '../../features/campus/presentation/screens/official_campus_hub_screen.dart';
+import '../../features/campus/presentation/screens/opportunity_detail_screen.dart';
+import '../../features/campus_map/presentation/screens/campus_map_screen.dart';
 import '../../features/confessions/presentation/screens/guess_who_screen.dart';
 import '../../features/confessions/presentation/screens/guesses_screen.dart';
 import '../../features/confessions/presentation/screens/new_confession_screen.dart';
@@ -257,6 +259,26 @@ GoRouter createAppRouter({
             child: EventDetailScreen(eventId: id),
           );
         },
+      ),
+      GoRoute(
+        path: AppRoutes.campusOpportunityDetail,
+        pageBuilder: (context, state) {
+          final id = state.pathParameters['id'] ?? '';
+          return _buildTransitionPage(
+            state: state,
+            child: OpportunityDetailScreen(opportunityId: id),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.campusMap,
+        pageBuilder: (context, state) => _buildTransitionPage(
+          state: state,
+          child: CampusMapScreen(
+            venueId: state.uri.queryParameters['venueId'],
+            eventTitle: state.uri.queryParameters['eventTitle'],
+          ),
+        ),
       ),
       GoRoute(
         path: AppRoutes.confessionNew,

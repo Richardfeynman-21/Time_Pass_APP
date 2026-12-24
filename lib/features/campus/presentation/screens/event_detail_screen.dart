@@ -753,8 +753,8 @@ class _ReleaseNoteCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          Text(
-            event.releaseNote ??
+          CampusLinkedText(
+            text: event.releaseNote ??
                 event.subtitle ??
                 'Official announcement verified by campus administration.',
             style: TextStyle(
@@ -1081,12 +1081,24 @@ class _VenueMapCard extends StatelessWidget {
                   borderRadius: AppRadius.fullAll,
                   onTap: () {
                     unawaited(HapticFeedback.selectionClick());
-                    showStitchToast(
-                      context,
-                      'Directions pinned to ${event.venueName}',
-                      icon: Icons.directions_walk,
-                      iconColor: CampusHubGlassStyle.tealIcon(isDark),
-                    );
+                    final router = GoRouter.maybeOf(context);
+                    if (router != null) {
+                      unawaited(
+                        router.push(
+                          AppRoutes.campusMapPath(
+                            venueId: event.venueName,
+                            eventTitle: event.title,
+                          ),
+                        ),
+                      );
+                    } else {
+                      showStitchToast(
+                        context,
+                        'Directions pinned to ${event.venueName}',
+                        icon: Icons.directions_walk,
+                        iconColor: CampusHubGlassStyle.tealIcon(isDark),
+                      );
+                    }
                   },
                   child: Container(
                     padding: const EdgeInsets.symmetric(

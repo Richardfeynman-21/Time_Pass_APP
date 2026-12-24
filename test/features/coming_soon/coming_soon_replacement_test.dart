@@ -29,7 +29,12 @@ class _SeededMessagesNotifier extends MessagesNotifier {
   }
 
   @override
-  Future<String?> loadConversationDetail(String chatId) async => null;
+  Future<String?> loadConversationDetail(
+    String chatId, {
+    bool markRead = false,
+    bool forceMetadata = false,
+  }) async =>
+      null;
 }
 
 ChatConversation _sampleConversation() {

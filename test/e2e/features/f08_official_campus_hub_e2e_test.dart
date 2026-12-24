@@ -125,7 +125,7 @@ void main() {
 
           await _scrollIntoView(
             tester,
-            find.textContaining('Ask NITW Alumni'),
+            find.textContaining('Official announcements verified'),
           );
           expectNoDeadInteractiveButtons(tester);
         });
@@ -133,7 +133,7 @@ void main() {
     );
 
     testWidgets(
-      'F8_T1_add_reminder_toggle_updates_label_and_persists',
+      'F8_T1_bookmark_toggle_updates_label_and_persists',
       (tester) async {
         await guardFlutterErrors(tester, () async {
           await pumpTrashlyApp(
@@ -223,7 +223,7 @@ void main() {
     );
 
     testWidgets(
-      'F8_T1_ask_nitw_alumni_cta_card_is_interactive',
+      'F8_T1_events_tab_excludes_ask_nitw_alumni_cta_card',
       (tester) async {
         await guardFlutterErrors(tester, () async {
           await pumpTrashlyApp(
@@ -231,46 +231,13 @@ void main() {
             initialLocation: AppRoutes.campus,
           );
 
-          final modalBarriersBefore =
-              find.byType(ModalBarrier).evaluate().length;
-          final bottomSheetsBefore =
-              find.byType(BottomSheet).evaluate().length;
-          final dialogsBefore = find.byType(Dialog).evaluate().length;
-          final textFieldsBefore = find.byType(TextField).evaluate().length;
-
-          final ctaFinder = find.textContaining('Ask NITW Alumni');
-          await _scrollIntoView(tester, ctaFinder);
-          await tester.tap(ctaFinder.first);
-          await pumpAndSettleBounded(tester);
-
-          final switchedToAlumni = find
-                  .textContaining('Annual Campus Hackathon 2026')
-                  .evaluate()
-                  .isEmpty &&
-              find
-                  .textContaining(
-                    RegExp(
-                      'Alumni network is coming soon|Notify me|Direct Alumni Mentorship|Ask a Question',
-                      caseSensitive: false,
-                    ),
-                  )
-                  .evaluate()
-                  .isNotEmpty;
-          final openedSheetOrModal = find
-                      .byType(ModalBarrier)
-                      .evaluate()
-                      .length >
-                  modalBarriersBefore ||
-              find.byType(BottomSheet).evaluate().length > bottomSheetsBefore ||
-              find.byType(Dialog).evaluate().length > dialogsBefore ||
-              find.byType(TextField).evaluate().length > textFieldsBefore;
-
-          expect(
-            switchedToAlumni || openedSheetOrModal,
-            isTrue,
-            reason:
-                'Ask NITW Alumni CTA must switch to Ask Alumni tab (hiding Events) or open an AMA modal/sheet.',
+          expect(find.textContaining('Ask NITW Alumni'), findsNothing);
+          expect(find.text('Details'), findsWidgets);
+          await _scrollIntoView(
+            tester,
+            find.textContaining('Official announcements verified'),
           );
+          expect(find.textContaining('Ask NITW Alumni'), findsNothing);
           expectNoDeadInteractiveButtons(tester);
         });
       },
@@ -356,18 +323,11 @@ void main() {
           expect(eventCardRect.right, lessThanOrEqualTo(360.0));
           expect(eventCardRect.width, lessThanOrEqualTo(360.0));
 
-          final ctaFinder = find.textContaining('Ask NITW Alumni');
-          await _scrollIntoView(tester, ctaFinder);
-          expect(ctaFinder, findsWidgets);
-          final ctaCardAncestor = find.ancestor(
-            of: ctaFinder.first,
-            matching: find.byType(Material),
+          await _scrollIntoView(
+            tester,
+            find.textContaining('Official announcements verified'),
           );
-          expect(ctaCardAncestor, findsWidgets);
-          final ctaRect = tester.getRect(ctaCardAncestor.first);
-          expect(ctaRect.left, greaterThanOrEqualTo(0.0));
-          expect(ctaRect.right, lessThanOrEqualTo(360.0));
-          expect(ctaRect.width, lessThanOrEqualTo(360.0));
+          expect(find.textContaining('Ask NITW Alumni'), findsNothing);
           expectSafeAreaRespected(tester);
         });
       },
@@ -395,7 +355,7 @@ void main() {
               expect(find.textContaining('Opportunities'), findsWidgets);
               await _scrollIntoView(
                 tester,
-                find.textContaining('Ask NITW Alumni'),
+                find.textContaining('Official announcements verified'),
               );
             }
           });
@@ -440,7 +400,7 @@ void main() {
           expectMinimumTouchTargets(tester);
           await _scrollIntoView(
             tester,
-            find.textContaining('Ask NITW Alumni'),
+            find.textContaining('Official announcements verified'),
           );
           expectMinimumTouchTargets(tester);
         });

@@ -308,6 +308,48 @@ String _labelForEventLink(String sourceText, int matchStart, Uri uri) {
   return _fallbackLabelForUri(uri);
 }
 
+/// Raw URL span found inside description text alongside its normalized URL.
+@immutable
+class CampusEventUrlSpan {
+  const CampusEventUrlSpan({
+    required this.start,
+    required this.end,
+    required this.url,
+  });
+
+  final int start;
+  final int end;
+  final String url;
+}
+
+/// Finds all valid `http`/`https`/`www.` URL spans inside [text], excluding
+/// trailing prose punctuation so inline link rendering and extraction match.
+List<CampusEventUrlSpan> findCampusEventUrlSpans(String text) {
+  if (text.isEmpty) return const <CampusEventUrlSpan>[];
+  final spans = <CampusEventUrlSpan>[];
+  for (final match in _eventUrlRegex.allMatches(text)) {
+    final raw = match.group(0);
+    if (raw == null) continue;
+    final trimmed = _trimTrailingUrlPunctuation(raw);
+    if (trimmed.isEmpty) continue;
+    final normalized = _normalizeEventUrl(trimmed);
+    final uri = Uri.tryParse(normalized);
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      continue;
+    }
+    spans.add(
+      CampusEventUrlSpan(
+        start: match.start,
+        end: match.start + trimmed.length,
+        url: normalized,
+      ),
+    );
+  }
+  return spans;
+}
+
 /// Extracts and deduplicates all valid `http`/`https` links from a sequence of
 /// event description snippets.
 List<CampusEventLink> extractCampusEventLinks(Iterable<String?> texts) {
@@ -317,22 +359,14 @@ List<CampusEventLink> extractCampusEventLinks(Iterable<String?> texts) {
   for (final rawText in texts) {
     final text = rawText?.trim();
     if (text == null || text.isEmpty) continue;
-    for (final match in _eventUrlRegex.allMatches(text)) {
-      final raw = match.group(0);
-      if (raw == null) continue;
-      final normalized = _normalizeEventUrl(raw);
-      final uri = Uri.tryParse(normalized);
-      if (uri == null ||
-          (uri.scheme != 'http' && uri.scheme != 'https') ||
-          uri.host.isEmpty) {
-        continue;
-      }
-      final key = _dedupeKeyForUrl(normalized);
+    for (final span in findCampusEventUrlSpans(text)) {
+      final uri = Uri.parse(span.url);
+      final key = _dedupeKeyForUrl(span.url);
       if (!seen.add(key)) continue;
       results.add(
         CampusEventLink(
-          label: _labelForEventLink(text, match.start, uri),
-          url: normalized,
+          label: _labelForEventLink(text, span.start, uri),
+          url: span.url,
         ),
       );
     }
@@ -786,6 +820,30 @@ class AlumniQuestion {
   }
 }
 
+/// A labeled milestone date displayed in an opportunity's Important Dates grid.
+@immutable
+class CampusOpportunityDate {
+  const CampusOpportunityDate({
+    required this.label,
+    required this.dateLabel,
+    this.timeLabel,
+  });
+
+  final String label;
+  final String dateLabel;
+  final String? timeLabel;
+
+  factory CampusOpportunityDate.fromJson(Map<String, dynamic> json) {
+    return CampusOpportunityDate(
+      label: json['label']?.toString().trim() ?? '',
+      dateLabel:
+          (json['date_label'] ?? json['dateLabel'] ?? json['date'])?.toString().trim() ?? '',
+      timeLabel:
+          (json['time_label'] ?? json['timeLabel'] ?? json['time'])?.toString().trim(),
+    );
+  }
+}
+
 /// Verified campus internship, research fellowship, or project opportunity.
 @immutable
 class CampusOpportunity {
@@ -807,6 +865,9 @@ class CampusOpportunity {
     this.closingProgress,
     this.daysRemaining,
     this.description,
+    this.applyUrl,
+    this.selectionProcess = const <String>[],
+    this.importantDates = const <CampusOpportunityDate>[],
   });
 
   final String id;
@@ -826,6 +887,19 @@ class CampusOpportunity {
   final double? closingProgress;
   final int? daysRemaining;
   final String? description;
+  final String? applyUrl;
+  final List<String> selectionProcess;
+  final List<CampusOpportunityDate> importantDates;
+
+  /// All valid `http`/`https` application/portal links extracted from
+  /// [applyUrl] and [description], deduplicated in order.
+  List<CampusEventLink> get portalLinks {
+    final sources = <String?>[
+      if (applyUrl != null && applyUrl!.trim().isNotEmpty) applyUrl,
+      description,
+    ];
+    return extractCampusEventLinks(sources);
+  }
 
   /// Whether this opportunity should appear in the Closing Soon strip.
   bool get isClosingSoon {
@@ -916,8 +990,22 @@ class CampusOpportunity {
 
   factory CampusOpportunity.fromJson(Map<String, dynamic> json) {
     final rawTags = json['eligibility_tags'] as List<dynamic>? ?? const <dynamic>[];
+    final rawSelection =
+        (json['selection_process'] ?? json['selectionProcess']) as List<dynamic>? ??
+            const <dynamic>[];
+    final rawDates =
+        (json['important_dates'] ?? json['importantDates']) as List<dynamic>? ??
+            const <dynamic>[];
     final parsedDays = json['days_remaining'];
     final parsedProgress = json['closing_progress'];
+    final rawApplyUrl = (json['apply_url'] ??
+            json['applyUrl'] ??
+            json['portal_url'] ??
+            json['portalUrl'] ??
+            json['link'] ??
+            json['url'])
+        ?.toString()
+        .trim();
 
     return CampusOpportunity(
       id: json['id']?.toString() ?? '',
@@ -938,6 +1026,17 @@ class CampusOpportunity {
       closingProgress: parsedProgress is num ? parsedProgress.toDouble() : null,
       daysRemaining: parsedDays is num ? parsedDays.toInt() : null,
       description: json['description'] as String?,
+      applyUrl:
+          (rawApplyUrl != null && rawApplyUrl.isNotEmpty) ? rawApplyUrl : null,
+      selectionProcess: rawSelection
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList(growable: false),
+      importantDates: rawDates
+          .whereType<Map<String, dynamic>>()
+          .map(CampusOpportunityDate.fromJson)
+          .where((d) => d.label.isNotEmpty && d.dateLabel.isNotEmpty)
+          .toList(growable: false),
     );
   }
 
@@ -959,6 +1058,9 @@ class CampusOpportunity {
     double? closingProgress,
     int? daysRemaining,
     String? description,
+    String? applyUrl,
+    List<String>? selectionProcess,
+    List<CampusOpportunityDate>? importantDates,
   }) {
     return CampusOpportunity(
       id: id ?? this.id,
@@ -978,6 +1080,9 @@ class CampusOpportunity {
       closingProgress: closingProgress ?? this.closingProgress,
       daysRemaining: daysRemaining ?? this.daysRemaining,
       description: description ?? this.description,
+      applyUrl: applyUrl ?? this.applyUrl,
+      selectionProcess: selectionProcess ?? this.selectionProcess,
+      importantDates: importantDates ?? this.importantDates,
     );
   }
 }

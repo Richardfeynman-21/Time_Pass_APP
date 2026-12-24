@@ -14,6 +14,20 @@ abstract final class AppRoutes {
   static const String campus = '/campus';
   static const String campusEventDetail = '/campus/events/:id';
   static String campusEventDetailPath(String id) => '/campus/events/$id';
+  static const String campusOpportunityDetail = '/campus/opportunities/:id';
+  static String campusOpportunityDetailPath(String id) =>
+      '/campus/opportunities/$id';
+  static const String campusMap = '/campus/map';
+  static String campusMapPath({String? venueId, String? eventTitle}) {
+    final params = <String, String>{
+      if (venueId != null && venueId.trim().isNotEmpty)
+        'venueId': venueId.trim(),
+      if (eventTitle != null && eventTitle.trim().isNotEmpty)
+        'eventTitle': eventTitle.trim(),
+    };
+    if (params.isEmpty) return campusMap;
+    return Uri(path: campusMap, queryParameters: params).toString();
+  }
   static const String connect = '/connect';
   static const String connectRequests = '/connect/requests';
   static const String messages = '/messages';
